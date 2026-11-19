@@ -1,5 +1,10 @@
 # remote-session changelog
 
+## 0.5.13 (2026-11-19)
+
+- **Tests:** `unit-run-tests.sh` picks its layout by where it sits and skips its guarded-mode checks, with one `skip:` line, when the plugin is its own repo, so `./run-tests.sh` passes in the exported tree.
+- **Docs:** the first-run walkthrough says where to type the commands and no longer relies on shell exports: it sets the host and socket in two files. The README count line and CONTRIBUTING's python3 line now match.
+
 ## 0.5.12 (2026-11-19)
 
 - **Tests:** `unit-no-real-binary-links.sh` and `unit-no-fake-claude-copies.sh` pick their layout by where they sit (inside skills-for-agents, or the plugin as its own repo), print `scanned N files`, and fail when N is 0.

@@ -1,6 +1,6 @@
-# 🔍 remote-session 0.5.12 · what it adds
+# 🔍 remote-session 0.5.13 · what it adds
 
-`2026-11-18` · neckbeard 1.17.8 · [jerrydboonstra/remote-session](https://github.com/jerrydboonstra/remote-session) 0.5.12 @ `remote-session-v0.5.12`
+`2026-11-19` · neckbeard 1.17.8 · [jerrydboonstra/remote-session](https://github.com/jerrydboonstra/remote-session) 0.5.13 @ `remote-session-v0.5.13`
 
 ## What it adds
 
@@ -27,11 +27,11 @@
 ### Source
 - Kind: plugin
 - Name: remote-session (from plugin.json)
-- Version: 0.5.12 (from plugin.json)
+- Version: 0.5.13 (from plugin.json)
 - plugin.json:
   - name and version, shown above
 - Marketplace: not applicable
-- Commit: remote-session-v0.5.12
+- Commit: remote-session-v0.5.13
 
 Load timing is how Claude Code loads skills, not measured here. Tokens are estimated as bytes / 4; where the inventory fell back to a character count, "bytes" counts characters.
 

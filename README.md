@@ -2,7 +2,7 @@
 
 # remote-session
 
-[![neckbeard: 0.5.12 · read in full](https://img.shields.io/badge/neckbeard-0.5.12%20%C2%B7%20read%20in%20full-brightgreen?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPG1hc2sgaWQ9Im0iPjxyZWN0IHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik02LjYgOC4yIDEwLjkgOS42IDEwLjYgMTAuNiA2LjMgOS4yWiBNMTcuNCA4LjIgMTMuMSA5LjYgMTMuNCAxMC42IDE3LjcgOS4yWiIgZmlsbD0iIzAwMCIvPjxyZWN0IHg9IjgiIHk9IjExLjEiIHdpZHRoPSIyLjIiIGhlaWdodD0iMS4xIiBmaWxsPSIjMDAwIi8%2BPHJlY3QgeD0iMTMuOCIgeT0iMTEuMSIgd2lkdGg9IjIuMiIgaGVpZ2h0PSIxLjEiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNOS44IDE2LjIgQzExIDE1LjQgMTMgMTUuNCAxNC4yIDE2LjIgTDEzLjkgMTYuOSBDMTIuOCAxNi4zIDExLjIgMTYuMyAxMC4xIDE2LjlaIiBmaWxsPSIjMDAwIi8%2BPC9tYXNrPjxnIG1hc2s9InVybCgjbSkiIGZpbGw9IiNmZmYiPjxjaXJjbGUgY3g9IjciIGN5PSI3LjIiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEwLjMiIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEzLjciIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjE3IiBjeT0iNy4yIiByPSIzLjQiLz48ZWxsaXBzZSBjeD0iMTIiIGN5PSIxMC41IiByeD0iNi44IiByeT0iNi44Ii8%2BPHBhdGggZD0iTTQuNiAxMS41IEM0LjIgMTYgNS44IDE5LjYgOC4yIDIxLjQgTDkuNiAyMyAxMSAyMiAxMiAyMy42IDEzIDIyIDE0LjQgMjMgMTUuOCAyMS40IEMxOC4yIDE5LjYgMTkuOCAxNiAxOS40IDExLjUgWiIvPjwvZz48L3N2Zz4%3D)](docs/neckbeard-report.md)
+[![neckbeard: 0.5.13 · read in full](https://img.shields.io/badge/neckbeard-0.5.13%20%C2%B7%20read%20in%20full-brightgreen?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPG1hc2sgaWQ9Im0iPjxyZWN0IHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik02LjYgOC4yIDEwLjkgOS42IDEwLjYgMTAuNiA2LjMgOS4yWiBNMTcuNCA4LjIgMTMuMSA5LjYgMTMuNCAxMC42IDE3LjcgOS4yWiIgZmlsbD0iIzAwMCIvPjxyZWN0IHg9IjgiIHk9IjExLjEiIHdpZHRoPSIyLjIiIGhlaWdodD0iMS4xIiBmaWxsPSIjMDAwIi8%2BPHJlY3QgeD0iMTMuOCIgeT0iMTEuMSIgd2lkdGg9IjIuMiIgaGVpZ2h0PSIxLjEiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNOS44IDE2LjIgQzExIDE1LjQgMTMgMTUuNCAxNC4yIDE2LjIgTDEzLjkgMTYuOSBDMTIuOCAxNi4zIDExLjIgMTYuMyAxMC4xIDE2LjlaIiBmaWxsPSIjMDAwIi8%2BPC9tYXNrPjxnIG1hc2s9InVybCgjbSkiIGZpbGw9IiNmZmYiPjxjaXJjbGUgY3g9IjciIGN5PSI3LjIiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEwLjMiIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEzLjciIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjE3IiBjeT0iNy4yIiByPSIzLjQiLz48ZWxsaXBzZSBjeD0iMTIiIGN5PSIxMC41IiByeD0iNi44IiByeT0iNi44Ii8%2BPHBhdGggZD0iTTQuNiAxMS41IEM0LjIgMTYgNS44IDE5LjYgOC4yIDIxLjQgTDkuNiAyMyAxMSAyMiAxMiAyMy42IDEzIDIyIDE0LjQgMjMgMTUuOCAyMS40IEMxOC4yIDE5LjYgMTkuOCAxNiAxOS40IDExLjUgWiIvPjwvZz48L3N2Zz4%3D)](docs/neckbeard-report.md)
 
 **remote-session lets one Claude Code session start, message, watch and stop another on a second machine.** The other session runs in tmux, so it keeps working when you close your laptop.
 
@@ -17,7 +17,7 @@ claude plugin marketplace add jerrydboonstra/remote-session
 claude plugin install remote-session@remote-session
 ```
 
-Then type `/reload-plugins` in Claude Code. While the plugin is enabled, the `remote-session` command is on the PATH of your Claude Code sessions. It runs in Claude Code only: claude.ai chat and Cowork refuse a plugin with a `bin/` folder.
+Then type `/reload-plugins` in Claude Code. While the plugin is enabled, the `remote-session` command is on the PATH of the commands Claude Code runs. A plain terminal does not have it: ask Claude to run it, or type it after a `!`. It works in Claude Code only: claude.ai chat and Cowork refuse a plugin with a `bin/` folder.
 
 ## What you need
 
@@ -46,7 +46,7 @@ To run sessions on the machine you are on, with no ssh, write `local` in that fi
 
 ## A first run
 
-Five commands: check the host, start a session, send it a message, read its screen, stop it. [docs/first-run.md](docs/first-run.md) shows each one with its real output.
+Six commands: check the host, start a session, ask if it is idle, send it a message, read its screen, stop it. [docs/first-run.md](docs/first-run.md) shows each one with its real output.
 
 ## What it can do
 
@@ -54,11 +54,12 @@ Five commands: check the host, start a session, send it a message, read its scre
 
 - `preflight` checks the host before a run that costs something.
 - `start` begins a session. `--mode` is required, so nothing picks a permission mode for you.
-- `start --with-plugin` is a deprecated alias. It only turns on a plugin the host has already installed, by merging the one named in `~/.config/remote-session/with-plugin` into the folder's `.claude/settings.local.json`. Install the plugin first with `claude plugin install <id>`.
 - `send` gives a running session a message, and `idle` says whether it has finished.
 - `screen` shows what the session shows, `approve` and `deny` answer a permission prompt, and `stop` ends it.
 - `cloud` starts a Claude Code session on claude.ai/code from a folder on the host.
 - `reload` sends `/reload-plugins` to idle sessions, and `list` shows what is running.
+
+`start --with-plugin` is a deprecated alias. It only turns on a plugin the host has already installed, by merging the one named in `~/.config/remote-session/with-plugin` into the folder's `.claude/settings.local.json`. Install the plugin first with `claude plugin install <id>`.
 
 [skills/remote-session/SKILL.md](skills/remote-session/SKILL.md) is the full contract: every option, every exit code and every refusal.
 
