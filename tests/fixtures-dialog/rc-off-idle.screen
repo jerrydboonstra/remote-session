@@ -1,0 +1,50 @@
+
+ ▐▛███▛█   Claude Code v2.1.325
+▝▜██████▀  Haiku 5.5 · Claude Pro
+ ▝▝   ▝▝   ~/runs/rc-cap-work
+
+
+❯ rc-capture-title
+
+  Ran 1 shell command, no result recorded for 1 other call
+  ⎿  $ grep -rniI "rc-capture-title\|capture.title\|capture_title" --exclude-dir=.git . 2>/dev/null | head -30; echo "---"; git log --all --oneline --grep="title" -i | head -10
+  ⎿  Interrupted · What should Claude do instead?
+
+✻ Sautéed for 2s · done 2:02 PM
+
+❯ /remote-control
+  ⎿  Remote Control disconnected.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                                  tmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and reattach for focus tracking
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

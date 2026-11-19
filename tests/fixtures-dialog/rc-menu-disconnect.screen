@@ -1,0 +1,50 @@
+
+ ▐▛███▛█   Claude Code v2.1.325
+▝▜██████▀  Haiku 5.5 · Claude Pro
+ ▝▝   ▝▝   ~/runs/rc-cap-work · /rc
+
+
+  /remote-control is active · Continue here, on your phone, or at https://claude.ai/code/session_FIXTURE
+
+❯ rc-capture-title
+
+● Running 2 shell commands…
+  ⎿  Interrupted · What should Claude do instead?
+  ⎿  $ grep -rniI "rc-capture-title\|capture.title\|capture_title" --exclude-dir=.git . 2>/dev/null | head -30; echo "---"; git log --all --oneline --grep="title" -i | head -10
+
+✻ Sautéed for 2s · done 2:02 PM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ ◐ medium · /effort ▔
+   Remote Control
+
+   This session is available in the Claude mobile app and at https://claude.ai/code/session_FIXTURE.
+
+   ❯ Disconnect this session
+     Show QR code   Scan with your phone to open this session
+     Continue
+
+   Enter to select · Esc to continue

@@ -1,0 +1,31 @@
+name: Bug report
+description: remote-session crashed, hung, or did something other than what you asked.
+labels: [bug]
+body:
+  - type: textarea
+    id: ran
+    attributes:
+      label: What you ran
+      description: "The remote-session command, with its arguments."
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: "The error, or what the session did. Remove anything private, such as host names or paths."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: "remote-session version (`remote-session --version`), Claude Code version (`claude --version`), tmux version (`tmux -V`) and the operating system of each host."
+    validations:
+      required: true

@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# unit-dialog-footers.sh: the footer words that mark a dialog are one list in two places, and the two must agree. bin/remote-session's
+# dialog_open reads a dialog by the "Esc to ..." hint on the pane's last line; tests/live.sh can't call dialog_open, so it keeps its own
+# copy in every grep that looks for a dialog's footer. Claude Code changed the footer once ("Esc to cancel", then 2.1.327's
+# "Esc to close"), and a live.sh that waited for the old words failed a run. This reads the alternation after "Esc to" on dialog_open's
+# line and on every "Esc to" pattern in live.sh, and fails when one differs or when either side yields none (so a rename can't pass
+# it empty). It then runs the same comparison on a copy of live.sh with one footer changed, and expects it to fail.
+# Offline; starts no tmux, ssh or claude. Usage: tests/unit-dialog-footers.sh
+set -uo pipefail
+. "$(dirname "$0")/lib/common.sh"
+here=$(cd "$(dirname "$0")" && pwd)
+RS=$here/../bin/remote-session LIVE=$here/live.sh
+rs_tmpdir
+# sets_of <file> [line pattern]: each "Esc to ..." footer list on the lines matching the pattern, one per output line, as its words sorted
+# and joined with "|" ("Esc to (cancel|close)" and "Esc to (close|cancel)" both print close|cancel; "Esc to cancel" prints cancel).
+# "Esc to continue" (the Remote Control menu's own footer) is not a dialog footer and sits in rc_menu_open and rc-menu.sh, not here.
+sets_of() {
+  grep -E "${2:-.}" "$1" | grep -v '^[[:space:]]*#' | grep -oE 'Esc to (\([a-z|]+\)|[a-z]+)' | sed -E 's/^Esc to //; s/[()]//g' \
+    | while read -r w; do tr '|' '\n' <<<"$w" | sort | paste -sd'|' -; done
+}
+# compare <bin file> <live file>: prints one problem per line; nothing when they agree
+compare() {
+  local b l want n=0
+  b=$(sets_of "$1" '^dialog_open\(\)'); l=$(sets_of "$2")
+  [ "$(grep -c . <<<"$b")" = 1 ] || { echo "dialog_open: found $(grep -c . <<<"$b") footer lists, want 1"; return; }
+  [ -n "$l" ] || { echo "live.sh: no footer list found"; return; }
+  want=$b
+  while read -r x; do n=$((n+1)); [ "$x" = "$want" ] || echo "live.sh footer list $n is '$x', dialog_open's is '$want'"; done <<<"$l"
+}
+echo "== live.sh's footer lists are dialog_open's"
+out=$(compare "$RS" "$LIVE")
+[ -z "$out" ] && ok "every footer list in live.sh matches dialog_open's ($(sets_of "$RS" '^dialog_open\(\)'))" || bad "$out"
+[ "$(sets_of "$LIVE" | grep -c .)" -ge 2 ] && ok "live.sh has at least two footer lists (the /help check and the no-dialog-left-open helper)" || bad "fewer than two footer lists found in live.sh"
+
+echo "== the comparison bites"
+sed -E "s/Esc to \(cancel\|close\)/Esc to cancel/" "$LIVE" > "$t/drift-all.sh"
+if cmp -s "$LIVE" "$t/drift-all.sh"; then
+  # live.sh still has the old single footer: drift it the other way, by adding a word
+  sed -E "s/Esc to cancel/Esc to (cancel|gone)/" "$LIVE" > "$t/drift-all.sh"
+fi
+[ -n "$(compare "$RS" "$t/drift-all.sh")" ] && ok "a live.sh with different footers fails" || bad "a drifted live.sh passed"
+sed -E 's/Esc to//' "$LIVE" > "$t/none.sh"
+[ -n "$(compare "$RS" "$t/none.sh")" ] && ok "a live.sh with no footer list fails (no empty pass)" || bad "a live.sh with none passed"
+sed -E 's/Esc to//' "$RS" > "$t/rs-none"
+[ -n "$(compare "$t/rs-none" "$LIVE")" ] && ok "a bin with no footer list fails" || bad "a bin with none passed"
+# one of two lists drifted: only that one is named
+awk '/Esc to/ && !d { sub(/Esc to (\(cancel\|close\)|cancel)/, "Esc to gone"); d = 1 } { print }' "$LIVE" > "$t/one.sh"
+[ "$(compare "$RS" "$t/one.sh" | grep -c .)" = 1 ] && ok "one drifted list in live.sh is named alone" || bad "one drifted list: $(compare "$RS" "$t/one.sh")"
+rs_summary

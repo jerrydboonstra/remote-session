@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# integration-clear-draft.sh: `remote-session clear <name> --older-than <seconds>` empties a stale draft from the prompt box and
+# never waits. A draft first seen less than <seconds> ago, or changed since it was first seen, stays (draft too new, exit 6, at
+# once); an old one is emptied (cleared <n> characters, exit 0); an empty box says nothing to clear; a busy session is left
+# alone with idle's word and code; the draft's text is never printed; capabilities lists clear. A fake claude (a bash script
+# under claude's name) draws a box holding a draft, and a trap on Ctrl-C redraws the box empty, as Claude Code does. The
+# first-seen time is moved back by rewriting <name>.draft, so the test waits for nothing. In a throwaway tmux server in
+# local mode. Runs offline, on Linux or a Mac. Usage: tests/integration-clear-draft.sh
+set -uo pipefail
+. "$(dirname "$0")/lib/common.sh"
+command -v tmux >/dev/null 2>&1 || { echo "needs tmux, the throwaway server this test runs claude in"; exit 2; }
+here=$(cd "$(dirname "$0")/.." && pwd)/bin
+rs_tmpdir tmux
+unset TMUX REMOTE_SESSION_MODEL REMOTE_SESSION_TMUX_SOCKET XDG_CONFIG_HOME; export HOME=$t/home PATH=$t/bin:$PATH REMOTE_SESSION_HOST=local
+mkdir -p "$HOME/runs" "$HOME/.local/state/remote-session" "$t/bin"
+echo "export PATH=$t/bin:\$PATH" > "$HOME/.bash_profile"
+rs_trust_stub
+
+# the pane's program must read as "claude" (a script would read as bash): the fake runs under a copy of bash named claude
+# (see rs_claude_copy). It logs SessionStart, draws a box whose text depends on the folder (drafted and sticky: a draft;
+# others: none), and on Ctrl-C redraws the box empty and logs it to cleared.<dir>, except sticky, which ignores Ctrl-C.
+# It stays up until stopped.
+rs_claude_copy bashcopy "$t/real/claude"
+rs_fake_claude "$t/bin/claude" "$t/real/claude" "$t/fake-claude.sh"
+export CLEARED_DIR=$t
+cat > "$t/fake-claude.sh" <<'EOS'
+case "${1:-}" in --version) echo "9.9.9 (fake)"; exit ;; auth) echo '{"loggedIn": true, "authMethod": "fake"}'; exit ;; -p) echo OK; exit ;; esac
+echo "$(date +%s) SessionStart" >> "$RS_EVENTS"
+d=$(basename "$PWD"); b=$(printf '─%.0s' $(seq 1 40))
+case "$d" in drafted|sticky|permission|dialog|limit|dead) box="❯ half typed words" ;; *) box="❯ " ;; esac
+draw() { printf '\033[2J\033[H%s\n%s\n%s\n  ⏸ manual mode on\n' "$b" "$1" "$b"; }
+case "$d" in
+  dialog) printf '\033[2J\033[H%s\n%s\n%s\n Esc to cancel\n' "$b" "$box" "$b" ;;
+  limit) printf '\033[2J\033[H  Usage limit reached · limit resets 5pm\n\n%s\n%s\n%s\n  ⏸ manual mode on\n' "$b" "$box" "$b" ;;
+  *) draw "$box" ;;
+esac
+if [ "$d" = sticky ]; then trap '' INT; else trap 'draw "❯ "; echo x >> "$CLEARED_DIR/cleared.$d"' INT; fi
+while :; do
+  # the permission case shows its prompt when the test asks, since a start waits for a session that is not at one
+  if [ "$d" = permission ] && [ -e "$CLEARED_DIR/perm.$d" ] && [ -z "${shown:-}" ]; then shown=1
+    echo "$(date +%s) Permission" >> "$RS_EVENTS"
+    printf '\033[2J\033[H%s\n%s\n%s\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel\n' "$b" "$box" "$b"
+  fi
+  sleep 0.2   # hold: the fake claude stays up until the test stops it
+done
+EOS
+rs() { out=$("$here/remote-session" "$@" 2>&1); rc=$?; }
+st=$HOME/.local/state/remote-session
+busy() { echo "$(date +%s) PreToolUse" >> "$st/$1.events"; }
+# age <name> <seconds>: the draft was first seen that long ago (the record keeps its hash and its submit count)
+age() { local h hs; read -r h _ hs < "$st/$1.draft"; printf '%s %s %s\n' "$h" "$(( $(date +%s) - $2 ))" "$hs" > "$st/$1.draft"; }
+
+echo "== capabilities and usage"
+rs capabilities
+grep -qx clear <<<"$out" && ok "capabilities lists clear" || bad "capabilities: $out"
+rs clear nosuch
+[ "$rc" = 64 ] && ok "clear with no --older-than is a usage error (64)" || bad "usage: exit $rc: $out"
+rs clear nosuch --older-than soon
+[ "$rc" = 64 ] && grep -q 'whole number' <<<"$out" && ok "a non-number is refused (64) before any session is looked at" || bad "non-number: exit $rc: $out"
+
+echo "== a draft first seen just now stays, and the answer is at once"
+rs start drafted drafted --mode default --no-remote-control
+[ "$rc" = 0 ] && ok "start" || bad "start: exit $rc: $out"
+rs clear drafted --older-than 5
+[ "$rc" = 6 ] && grep -qE '^draft too new \([0-9]+s\)$' <<<"$out" && ! grep -q 'half typed' <<<"$out" && ok "too new: exit 6, 'draft too new (<age>s)', the draft not printed" || bad "too new: exit $rc: $out"
+rs screen drafted
+grep -q 'half typed words' <<<"$out" && ok "the draft is still in the box" || bad "screen: $out"
+[ ! -e "$t/cleared.drafted" ] && ok "no key was sent" || bad "Ctrl-C reached the session"
+[ "$(stat -c %a "$st/drafted.draft" 2>/dev/null || stat -f %Lp "$st/drafted.draft")" = 600 ] && ! grep -q 'half typed' "$st/drafted.draft" && ok "the record holds a hash and a time, mode 600, never the text" || bad "record: $(cat "$st/drafted.draft")"
+
+echo "== a draft that changed since it was first seen restarts the clock"
+age drafted 100
+printf '%s %s\n' "0000000000000000000000000000000000000000000000000000000000000000" "$(( $(date +%s) - 100 ))" > "$st/drafted.draft"
+rs clear drafted --older-than 5
+[ "$rc" = 6 ] && grep -q 'draft too new' <<<"$out" && [ ! -e "$t/cleared.drafted" ] && ok "a record for a different draft is not the age of this one" || bad "changed: exit $rc: $out"
+
+echo "== a draft first seen long enough ago is emptied"
+age drafted 100
+rs clear drafted --older-than 5
+[ "$rc" = 0 ] && [ "$out" = "cleared 16 characters" ] && ! grep -q 'half typed' <<<"$out" && ok "cleared 16 characters, exit 0, the draft not printed" || bad "clear: exit $rc: $out"
+rs screen drafted
+! grep -q 'half typed words' <<<"$out" && ok "the box is empty" || bad "screen: $out"
+[ ! -e "$st/drafted.draft" ] && ok "the first-seen record is gone" || bad "record left: $(cat "$st/drafted.draft")"
+rs clear drafted --older-than 5
+[ "$rc" = 0 ] && [ "$out" = "nothing to clear" ] && ok "an empty box: nothing to clear, exit 0" || bad "empty: exit $rc: $out"
+
+echo "== idle notes a draft's first sight, and an empty box forgets it"
+rs stop drafted >/dev/null
+rs start drafted drafted --mode default --no-remote-control
+rs idle drafted
+[ "$rc" = 6 ] && [ "$out" = typed ] && [ -f "$st/drafted.draft" ] && ok "idle says typed and records the first sight" || bad "idle: exit $rc: $out"
+rs stop drafted >/dev/null
+
+echo "== a busy session is left alone, with idle's word and code"
+rm -f "$t/cleared.drafted"   # the Ctrl-C log of the earlier cases
+rs start drafted drafted --mode default --no-remote-control
+busy drafted
+rs clear drafted --older-than 0
+[ "$rc" = 1 ] && [ "$out" = busy ] && [ ! -e "$t/cleared.drafted" ] && ok "busy: exit 1, no key sent" || bad "busy: exit $rc: $out"
+rs stop drafted >/dev/null
+rs clear gone --older-than 5
+[ "$rc" = 4 ] && [ "$out" = missing ] && ok "a session that is not there: missing, exit 4" || bad "missing: exit $rc: $out"
+
+echo "== a session that is at a permission prompt, in a dialog, at a usage limit or exited is left alone"
+for kind in dialog:dialog:9 limit:limit:7; do
+  IFS=: read -r dir word code <<<"$kind"
+  rs start "$dir" "$dir" --mode default --no-remote-control
+  rs clear "$dir" --older-than 0
+  [ "$rc" = "$code" ] && [ "$out" = "$word" ] && [ ! -e "$t/cleared.$dir" ] && ok "$word: exit $code, no key sent" || bad "$word: exit $rc: $out"
+  rs stop "$dir" >/dev/null
+done
+rs start permission permission --mode default --no-remote-control
+touch "$t/perm.permission"
+for i in $(seq 1 40); do rs idle permission; [ "$rc" = 2 ] && break; sleep 0.25; done   # poll: the fake draws its prompt
+rs clear permission --older-than 0
+[ "$rc" = 2 ] && [ "$out" = permission ] && [ ! -e "$t/cleared.permission" ] && ok "permission: exit 2, no key sent" || bad "permission: exit $rc: $out"
+rs stop permission >/dev/null
+rs start dead dead --mode default --no-remote-control
+pp=$(tmux display-message -p -t "=rs-dead:" '#{pane_pid}')
+kill -9 $(pgrep -P "$pp" 2>/dev/null) 2>/dev/null; kill -9 "$pp" 2>/dev/null
+for i in $(seq 1 40); do rs idle dead; [ "$rc" != 0 ] && [ "$rc" != 6 ] && break; sleep 0.25; done   # poll: claude gone
+rs clear dead --older-than 0
+{ [ "$rc" = 3 ] && [ "$out" = exited ] || [ "$rc" = 4 ] && [ "$out" = missing ]; } && [ ! -e "$t/cleared.dead" ] && ok "claude gone: '$out', exit $rc, no key sent" || bad "exited: exit $rc: $out"
+rs stop dead >/dev/null 2>&1
+
+echo "== a first-seen record does not outlive the draft it was made for"
+rm -f "$t/cleared.drafted"
+rs start drafted drafted --mode default --no-remote-control
+rs idle drafted
+[ "$rc" = 6 ] && [ -f "$st/drafted.draft" ] && ok "a draft seen: the record is made" || bad "record: exit $rc: $out"
+age drafted 100
+busy drafted
+rs idle drafted
+[ "$rc" = 1 ] && [ "$out" = busy ] && [ ! -e "$st/drafted.draft" ] && ok "idle says busy (the draft was submitted): the record is deleted" || bad "busy idle: exit $rc: $out; record: $(cat "$st/drafted.draft" 2>/dev/null)"
+echo "$(date +%s) Stop" >> "$st/drafted.events"
+rs clear drafted --older-than 5
+[ "$rc" = 6 ] && grep -q 'draft too new' <<<"$out" && [ ! -e "$t/cleared.drafted" ] && ok "the same words typed again are a new draft: too new, nothing cleared" || bad "retyped: exit $rc: $out"
+rs stop drafted >/dev/null
+echo "== a submit with nobody watching ends the draft's age"
+rs start drafted drafted --mode default --no-remote-control
+rs idle drafted
+age drafted 100
+{ echo "$(date +%s) UserPromptSubmit"; echo "$(date +%s) Stop"; } >> "$st/drafted.events"   # the draft was submitted, and the same words typed again, with no idle between
+rm -f "$t/cleared.drafted"
+rs clear drafted --older-than 5
+[ "$rc" = 6 ] && grep -q 'draft too new' <<<"$out" && [ ! -e "$t/cleared.drafted" ] && ok "a submit was journaled after the note, with no idle in between: the same words are a new draft, too new" || bad "submit: exit $rc: $out"
+age drafted 100
+rs clear drafted --older-than 5
+[ "$rc" = 0 ] && grep -q '^cleared ' <<<"$out" && ok "and once that note is old it clears, the submit count now steady" || bad "later: exit $rc: $out"
+rs stop drafted >/dev/null
+[ ! -e "$st/drafted.draft" ] && ok "stop removes the first-seen record" || bad "stop left: $(cat "$st/drafted.draft")"
+rs start drafted drafted --mode default --no-remote-control
+rs idle drafted
+printf '%s %s\n' "$(read -r h _ < "$st/drafted.draft"; echo "$h")" "$(( $(date +%s) - 100 ))" > "$st/drafted.draft"
+rs clear drafted --older-than 5
+[ "$rc" = 6 ] && grep -q 'draft too new' <<<"$out" && ok "a record with no submit count is not trusted: too new" || bad "no witness: exit $rc: $out"
+rs stop drafted >/dev/null
+echo "== a session that ended without stop leaves no first-seen record for its successor"
+rs start drafted drafted --mode default --no-remote-control
+{ echo "$(date +%s) UserPromptSubmit"; echo "$(date +%s) Stop"; } >> "$st/drafted.events"   # one submit, so the record holds a count of 1
+rs idle drafted
+age drafted 100
+tmux kill-session -t "=rs-drafted"   # ended without stop: the events file and the record stay behind
+[ -e "$st/drafted.draft" ] && ok "the record is left behind by a session that did not stop" || bad "no record left to test with"
+rs start drafted drafted --mode default --no-remote-control
+[ "$rc" = 0 ] && ok "restarted under the same name" || bad "restart: exit $rc: $out"
+[ ! -e "$st/drafted.draft" ] && ok "start removes the old first-seen record" || bad "start left: $(cat "$st/drafted.draft")"
+{ echo "$(date +%s) UserPromptSubmit"; echo "$(date +%s) Stop"; } >> "$st/drafted.events"   # the new session reaches the same count, nobody watching
+rm -f "$t/cleared.drafted"
+rs clear drafted --older-than 5
+[ "$rc" = 6 ] && grep -q 'draft too new' <<<"$out" && [ ! -e "$t/cleared.drafted" ] && ok "the same words in the new session are a new draft: too new, nothing cleared" || bad "restart, same count: exit $rc: $out"
+rs stop drafted >/dev/null
+echo "== no events file: never cleared"
+rs start drafted drafted --mode default --no-remote-control
+rs idle drafted
+age drafted 100
+mv "$st/drafted.events" "$st/drafted.events.away"
+rm -f "$t/cleared.drafted"
+rs clear drafted --older-than 5
+[ "$rc" = 6 ] && [ "$out" = "no submit record; left" ] && [ ! -e "$t/cleared.drafted" ] && ok "a session with no events file is left, however old the draft looks" || bad "no events: exit $rc: $out"
+mv "$st/drafted.events.away" "$st/drafted.events"
+rs stop drafted >/dev/null
+
+rs start clean clean --mode default --no-remote-control
+printf '%s %s\n' "0000000000000000000000000000000000000000000000000000000000000000" "$(( $(date +%s) - 100 ))" > "$st/clean.draft"
+busy clean
+rs send clean "Reply with the word YES."
+[ "$rc" = 0 ] && [ ! -e "$st/clean.draft" ] && ok "a send into an empty box deletes the record" || bad "send: exit $rc: $out; record left"
+rs stop clean >/dev/null
+
+echo "== text an earlier send left behind is not a draft"
+rm -f "$t/cleared.drafted"
+rs start drafted drafted --mode default --no-remote-control
+printf %s "half typed words" > "$st/drafted.pending"
+rs clear drafted --older-than 0
+[ "$rc" = 0 ] && [ "$out" = "nothing to clear" ] && [ ! -e "$t/cleared.drafted" ] && ok "the pending record names the box text: nothing to clear, no key sent" || bad "pending: exit $rc: $out"
+rs stop drafted >/dev/null
+
+echo "== a draft that Ctrl-C cannot empty fails and says so"
+rs start sticky sticky --mode default --no-remote-control
+rs clear sticky --older-than 0
+[ "$rc" = 5 ] && grep -q 'still in the prompt box' <<<"$out" && ! grep -q 'cleared' <<<"$out" && ! grep -q 'half typed' <<<"$out" && ok "exit 5, no 'cleared', the draft not printed" || bad "sticky: exit $rc: $out"
+rs stop sticky >/dev/null
+
+rs_summary

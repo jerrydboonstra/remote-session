@@ -1,0 +1,37 @@
+# remote-session changelog
+
+## 0.5.12 (2026-11-19)
+
+- **Tests:** `unit-no-real-binary-links.sh` and `unit-no-fake-claude-copies.sh` pick their layout by where they sit (inside skills-for-agents, or the plugin as its own repo), print `scanned N files`, and fail when N is 0.
+- **Docs:** the README is shorter and reads on a phone: a short opening, shorter lists, and the first-run walkthrough moved to `docs/first-run.md`.
+
+## 0.5.11 (2026-11-18)
+
+- **`start --with-plugin` works again, as a deprecated alias** (0.5.10 made it exit 64), naming the plugin from `~/.config/remote-session/with-plugin` on the host, until the caller that still passes it stops.
+  - The file holds one line, `<name>@<marketplace>`. `start` merges it into the folder's `.claude/settings.local.json` as `enabledPlugins`, keeping every other key, and prints one deprecation line to stderr. It will be removed after the callers stop passing it.
+  - With no file, a file that is not that one line, or a `settings.local.json` that is not a JSON object, it warns on stderr, changes nothing and starts as normal (exit 0). A refused start writes nothing.
+- **`reload` waits for a slow paste by what the box shows, not by the clock alone.** It used to give up `unconfirmed (someone typed during the reload ...)` after 50 polls (about 6 seconds unloaded) if `/reload-plugins` had not shown in the prompt box.
+  - It now waits up to 30 seconds by the clock while the box is empty or holds part of the text, and rides out one frame of other text.
+  - It gives up after 1 second on text that is not the paste (a person typing). Enter still goes only on exactly `/reload-plugins`.
+  - The give-up line now ends `box=[...]` with what the box held, so a late draw and extra text can be told apart.
+  - Fake-claude runs at load 14 to 30 did not reproduce the failure (the slowest ordinary draw was 0.9 seconds), so the cause of the 2026-11-06 report is not proven; the new line settles it at the next one.
+
+## 0.5.10 (2026-11-18)
+
+- **License:** remote-session is now released under the Apache License 2.0 (it was MIT).
+- **Help:** `remote-session --help` (also `-h` and `help`) prints a short usage to stdout and exits 0; a bad argument still prints the full synopsis to stderr and exits 64.
+- **`start`:** `--with-plugin` is gone (it had warned since 0.4.16); a `start` given it exits 64. Name the plugin in the folder's `.claude/settings.local.json` instead.
+- **`preflight`:** works on a Mac host (the model check and the cloud send no longer need `timeout`), and fails with one line naming a missing `python3` or standard tool.
+- **Docs:** a contributing guide, a security note, issue forms, the logo, and a rewritten `SKILL.md` Setup in numbered steps; `tests/README.md` keeps dev-repo tooling in its last section.
+- **neckbeard:** the README links neckbeard's report for remote-session (read in part: the script is over neckbeard's file cap).
+- **Tests:** `run-tests.sh` runs every offline test and prints one line each; a test workflow runs it. `tests/unit-plain-words.sh` and `tests/unit-docs-shape.sh` keep the wording and the docs in shape.
+- **Wording:** the script, its docs, comments and tests no longer name the maker's own hosts, tools or session names; its header comment is shorter and opens with a section map.
+- **Fix:** `stop`, `send`, `idle` and `rc` now see Claude Code 2.1.327's "Esc to close" dialog (`/help`), so `stop` closes it and exits claude instead of killing it.
+
+## 0.5.9 (2026-11-15)
+
+- **New `remote-session rc <name> state` prints a session's Remote Control state.** It prints `on`, `off` or `unknown` (exit 0, 1 or 2) from the screen's banner, sends nothing to the session, and `capabilities` lists `rc-state`.
+
+## History before the public repo
+
+Releases 0.3.6 to 0.5.8 grew remote-session from an ssh launcher into its present form: host `local`, a configurable tmux server, folder trust, the `preflight`, `reload`, `clear`, `rc`, `workspace` and `clean` commands, more `start` options, and `idle` states for drafts, limits and dialogs.

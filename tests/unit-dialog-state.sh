@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Offline check of the dialog state: `state` says "dialog" (code 9) when Claude Code has a dialog open (/help, a menu, an
+# AskUserQuestion prompt), wherever it would have said "idle", and a dialog is read only where Claude Code draws one: it
+# replaces the prompt box and ends the pane with its "Esc to cancel" line, so the words higher up, in the transcript, never
+# count. The four screens in fixtures-dialog/ were captured from a real Claude Code (2.1.317) on a Linux host: /help, the /model menu,
+# an AskUserQuestion prompt and a Bash permission prompt. help-2.1.327.screen is help.screen with the footer line Claude Code 2.1.327's
+# /help printed in a live run ("←/→ to switch · Esc to close"): a dialog ends in "Esc to cancel" or "Esc to close". The functions run here for real, in a fresh bash, with tmux,
+# the screen and sleep faked as shell functions, so no tmux server or Claude session is used.
+# Usage: tests/unit-dialog-state.sh
+set -uo pipefail
+. "$(dirname "$0")/lib/common.sh"
+RS=$(cd "$(dirname "$0")/.." && pwd)/bin/remote-session
+FX=$(cd "$(dirname "$0")" && pwd)/fixtures-dialog
+fns=$(for f in last_event last_time at_prompt dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog screen_state claude_name state code; do
+  awk -v f="$f" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
+    on { print; if ($0 ~ /^}/) on = 0 }' "$RS"; done)
+[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 15 ] || { echo "couldn't read the functions from $RS"; exit 2; }
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+B=$(printf '─%.0s' $(seq 1 40))
+# screens that are not captures, built from the same shapes the other unit tests use
+printf '❯ do it\n  ✻ Worked for 2s · done 11:59 PM\n\n%s\n❯ \n%s\n  ⏸ manual mode on\n' "$B" "$B" > "$t/idle.screen"
+printf '❯ do it\n⏺ Bash(sleep 60)\n  ⎿  Running…\n\n%s\n❯ \n%s\n  esc to interrupt\n' "$B" "$B" > "$t/busy.screen"
+# idle, with the words quoted in the transcript above the prompt box (a reviewer quoting this tool prints them)
+printf '❯ what does it say\n⏺ The dialog ends with "Esc to cancel", so look for those words.\n  ✻ Worked for 2s · done 11:59 PM\n\n%s\n❯ \n%s\n  ⏸ manual mode on\n' "$B" "$B" > "$t/quoted.screen"
+# a turn that has just ended, with a menu drawn in place of the prompt box (the shape of the real captures, in a state the hook log can't tell)
+printf '❯ do it\n  ✻ Worked for 2s · done 11:59 PM\n\n%s\n Some menu\n%s\n  Esc to cancel\n' "$B" "$B" > "$t/ended-menu.screen"
+
+# state_of <screen> <last event, or none> [events epoch]: what `state` prints, with TZ=UTC so the event's clock time is fixed
+state_of() {
+  local ev=none
+  rm -f "$t/x.events"
+  [ "$2" = none ] || echo "${3:-1700000000} $2" > "$t/x.events"
+  TZ=UTC bash -s <<EOF
+set -uo pipefail
+S=rs-x EV=$t/x.events
+$fns
+pane() { cat "$1"; }
+tm() { case \$1 in has-session) return 0 ;; display) echo claude ;; capture-pane) cat "$1" ;; esac; }
+sleep() { :; }
+state
+EOF
+}
+check() { # <what> <got> <want>
+  [ "$2" = "$3" ] && ok "$1: $2" || bad "$1: got '$2', want '$3'"
+}
+
+echo "== a dialog open reads dialog, in every arm that would say idle"
+for s in help help-2.1.327 model askuserquestion; do
+  check "$s dialog, last event Stop" "$(state_of "$FX/$s.screen" Stop)" dialog
+  check "$s dialog, last event SessionStart" "$(state_of "$FX/$s.screen" SessionStart)" dialog
+done
+check "a menu after a turn that ended, last event Interrupted" "$(state_of "$t/ended-menu.screen" Interrupted)" dialog
+check "a menu after a turn that ended, an old prompt event (the interrupt path)" "$(state_of "$t/ended-menu.screen" UserPromptSubmit)" dialog
+check "a menu after a turn that ended, a permission event whose prompt is gone" "$(state_of "$t/ended-menu.screen" Permission)" dialog
+check "a menu after a turn that ended, no hook log (the screen read)" "$(state_of "$t/ended-menu.screen" none)" dialog
+
+echo "== AskUserQuestion in the middle of a turn reads busy: the last hook event is its PreToolUse, and no done line is drawn"
+check "askuserquestion, a fresh PreToolUse" "$(state_of "$FX/askuserquestion.screen" PreToolUse "$(date +%s)")" busy
+check "askuserquestion, a PreToolUse older than 5 s" "$(state_of "$FX/askuserquestion.screen" PreToolUse "$(( $(date +%s) - 30 ))")" busy
+
+# a no-break-space-only line under the dialog's last line does not hide it
+printf '❯ do it\n  ✻ Worked for 2s · done 11:59 PM\n\n%s\n Some menu\n%s\n  Esc to cancel\n\302\240\n' "$B" "$B" > "$t/nbsp-menu.screen"
+check "a menu followed by a no-break-space-only line" "$(state_of "$t/nbsp-menu.screen" Stop)" dialog
+
+echo "== a dialog is read only where Claude Code draws one"
+check "Esc to cancel quoted in the transcript above the prompt box, last event Stop" "$(state_of "$t/quoted.screen" Stop)" idle
+check "the same, no hook log" "$(state_of "$t/quoted.screen" none)" idle
+check "an idle screen" "$(state_of "$t/idle.screen" Stop)" idle
+
+echo "== the Remote Control menu (it ends Esc to continue) is a dialog, read only where Claude Code draws it"
+check "the /remote-control menu, Continue selected" "$(state_of "$FX/rc-menu-continue.screen" Stop)" dialog
+check "the /remote-control menu, Disconnect selected" "$(state_of "$FX/rc-menu-disconnect.screen" Stop)" dialog
+# idle, with the menu's lines quoted in the transcript above the prompt box
+printf '❯ show me the menu\n⏺ It reads "Disconnect this session", and the footer says Enter to select · Esc to continue\n  ✻ Worked for 2s · done 11:59 PM\n\n%s\n❯ \n%s\n  ⏸ manual mode on\n' "$B" "$B" > "$t/quoted-menu.screen"
+check "the menu's words quoted above the prompt box" "$(state_of "$t/quoted-menu.screen" Stop)" idle
+
+# rc_menu_open on its own: the menu is open only where Claude Code draws it, not when its words are quoted in the transcript
+menu_open() { # <screen>: open or closed
+  bash -s <<EOF
+$fns
+pane() { cat "$1"; }
+rc_menu_open && echo open || echo closed
+EOF
+}
+check "rc_menu_open on the menu, Continue selected" "$(menu_open "$FX/rc-menu-continue.screen")" open
+check "rc_menu_open on the menu, Disconnect selected" "$(menu_open "$FX/rc-menu-disconnect.screen")" open
+check "rc_menu_open on the menu's words quoted above the prompt box" "$(menu_open "$t/quoted-menu.screen")" closed
+check "rc_menu_open on an idle screen" "$(menu_open "$t/idle.screen")" closed
+# the hint alone, without the menu's own line, is not the menu
+grep -v "Disconnect this session" "$FX/rc-menu-continue.screen" > "$t/hint-only.screen"
+check "rc_menu_open on a screen with the hint but no Disconnect line" "$(menu_open "$t/hint-only.screen")" closed
+
+echo "== the other states keep their words"
+check "a turn running" "$(state_of "$t/busy.screen" UserPromptSubmit "$(date +%s)")" busy
+check "a real permission prompt" "$(state_of "$FX/permission.screen" Permission)" permission
+check "a real permission prompt, no hook log" "$(state_of "$FX/permission.screen" none)" permission
+
+echo "== codes"
+codes=$(bash -s <<EOF
+$fns
+for w in idle busy permission exited typed limit dialog nonsense; do echo "\$w=\$(code \$w)"; done | tr '\n' ' '
+EOF
+)
+check "state codes" "$codes" "idle=0 busy=1 permission=2 exited=3 typed=6 limit=7 dialog=9 nonsense=4 "
+
+echo "== guard: every state word has its own code, in code() and in idle's exit list"
+# the words state() and screen_state() can print, and the two the idle command adds (missing, typed)
+words=$(sed -n '/^idle_or_dialog() {/p;/^screen_state() {/p;/^state() {/,/^}/p' "$RS" | grep -oE 'echo (idle|busy|permission|exited|missing|limit|dialog)\b' | awk '{print $2}'; echo typed)
+words=$(sort -u <<<"$words" | tr '\n' ' ')
+check "state words found" "$words" "busy dialog exited idle limit missing permission typed "
+for w in $words; do
+  codeline=$(sed -n '/^code() {/p' "$RS")
+  # missing is the one word code() leaves to its default (4), which idle's exit list spells out
+  { [ "$w" = missing ] || grep -qE "(^|[ ;{])$w\) echo [0-9]+" <<<"$codeline"; } && ok "code() has $w" || bad "code() has no code for $w"
+  grep -qE "case \"\\\$out:\\\$rc\" in (.*[ |])?$w:[0-9]" "$RS" && ok "idle's exit list has $w" || bad "idle's exit list has no entry for $w"
+done
+rs_summary
