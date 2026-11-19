@@ -1,16 +1,22 @@
-<img src="assets/logo.png" alt="remote-session" width="120">
+<img src="assets/logo.png" alt="Six cats sit in a row of boxes that shrink into the distance, drawn in fine grey dots. Each cat wears red and blue 3D glasses and looks up." width="280">
 
 # remote-session
 
-[![neckbeard: 0.5.13 · read in full](https://img.shields.io/badge/neckbeard-0.5.13%20%C2%B7%20read%20in%20full-brightgreen?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPG1hc2sgaWQ9Im0iPjxyZWN0IHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik02LjYgOC4yIDEwLjkgOS42IDEwLjYgMTAuNiA2LjMgOS4yWiBNMTcuNCA4LjIgMTMuMSA5LjYgMTMuNCAxMC42IDE3LjcgOS4yWiIgZmlsbD0iIzAwMCIvPjxyZWN0IHg9IjgiIHk9IjExLjEiIHdpZHRoPSIyLjIiIGhlaWdodD0iMS4xIiBmaWxsPSIjMDAwIi8%2BPHJlY3QgeD0iMTMuOCIgeT0iMTEuMSIgd2lkdGg9IjIuMiIgaGVpZ2h0PSIxLjEiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNOS44IDE2LjIgQzExIDE1LjQgMTMgMTUuNCAxNC4yIDE2LjIgTDEzLjkgMTYuOSBDMTIuOCAxNi4zIDExLjIgMTYuMyAxMC4xIDE2LjlaIiBmaWxsPSIjMDAwIi8%2BPC9tYXNrPjxnIG1hc2s9InVybCgjbSkiIGZpbGw9IiNmZmYiPjxjaXJjbGUgY3g9IjciIGN5PSI3LjIiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEwLjMiIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEzLjciIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjE3IiBjeT0iNy4yIiByPSIzLjQiLz48ZWxsaXBzZSBjeD0iMTIiIGN5PSIxMC41IiByeD0iNi44IiByeT0iNi44Ii8%2BPHBhdGggZD0iTTQuNiAxMS41IEM0LjIgMTYgNS44IDE5LjYgOC4yIDIxLjQgTDkuNiAyMyAxMSAyMiAxMiAyMy42IDEzIDIyIDE0LjQgMjMgMTUuOCAyMS40IEMxOC4yIDE5LjYgMTkuOCAxNiAxOS40IDExLjUgWiIvPjwvZz48L3N2Zz4%3D)](docs/neckbeard-report.md)
+[![CI](https://github.com/jerrydboonstra/remote-session/actions/workflows/tests.yml/badge.svg)](https://github.com/jerrydboonstra/remote-session/actions/workflows/tests.yml) [![license: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![release](https://img.shields.io/github/v/release/jerrydboonstra/remote-session)](https://github.com/jerrydboonstra/remote-session/releases) [![neckbeard: 0.5.14 · read in full](https://img.shields.io/badge/neckbeard-0.5.14%20%C2%B7%20read%20in%20full-brightgreen?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPG1hc2sgaWQ9Im0iPjxyZWN0IHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik02LjYgOC4yIDEwLjkgOS42IDEwLjYgMTAuNiA2LjMgOS4yWiBNMTcuNCA4LjIgMTMuMSA5LjYgMTMuNCAxMC42IDE3LjcgOS4yWiIgZmlsbD0iIzAwMCIvPjxyZWN0IHg9IjgiIHk9IjExLjEiIHdpZHRoPSIyLjIiIGhlaWdodD0iMS4xIiBmaWxsPSIjMDAwIi8%2BPHJlY3QgeD0iMTMuOCIgeT0iMTEuMSIgd2lkdGg9IjIuMiIgaGVpZ2h0PSIxLjEiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNOS44IDE2LjIgQzExIDE1LjQgMTMgMTUuNCAxNC4yIDE2LjIgTDEzLjkgMTYuOSBDMTIuOCAxNi4zIDExLjIgMTYuMyAxMC4xIDE2LjlaIiBmaWxsPSIjMDAwIi8%2BPC9tYXNrPjxnIG1hc2s9InVybCgjbSkiIGZpbGw9IiNmZmYiPjxjaXJjbGUgY3g9IjciIGN5PSI3LjIiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEwLjMiIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEzLjciIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjE3IiBjeT0iNy4yIiByPSIzLjQiLz48ZWxsaXBzZSBjeD0iMTIiIGN5PSIxMC41IiByeD0iNi44IiByeT0iNi44Ii8%2BPHBhdGggZD0iTTQuNiAxMS41IEM0LjIgMTYgNS44IDE5LjYgOC4yIDIxLjQgTDkuNiAyMyAxMSAyMiAxMiAyMy42IDEzIDIyIDE0LjQgMjMgMTUuOCAyMS40IEMxOC4yIDE5LjYgMTkuOCAxNiAxOS40IDExLjUgWiIvPjwvZz48L3N2Zz4%3D)](docs/neckbeard-report.md)
 
-**remote-session lets one Claude Code session start, message, watch and stop another on a second machine.** The other session runs in tmux, so it keeps working when you close your laptop.
+**remote-session lets one Claude Code session start, message, watch and stop another on a second machine.** The other session runs in tmux, so a long job keeps going while your laptop sleeps.
 
 Use it for a long job, a review or a test run that should happen on a second computer.
 
+What changed in each release: [CHANGELOG.md](CHANGELOG.md)
+
 ## Install
 
-Run these two lines in a shell:
+Paste this into Claude Code (in the terminal, or in the Code tab of the Claude desktop app):
+
+> Install the plugin remote-session from the marketplace jerrydboonstra/remote-session: run `claude plugin marketplace add jerrydboonstra/remote-session`, then `claude plugin install remote-session@remote-session`. Then tell me to type /reload-plugins. After that, run `REMOTE_SESSION_HOST=local remote-session preflight` (or the same with the host I mean to use) and tell me in plain words what is missing and how to fix each item.
+
+Or run these two lines in a shell:
 
 ```bash
 claude plugin marketplace add jerrydboonstra/remote-session
@@ -44,9 +50,62 @@ echo my-host > ~/.config/remote-session/host
 
 To run sessions on the machine you are on, with no ssh, write `local` in that file instead. `REMOTE_SESSION_HOST` in the environment wins over the file.
 
+## Check your host
+
+`preflight` checks tmux, `claude`, the login, onboarding and folder trust. With `--model` it also checks that the model answers, which makes one small paid call. Run it before a first run, and before any run that costs something:
+
+```
+$ remote-session preflight --model haiku
+preflight on local
+  ok    tmux 3.6
+  ok    claude 2.1.327 (Claude Code)
+  ok    logged in, claude.ai
+  ok    onboarding done
+  ok    folder trust accepted for ~/runs
+  ok    model haiku answers
+```
+
+If a line says FAIL, fix that first: "What you need" above says how.
+
 ## A first run
 
-Six commands: check the host, start a session, ask if it is idle, send it a message, read its screen, stop it. [docs/first-run.md](docs/first-run.md) shows each one with its real output.
+Run these commands in a Claude Code session with the plugin enabled: ask Claude to run them, or type each one after the `!` prefix. Each command runs in a fresh shell, so an `export` would be lost. This run uses this machine as the host and keeps its settings in two files. They replace any host and socket you set there, so copy them aside first if they exist:
+
+```bash
+mkdir -p ~/.config/remote-session
+echo local > ~/.config/remote-session/host
+echo firstrun > ~/.config/remote-session/tmux-socket
+```
+
+Start a session with a first message. `--mode` is required, and `auto` lets the session work without stopping at each permission prompt:
+
+```
+$ remote-session start firstrun firstrun --mode auto --model haiku hello
+started firstrun in ~/runs/firstrun (haiku, ⏵⏵ auto mode on)
+sent the prompt
+```
+
+Send it a message, ask whether it has finished, and read its screen (only the end of it is shown here):
+
+```
+$ remote-session send firstrun "Reply with the single word done."
+sent
+$ remote-session idle firstrun
+idle
+$ remote-session screen firstrun --lines 8
+● done
+
+✻ Sautéed for 1s · done 9:10 PM
+```
+
+Stop it:
+
+```
+$ remote-session stop firstrun
+stopped firstrun (claude exited)
+```
+
+[docs/first-run.md](docs/first-run.md) has the full output and the cleanup that removes the two files.
 
 ## What it can do
 

@@ -1,5 +1,11 @@
 # remote-session changelog
 
+## 0.5.14 (2026-11-19)
+
+- **Docs:** the README opens with CI and license badges and says what the tool saves you, and the changelog no longer points a reader at repos or dates they cannot see.
+- **Docs:** the README installs by pasting one prompt into Claude Code, adds a Check your host step, brings the first run back inline, and shows a larger logo.
+- **Docs:** a new logo, six cats in 3D glasses, and a 1280 by 640 social preview picture made from it.
+
 ## 0.5.13 (2026-11-19)
 
 - **Tests:** `unit-run-tests.sh` picks its layout by where it sits and skips its guarded-mode checks, with one `skip:` line, when the plugin is its own repo, so `./run-tests.sh` passes in the exported tree.
@@ -7,7 +13,7 @@
 
 ## 0.5.12 (2026-11-19)
 
-- **Tests:** `unit-no-real-binary-links.sh` and `unit-no-fake-claude-copies.sh` pick their layout by where they sit (inside skills-for-agents, or the plugin as its own repo), print `scanned N files`, and fail when N is 0.
+- **Tests:** `unit-no-real-binary-links.sh` and `unit-no-fake-claude-copies.sh` pick their layout by where they sit (inside the development repo, or the plugin as its own repo), print `scanned N files`, and fail when N is 0.
 - **Docs:** the README is shorter and reads on a phone: a short opening, shorter lists, and the first-run walkthrough moved to `docs/first-run.md`.
 
 ## 0.5.11 (2026-11-18)
@@ -19,7 +25,7 @@
   - It now waits up to 30 seconds by the clock while the box is empty or holds part of the text, and rides out one frame of other text.
   - It gives up after 1 second on text that is not the paste (a person typing). Enter still goes only on exactly `/reload-plugins`.
   - The give-up line now ends `box=[...]` with what the box held, so a late draw and extra text can be told apart.
-  - Fake-claude runs at load 14 to 30 did not reproduce the failure (the slowest ordinary draw was 0.9 seconds), so the cause of the 2026-11-06 report is not proven; the new line settles it at the next one.
+  - Fake-claude runs at load 14 to 30 did not reproduce the failure (the slowest ordinary draw was 0.9 seconds), so the cause of the reported slow first draw is not proven; the new line settles it at the next one.
 
 ## 0.5.10 (2026-11-18)
 
