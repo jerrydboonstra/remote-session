@@ -8,7 +8,7 @@ From the plugin folder, with bash, tmux, git and python3 installed:
 
     bash run-tests.sh
 
-It prints one `ok`, `SKIP` or `FAIL` line per offline test (unit tier first; a `FAIL` shows the last 20 lines of that test's output) and exits 1 when any failed. It skips `live.sh` and `cloud-live.sh`. To run one test alone: `REMOTE_SESSION_HOST=local bash tests/<name>.sh`.
+It prints one `ok`, `SKIP` or `FAIL` line per offline test (unit tier first; a `FAIL` shows the test's own `FAIL` lines, up to 20, and the last 20 lines of its output) and exits 1 when any failed. It skips `live.sh` and `cloud-live.sh`. To run one test alone: `REMOTE_SESSION_HOST=local bash tests/<name>.sh`.
 
 ## What goes in each tier
 

@@ -1,0 +1,116 @@
+# Use remote-session from your agent
+
+remote-session is a command that an agent can call as easily as a person can. This page lists the commands an agent calls, what their exit codes mean, how to wait on a session, how to read the events file, and one launcher example. [README.md](../README.md) says how to install the plugin and point it at a host. [skills/remote-session/SKILL.md](../skills/remote-session/SKILL.md) is the full contract, with every option.
+
+## The commands an agent calls
+
+Every command acts on a session by its name, a lowercase slug such as `review-1`. Use the same name you gave to `start`, without a host prefix.
+
+| Command | What it does |
+|---|---|
+| `start <name> <dir> --mode P [--model M] [<prompt>]` | Starts a Claude Code session in `<dir>`, inside tmux (a terminal program that keeps a session running after you disconnect). `--mode` is required: nothing picks a permission mode for you. |
+| `send <name> <text>` | Types a message into the session. A session that is busy queues it. Use `-` as the text to read the message from standard input. |
+| `idle <name>` | Prints the session's state and exits with a code for it (see below). |
+| `screen <name> [--lines N]` | Prints what the session shows on its screen. |
+| `approve <name>` and `deny <name>` | Answer a permission prompt. `approve` says yes, so use it only for a prompt a person has read and agreed to. |
+| `stop <name>` | Ends the session. |
+| `reload <name>` or `reload --all` | Sends `/reload-plugins` to a session that is idle with an empty prompt. |
+| `list` | Lists the sessions running on the host. |
+
+`remote-session help` lists the rest (`preflight`, `clear`, `rc`, `cloud`, `workspace`, `clean`, `capabilities`).
+
+## Exit codes
+
+A zero means the command did what you asked. The other codes are small and fixed:
+
+| Code | Meaning |
+|---|---|
+| 0 | ok |
+| 5 | Any other failure or refusal, a failed preflight check on the host, or a failed ssh call |
+| 64 | A bad argument or a missing one, refused before any ssh call |
+
+`idle` also uses its exit code to say what state the session is in:
+
+| State | Code | Meaning |
+|---|---|---|
+| `idle` | 0 | The turn has ended and the prompt box is empty. |
+| `busy` | 1 | The session is working. |
+| `permission` | 2 | It waits at a permission prompt. Read it with `screen`, then `approve` or `deny`. |
+| `exited` | 3 | tmux is running, but `claude` has ended. |
+| `missing` | 4 | No such session. |
+| `typed` | 6 | The session is idle, but the prompt box holds a draft this tool did not send. Try again later. |
+| `limit` | 7 | The session stopped at its usage limit and stays there until the limit resets. |
+| `dialog` | 9 | The session is idle, but a dialog (a menu such as `/help`) is open. |
+
+`send` and `rc` also exit 9 when they refuse to type into a dialog. `rc <name> state` exits 0 for on, 1 for off, 2 when it cannot tell, and 4 for a missing session. `reload <name>` exits 0 when it reloaded, 1 when it skipped, and 5 when it could not confirm.
+
+## How to wait on a session
+
+Poll `idle`, without `set -e` in the script, since a busy session exits 1. Do not poll faster than once every 30 to 60 seconds. Stop waiting when it prints anything but `busy`:
+
+```bash
+remote-session send review-1 "Review the diff in ~/runs/review-1 and reply with a verdict."
+for i in $(seq 1 120); do
+  state=$(remote-session idle review-1); code=$?
+  [ "$code" != 1 ] && break
+  sleep 45
+done
+echo "review-1 is $state (exit $code)"
+```
+
+The loop has a time limit (120 polls of 45 seconds is 90 minutes), so a stuck session cannot hold your agent forever. Read the answer with `screen`. Treat `permission`, `typed`, `limit` and `dialog` as "a person is needed", not as a failure to retry.
+
+## The events file
+
+Each session runs with hooks (small commands Claude Code runs when something happens) that append one line to a file each time something happens in it. The file is `~/.local/state/remote-session/<name>.events` on the host, and `start` passes its path to the session as `RS_EVENTS`. A line is the time in seconds since 1970, a space, and the event name:
+
+```
+1789000000 SessionStart
+1789000002 UserPromptSubmit
+1789000009 PreToolUse
+1789000011 PostToolUse
+1789000030 Stop
+```
+
+The events are `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Permission` (a permission prompt opened), `Stop` (the turn ended), and `SessionEnd`. remote-session adds `Approved`, `Denied` and `Interrupted` itself, for the cases where Claude Code fires no hook. `idle` reads this file, plus the screen, to decide the state. You can read it too: `tail -n 1 ~/.local/state/remote-session/review-1.events` is the last thing the session did. The file records the names and times of events only, never a message or a screen.
+
+## A launcher example
+
+A launcher is a script that starts a session and returns when the work is done. This one runs a job on a host called `buildbox`, prints the end of the screen, and stops the session when it has finished:
+
+```bash
+#!/usr/bin/env bash
+# run-on-buildbox.sh <name> <folder> <prompt>
+set -u
+export REMOTE_SESSION_HOST=buildbox
+name=$1 dir=$2 prompt=$3
+
+remote-session start "$name" "$dir" --mode auto --model sonnet "$prompt" || exit $?
+
+for i in $(seq 1 240); do
+  sleep 45
+  state=$(remote-session idle "$name"); code=$?
+  [ "$code" != 1 ] && break
+done
+
+# Anything but idle needs a person, so leave that session running for them to read.
+[ "$code" = 0 ] || { echo "stopped waiting: $state" >&2; exit "$code"; }
+remote-session screen "$name" --lines 40
+remote-session stop "$name"
+```
+
+`--mode auto` lets the session work without stopping at each permission prompt. Pick the mode that fits how far you trust the job. Run `remote-session preflight --model sonnet` once before the first run: it checks the host and makes one small paid call to prove the model answers.
+
+## Worked example: Cat Herder
+
+Cat Herder is an orchestrator, a program that runs a team of Claude Code sessions on one codebase: workers that build, and reviewers that check. It does not drive tmux itself. It calls remote-session:
+
+- It starts each worker and reviewer with `start`, each in its own folder, and sets the host and the tmux socket once for all of them.
+- It talks to a session with `send` and waits for the answer with `idle`, the way the loop above does.
+- It reads a stuck session with `screen`, and a person decides whether to `approve` or `deny`.
+- After it installs a new version of a plugin, it calls `reload` on each session once that session is idle.
+- It ends a session with `stop`.
+
+Because the launcher is one command with fixed exit codes, the orchestrator needs no knowledge of tmux, ssh or Claude Code's screens. Any other tool can do the same.
+
+<!-- Add a link to Cat Herder's repository here once it is public. -->

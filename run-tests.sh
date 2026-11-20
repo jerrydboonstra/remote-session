@@ -2,7 +2,7 @@
 # run-tests.sh: the offline tests, one line each. Usage: bash run-tests.sh [folder]
 # Runs every *.sh directly in the folder (default: tests/ beside this script; subfolders are not read), the unit-* scripts
 # first, except live.sh and cloud-live.sh, which drive real Claude Code and spend your plan. A test that exits 0 prints "ok",
-# one that exits 2 prints "SKIP", and any other exit prints "FAIL" and the last 20 lines of its output. Exits 1 when any
+# one that exits 2 prints "SKIP", and any other exit prints "FAIL", the test's own FAIL lines (up to 20) and the last 20 lines of its output. Exits 1 when any
 # test failed, else 0. Each unit-* test runs under tools/unit-guard (two folders up), as `make test` runs it, so a unit test that
 # starts or fakes tmux, ssh or claude fails here as it does there; without that folder (a copy of this plugin on its own) they run
 # on plain bash and one line says so. REMOTE_SESSION_HOST is "local" unless you set it. Needs bash, tmux, git and python3.
@@ -25,7 +25,7 @@ run_one() {
   bash "${cmd[@]}" > "$out/out.txt" 2>&1 || rc=$?
   if [ "$rc" = 0 ]; then echo "ok    $name"
   elif [ "$rc" = 2 ]; then echo "SKIP  $name"
-  else echo "FAIL  $name"; tail -n 20 "$out/out.txt"; fail=1; fi
+  else echo "FAIL  $name"; grep -E '^ *FAIL ' "$out/out.txt" | head -n 20; tail -n 20 "$out/out.txt"; fail=1; fi
 }
 for t in "$dir"/unit-*.sh; do run_one "$t"; done
 for t in "$dir"/*.sh; do

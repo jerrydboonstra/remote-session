@@ -12,7 +12,7 @@ A 1280x640 canvas in the logo's own background colour (read from its corner). lo
 
 ```python
 # Builds social-preview.png (1280x640) from logo.png: the logo left, the name and a one-line pitch right,
-# set in Iowan Old Style (ships with macOS), as Cat Herder's card is. Run from this folder.
+# set in Iowan Old Style, a font that ships with macOS. Run from this folder.
 from PIL import Image, ImageDraw, ImageFont
 W, H = 1280, 640
 FONT = "/System/Library/Fonts/Supplemental/Iowan Old Style.ttc"

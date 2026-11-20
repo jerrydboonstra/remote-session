@@ -25,6 +25,9 @@ echo "$out" | grep -qE '^ok +unit-pass\.sh' && ok "exit 0 prints ok" || bad "no 
 echo "$out" | grep -qE '^SKIP +integration-skip\.sh' && ok "exit 2 prints SKIP" || bad "no SKIP line: $out"
 echo "$out" | grep -qE '^FAIL +functional-fail\.sh' && ok "any other exit prints FAIL" || bad "no FAIL line: $out"
 echo "$out" | grep -q 'boom line' && ok "a FAIL shows the test's output" || bad "no output tail: $out"
+mkdir -p "$t/long"; printf '#!/usr/bin/env bash\necho "  FAIL  early check broke"\nfor i in $(seq 40); do echo "  ok    later check $i"; done\nexit 1\n' > "$t/long/functional-longfail.sh"
+out2=$(bash "$runner" "$t/long" 2>&1)
+echo "$out2" | grep -q 'early check broke' && ok "a FAIL line is shown even when more than 20 lines follow it" || bad "an early FAIL line was cut with the tail: $(echo "$out2" | tail -n 5)"
 [ "$rc" = 1 ] && ok "the run exits 1 when a test failed" || bad "exit was $rc, wanted 1"
 [ ! -e "$t/live-ran" ] && ok "live.sh, cloud-live.sh and subfolders are not run" || bad "a live script or a subfolder test ran"
 echo "$out" | grep -q 'live\.sh\|unit-sub' && bad "a skipped script was named: $out" || ok "and none is named"

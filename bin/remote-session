@@ -36,8 +36,8 @@
 #   remote-session --version | version   prints "remote-session X.Y.Z", the version in the plugin manifest beside bin/; needs no host
 #   remote-session cloud <name> <dir> --model M [--clone URL] [--github URL] [--label TEXT] <prompt> | -
 #
-# Exit codes: 0 ok; idle's 0 to 4, 6, 7 and 9 as above; rc <name> state's 0 (on), 1 (off), 2 (unknown); reload <name>'s 0 (reloaded)
-# and 1 (skipped, not confirmed, a failed paste or a named server not running); send and rc exit 9 for a dialog or the Remote
+# Exit codes: 0 ok; idle's 0 to 4, 6, 7 and 9 as above; rc <name> state's 0 (on), 1 (off), 2 (unknown); reload <name>'s 0 (reloaded),
+# 1 (skipped) and 5 (unconfirmed, a failed paste, a missing session or a named server not running); send and rc exit 9 for a dialog or the Remote
 # Control menu they will not type into; 4 missing session; 5 any other failure, refusal or failed preflight check on the host
 # (ssh included); 64 for usage or a bad argument, refused here before any ssh (no host, a bad --allow, --mode, --model,
 # --github or --label, a --workspace kind other than provider-worktree, a clean folder that isn't absolute, nothing to send).

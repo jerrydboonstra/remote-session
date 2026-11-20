@@ -17,7 +17,7 @@ set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
 self=$(basename "$0")
 here=$(cd "$(dirname "$0")" && pwd)
-# test_dirs: the folders of offline scripts to scan. The plugin root is the folder above this one. In the skills-for-agents layout
+# test_dirs: the folders of offline scripts to scan. The plugin root is the folder above this one. In the development repo's layout
 # that root's parent's parent holds plugins/<this plugin>: scan every plugin's tests/. Otherwise the plugin is its own repo (an
 # export): scan its own tests/ only. tests_of <dir>: the scripts of a folder the scan reads (not this guard, live.sh, cloud-live.sh).
 test_dirs() {
@@ -101,10 +101,10 @@ for s in ok-path-loop ok-fixed-list ok-temp-links ok-comment live cloud-live; do
 done
 grep -q 'tests/path-loop.sh:.*ln -s' <<<"$out" && ok "it prints the ln line" || bad "it does not print the ln line: $out"
 
-echo "== the layout is chosen by where the guard sits: skills-for-agents or an exported repo"
+echo "== the layout is chosen by where the guard sits: the development repo or an exported repo"
 sk=$t/sk/plugins/p; mkdir -p "$sk/tests" "$t/sk/plugins/q/tests"
 [ "$(test_dirs "$sk/tests" | sort | tr '\n' ' ')" = "$t/sk/plugins/p/tests $t/sk/plugins/q/tests " ] \
-  && ok "inside skills-for-agents it scans every plugin's tests/" || bad "skills layout scans: $(test_dirs "$sk/tests" | tr '\n' ' ')"
+  && ok "inside the development repo it scans every plugin's tests/" || bad "skills layout scans: $(test_dirs "$sk/tests" | tr '\n' ' ')"
 exp=$t/exp; mkdir -p "$exp/tests"
 [ "$(test_dirs "$exp/tests")" = "$exp/tests" ] \
   && ok "in an exported repo it scans its own tests/ only" || bad "exported layout scans: $(test_dirs "$exp/tests" | tr '\n' ' ')"

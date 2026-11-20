@@ -1,5 +1,21 @@
 # remote-session changelog
 
+## 0.5.15 (2026-11-19)
+
+### Docs
+
+- The README has a "Use it from your agent" section, and a new `docs/integrating.md` says how an agent starts, messages, waits on and stops a session, with the exit codes it reads.
+- The social preview card and the recipe that draws it are in the repo.
+
+### Commands
+
+- The header in `bin/remote-session` gives `reload`'s exit codes as the code returns them: 1 when it skips a session; 5 when it cannot confirm, a paste fails, the session is missing or the named server is dead.
+
+### Tests
+
+- When a test fails, `run-tests.sh` prints that test's own `FAIL` lines before the last 20 lines of its output, so a CI log names the failing check.
+- The layout checks name no repo in their output.
+
 ## 0.5.14 (2026-11-19)
 
 - **Docs:** the README opens with CI and license badges and says what the tool saves you, and the changelog no longer points a reader at repos or dates they cannot see.
