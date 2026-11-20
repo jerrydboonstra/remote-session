@@ -5,6 +5,8 @@
 # (2.1.325) on a Linux host: the /remote-control menu with Continue selected and with Disconnect this session selected, the screen after
 # Disconnect, after /remote-control switched it on, and the idle prompt on and off. The menu with Show QR code selected, between
 # those two, is made from the Continue capture by moving the pointer. A scenario lists the screen each key press leads to.
+# Two more screens are real captures from Claude Code 2.1.328 (rc-on-2.1.328.screen, rc-disconnected-2.1.328.screen, taken from a live run on a Linux
+# host, the session link removed, the scratch folder and session names replaced by 'demo-dir-1' and 'demo-sess', every other byte kept): that Claude Code draws a no-break space after the '⎿' of the disconnected line.
 # The caller's side (usage, the default title) is tests/integration-rc-caller.sh: it needs an ssh stand-in, which a unit test may not make.
 # Usage: tests/unit-rc-switch.sh
 set -uo pipefail
@@ -12,14 +14,18 @@ set -uo pipefail
 RS=$(cd "$(dirname "$0")/.." && pwd)/bin/remote-session
 FX=$(cd "$(dirname "$0")" && pwd)/fixtures-dialog
 rs_tmpdir
-fns=$(for f in rc_state rc_read rc_menu_open rc_selected rc_switch code draft_text input_text nodim dialog_open say fail; do
+fns=$(for f in rc_state rc_read rc_menu_open rc_disconnected_line rc_selected rc_give_up rc_switch code draft_text input_text nodim dialog_open say fail; do
   awk -v f="$f" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
     on { print; if ($0 ~ /^}/) on = 0 }' "$RS"; done)
-[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 12 ] || { echo "couldn't read the functions from $RS"; exit 2; }
+[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 14 ] || { echo "couldn't read the functions from $RS"; exit 2; }
 
 # the screens that are not captures: made from a capture, said so here
 sed 's/^   ❯ Disconnect this session/     Disconnect this session/; s/^     Show QR code/   ❯ Show QR code/' "$FX/rc-menu-disconnect.screen" > "$t/menu-qr.screen"
 sed 's/^   ❯ Continue/     Continue/; s/^     Show QR code/   ❯ Show QR code/' "$FX/rc-menu-continue.screen" > "$t/menu-qr2.screen"
+# the menu as Claude Code 2.1.327 draws it: the same lines, its footer "Esc to close" (not a capture: a sed of rc-menu-*.screen)
+sed 's/Esc to continue/Esc to close/' "$FX/rc-menu-continue.screen" > "$t/menu-close.screen"
+sed 's/Esc to continue/Esc to close/' "$FX/rc-menu-disconnect.screen" > "$t/menu-close-disc.screen"
+sed 's/^   ❯ Continue/     Continue/; s/^     Show QR code/   ❯ Show QR code/' "$t/menu-close.screen" > "$t/menu-close-qr.screen"
 # the on screen with its banner scrolled away, and one with text typed in the prompt box
 grep -v '▝▝' "$FX/rc-on-idle.screen" > "$t/on-no-banner.screen"
 grep -vE 'Remote Control disconnected|remote-control is active' "$t/on-no-banner.screen" > "$t/no-state.screen"
@@ -69,7 +75,7 @@ pane() { cat "$1"; }
 rc_state
 EOF
 }
-for pair in rc-on-idle:on rc-connected:on rc-off-idle:off rc-disconnected:off rc-menu-continue:on rc-menu-disconnect:on; do
+for pair in rc-on-2.1.328:on rc-disconnected-2.1.328:off rc-on-idle:on rc-connected:on rc-off-idle:off rc-disconnected:off rc-menu-continue:on rc-menu-disconnect:on; do
   s=${pair%%:*}; want=${pair##*:}; got=$(rs_of "$FX/$s.screen")
   [ "$got" = "$want" ] && ok "$s reads $want" || bad "$s reads '$got', want $want"
 done
@@ -111,6 +117,21 @@ scn 1; cp "$FX/rc-menu-continue.screen" "$d/screen"; run_rc off T idle
 check "off with the Remote Control menu already open (its footer is 'Esc to continue')" 9 "" "" dialog
 scn 1; cp "$FX/help.screen" "$d/screen"; run_rc on T idle
 check "on with a dialog open" 9 "" "" dialog
+scn 1; cp "$t/menu-close.screen" "$d/screen"; run_rc off T idle
+check "off with the 'Esc to close' menu already open" 9 "" "" dialog
+
+echo "== the menu is read whichever footer it ends with"
+for f in rc-menu-continue menu-close; do
+  src=$FX/$f.screen; [ -f "$src" ] || src=$t/$f.screen
+  got=$(bash -s <<EOF2
+set -uo pipefail
+$fns
+pane() { cat "$src"; }
+rc_menu_open && echo open || echo closed
+EOF2
+)
+  [ "$got" = open ] && ok "rc_menu_open is true on $f" || bad "rc_menu_open on $f: $got"
+done
 
 echo "== 2: off picks Disconnect this session by its text, wherever the pointer starts"
 scn 2; cp "$FX/rc-on-idle.screen" "$d/screen"; cp "$FX/rc-menu-continue.screen" "$d/after-send"
@@ -128,12 +149,34 @@ echo "== 2: and it succeeds only when the screen says disconnected"
 scn 2; cp "$FX/rc-on-idle.screen" "$d/screen"; cp "$FX/rc-menu-disconnect.screen" "$d/after-send"; cp "$FX/rc-on-idle.screen" "$d/enter"
 run_rc off T idle
 check "Enter pressed but the screen never shows the disconnected line" 5 "/remote-control" "Enter" "never showed 'Remote Control disconnected.'"
+scn 2; cp "$FX/rc-on-idle.screen" "$d/screen"; cp "$t/menu-close-disc.screen" "$d/after-send"; cp "$t/menu-close-disc.screen" "$d/enter"; cp "$FX/rc-on-idle.screen" "$d/escape"
+run_rc off T idle
+check "Enter pressed and the menu is still open: Escape once, said so" 5 "/remote-control" "Enter Escape" "pressed Escape"
 scn 2; cp "$FX/rc-on-idle.screen" "$d/screen"; cp "$FX/rc-menu-continue.screen" "$d/after-send"
 run_rc off T idle
 check "a pointer that never reaches Disconnect: Escape, nothing selected" 5 "/remote-control" "Up Up Up Up Escape" "couldn't move the menu's pointer"
+scn 2; cp "$FX/rc-on-idle.screen" "$d/screen"; cp "$FX/help.screen" "$d/after-send"; cp "$FX/rc-on-idle.screen" "$d/escape"
+run_rc off T idle
+check "the menu never opens but a dialog is open: Escape once, and the message says so" 5 "/remote-control" "Escape" "pressed Escape"
+scn 2; cp "$FX/rc-on-idle.screen" "$d/screen"; cp "$FX/help.screen" "$d/after-send"
+run_rc off T idle
+check "the dialog stays open after Escape: said so" 5 "/remote-control" "Escape" "still open"
 scn 2; cp "$FX/rc-on-idle.screen" "$d/screen"; cp "$FX/rc-on-idle.screen" "$d/after-send"
 run_rc off T idle
-check "the menu never opens" 5 "/remote-control" "" "menu didn't open"
+check "the menu never opens and nothing is open: no Escape" 5 "/remote-control" "" "menu didn't open"
+echo "== 2: the menu with the footer 'Esc to close' (2.1.327)"
+scn 2; cp "$FX/rc-on-idle.screen" "$d/screen"; cp "$t/menu-close.screen" "$d/after-send"
+cp "$t/menu-close-qr.screen" "$d/up.1"; cp "$t/menu-close-disc.screen" "$d/up.2"; cp "$FX/rc-disconnected.screen" "$d/enter"
+run_rc off T idle
+check "off on the 'Esc to close' menu: Up, Up, Enter" 0 "/remote-control" "Up Up Enter" "Remote Control is off"
+scn 2; cp "$FX/rc-on-idle.screen" "$d/screen"; cp "$t/menu-close.screen" "$d/after-send"
+run_rc off T idle
+check "pointer never moves on the 'Esc to close' menu: Escape, said so" 5 "/remote-control" "Up Up Up Up Escape" "pressed Escape"
+
+echo "== 2: Claude Code 2.1.328's real screens (fixtures rc-*-2.1.328.screen: captures with a no-break space after the '⎿' and the session link removed)"
+scn 2; cp "$FX/rc-on-2.1.328.screen" "$d/screen"; cp "$t/menu-close-disc.screen" "$d/after-send"; cp "$FX/rc-disconnected-2.1.328.screen" "$d/enter"
+run_rc off T idle
+check "off ends on the real 2.1.328 disconnected screen" 0 "/remote-control" "Enter" "Remote Control is off"
 
 echo "== 3: on sends /remote-control with the title, and a menu opening means it was already on"
 scn 3; cp "$FX/rc-off-idle.screen" "$d/screen"; cp "$FX/rc-connected.screen" "$d/after-send"
@@ -152,6 +195,10 @@ check "the banner still says connecting: not reported on" 5 "/remote-control my-
 scn 3; cp "$FX/rc-off-idle.screen" "$d/screen"; { cat "$FX/rc-off-idle.screen"; echo '  /rc failed'; } > "$d/after-send"
 run_rc on my-title idle
 check "token auth: the screen says '/rc failed'" 5 "/remote-control my-title" "" "/rc failed"
+
+scn 3; cp "$FX/rc-off-idle.screen" "$d/screen"; cp "$FX/help.screen" "$d/after-send"; cp "$FX/rc-off-idle.screen" "$d/escape"
+run_rc on my-title idle
+check "on gives up with a dialog open: Escape once, said so" 5 "/remote-control my-title" "Escape" "pressed Escape"
 
 echo "== 4: already in the asked state, nothing is sent; an unreadable state refuses off"
 scn 4; cp "$FX/rc-on-idle.screen" "$d/screen"; run_rc on T idle

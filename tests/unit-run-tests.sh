@@ -28,6 +28,12 @@ echo "$out" | grep -q 'boom line' && ok "a FAIL shows the test's output" || bad 
 mkdir -p "$t/long"; printf '#!/usr/bin/env bash\necho "  FAIL  early check broke"\nfor i in $(seq 40); do echo "  ok    later check $i"; done\nexit 1\n' > "$t/long/functional-longfail.sh"
 out2=$(bash "$runner" "$t/long" 2>&1)
 echo "$out2" | grep -q 'early check broke' && ok "a FAIL line is shown even when more than 20 lines follow it" || bad "an early FAIL line was cut with the tail: $(echo "$out2" | tail -n 5)"
+printf '#!/usr/bin/env bash\necho "  FAIL  early check broke"\necho "  the second line says why"\nfor i in $(seq 40); do echo "  ok    later check $i"; done\nexit 1\n' > "$t/long/functional-longfail.sh"
+out2=$(bash "$runner" "$t/long" 2>&1)
+echo "$out2" | grep -q 'the second line says why' && ok "the line after a FAIL line is shown too" || bad "the line after an early FAIL line was cut: $(echo "$out2" | tail -n 5)"
+mkdir -p "$t/xdg"; printf '#!/usr/bin/env bash\n[ -z "${XDG_CONFIG_HOME+x}" ] || { echo "  FAIL  XDG_CONFIG_HOME is set: $XDG_CONFIG_HOME"; exit 1; }\nexit 0\n' > "$t/xdg/functional-xdg.sh"
+out3=$(XDG_CONFIG_HOME=$t/runner-config bash "$runner" "$t/xdg" 2>&1); rc3=$?
+[ "$rc3" = 0 ] && echo "$out3" | grep -qE '^ok +functional-xdg\.sh' && ok "a test runs with XDG_CONFIG_HOME cleared, though the caller exports it" || bad "XDG_CONFIG_HOME reached a test: $out3"
 [ "$rc" = 1 ] && ok "the run exits 1 when a test failed" || bad "exit was $rc, wanted 1"
 [ ! -e "$t/live-ran" ] && ok "live.sh, cloud-live.sh and subfolders are not run" || bad "a live script or a subfolder test ran"
 echo "$out" | grep -q 'live\.sh\|unit-sub' && bad "a skipped script was named: $out" || ok "and none is named"

@@ -11,7 +11,7 @@ set -uo pipefail
 command -v tmux >/dev/null 2>&1 || { echo "needs tmux, the throwaway server this test runs claude in"; exit 2; }
 here=$(cd "$(dirname "$0")/.." && pwd)/bin
 rs_tmpdir tmux
-unset TMUX REMOTE_SESSION_MODEL; export HOME=$t/home PATH=$t/bin:$PATH REMOTE_SESSION_HOST=fake-host
+unset TMUX REMOTE_SESSION_MODEL XDG_CONFIG_HOME; export HOME=$t/home PATH=$t/bin:$PATH REMOTE_SESSION_HOST=fake-host
 mkdir -p "$HOME/runs" "$HOME/.local/state/remote-session" "$t/bin"
 # the session's login shell (bash -l) must still find the fake claude
 echo "export PATH=$t/bin:\$PATH" > "$HOME/.bash_profile"

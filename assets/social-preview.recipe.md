@@ -2,13 +2,13 @@
 
 - image: social-preview.png (1280x640, GitHub's social preview)
 - kind: edit
-- made: 2026-11-19 with Pillow (no image generation: text set beside the logo)
+- made: 2026-11-19, rebuilt for the new logo 2026-11-20, with Pillow (no image generation: text set beside the logo)
 - inputs:
-  - logo.png sha256 016745afe6c874133d05ef88424ec490a4da34097091cd95d1024f86c25d37a2
+  - logo.png sha256 4d21c32f6e03cfbba078fda78f2efbbecabadd1ad2acbaed278f1d26186bd876
 
 ## Steps
 
-A 1280x640 canvas in the logo's own background colour (read from its corner). logo.png scaled to 560 wide and pasted at x=40, centred vertically. "remote-session" in Iowan Old Style Bold (ships with macOS), sized to fit 560 px from x=640, so its right edge keeps about the logo's margin; under it the pitch in Iowan Old Style Roman, 40 px, on three lines. Run it from this folder with Pillow: `python3 make_card.py logo.png social-preview.png`.
+A 1280x640 canvas in the logo's own background colour (read from its corner). logo.png scaled to 560 wide and pasted at x=40, centred vertically. "remote-session" in Iowan Old Style Bold (ships with macOS), sized to fit 560 px from x=640, so its right edge keeps about the logo's margin; under it the pitch in Iowan Old Style Roman, 40 px, on three lines. The script is the block below (no make_card.py file is kept): write it to a temporary file and run it from this folder with Pillow, `python3 /tmp/make_card.py logo.png social-preview.png`. The output is byte-identical only with the same Pillow (13.0.0 here) and font file; another version can differ in the text's pixels.
 
 ```python
 # Builds social-preview.png (1280x640) from logo.png: the logo left, the name and a one-line pitch right,

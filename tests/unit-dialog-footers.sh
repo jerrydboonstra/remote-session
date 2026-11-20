@@ -13,7 +13,7 @@ RS=$here/../bin/remote-session LIVE=$here/live.sh
 rs_tmpdir
 # sets_of <file> [line pattern]: each "Esc to ..." footer list on the lines matching the pattern, one per output line, as its words sorted
 # and joined with "|" ("Esc to (cancel|close)" and "Esc to (close|cancel)" both print close|cancel; "Esc to cancel" prints cancel).
-# "Esc to continue" (the Remote Control menu's own footer) is not a dialog footer and sits in rc_menu_open and rc-menu.sh, not here.
+# "Esc to continue" or "Esc to close" on the Remote Control menu is read by rc_menu_open (tests/unit-rc-switch.sh), not here.
 sets_of() {
   grep -E "${2:-.}" "$1" | grep -v '^[[:space:]]*#' | grep -oE 'Esc to (\([a-z|]+\)|[a-z]+)' | sed -E 's/^Esc to //; s/[()]//g' \
     | while read -r w; do tr '|' '\n' <<<"$w" | sort | paste -sd'|' -; done

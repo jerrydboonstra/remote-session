@@ -1,5 +1,19 @@
 # remote-session changelog
 
+## 0.5.16 (2026-11-20)
+
+### Commands
+
+- `remote-session rc off` works with Claude Code's newer Remote Control menu (it ends "Esc to close", and its "disconnected" line carries a no-break space), and presses Escape if it ever gives up with the menu open, so a session is never left with the menu showing.
+
+### Tests
+
+- The tests no longer read the machine's own XDG config folder, so they pass on GitHub's runners too; a failing test now prints the line after each FAIL.
+
+### Look
+
+- New logo: white 3D glasses with see-through red and blue gel lenses on a glossy black surface; the social card follows it.
+
 ## 0.5.15 (2026-11-19)
 
 ### Docs

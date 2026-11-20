@@ -313,7 +313,7 @@ input_text() {
 }
 # dialog_open: any dialog (/help, a menu, a permission prompt) that Escape would close. A dialog replaces the prompt box,
 # so its hint, "Esc to cancel" or "Esc to close", is the last non-blank line of the pane; the same words quoted in the transcript
-# above the prompt box are not a dialog. /remote-control's menu is one too: its hint is "Esc to continue", which rc_menu_open reads
+# above the prompt box are not a dialog. /remote-control's menu is one too: its hint is "Esc to continue" (or "Esc to close", 2.1.327), which rc_menu_open reads
 # debt: the last-non-blank-line placement was read from Claude Code 2.1.317 screens ("Esc to cancel") and 2.1.327's /help ("Esc to close"), tests/fixtures-dialog; upgrade: remote-session-state-redesign
 # tests/live.sh keeps its own copy of the footer words (it can't call dialog_open); tests/unit-dialog-footers.sh fails when they differ
 # (LC_ALL=C and \302\240: a line of only the no-break space Claude pads some hosts' empty prompt with counts as blank)
@@ -537,21 +537,25 @@ draft_text() { input_text | grep -vxF 'Press up to edit queued messages' || true
 # Remote Control, read from the plain screen (screens captured from Claude Code 2.1.325: tests/fixtures-dialog/rc-*.screen).
 # rc_state: on, off or unknown. The banner's folder line ends " · /rc" while Remote Control is on (" · /rc connecting…" as it
 # connects) and has no such ending when it is off; /remote-control prints "/remote-control is active · <link>" when it switches
-# it on and "⎿  Remote Control disconnected." when it is switched off. The last of those lines on the screen is the latest
+# it on and "⎿  Remote Control disconnected." when it is switched off (2.1.328 draws a no-break space after the "⎿" and one plain space,
+# 2.1.325 two plain spaces: every no-break space is read as a space first). The last of those lines on the screen is the latest
 # word; a banner that has scrolled away, with none of the others on screen, is unknown. Only lines of that exact shape count,
 # so the same words quoted in a reply do not
 rc_state() {
   pane | LC_ALL=C awk '
+    { gsub(/\302\240/, " ") }
     /^ *▝▝ +▝▝ +[~\/]/ { s = ($0 ~ / · \/rc( connecting…)?[ \t]*$/) ? "on" : "off" }
     /^  \/remote-control is active · / { s = "on" }
     /^  ⎿  Remote Control disconnected\.[ \t]*$/ { s = "off" }
     END { print (s == "" ? "unknown" : s) }'
 }
-# rc_menu_open: /remote-control's menu is on the screen (Disconnect this session, Show QR code, Continue; it ends "Esc to continue",
-# not "Esc to cancel"). Like dialog_open it reads where Claude Code draws it: the pane's last non-blank line says "Esc to continue"
+# rc_disconnected_line: the screen has the "⎿  Remote Control disconnected." line (no-break spaces read as spaces, as in rc_state)
+rc_disconnected_line() { pane | LC_ALL=C awk '{ gsub(/\302\240/, " ") } /^  ⎿  Remote Control disconnected\./ { f = 1 } END { exit f ? 0 : 1 }'; }
+# rc_menu_open: /remote-control's menu is on the screen (Disconnect this session, Show QR code, Continue; it ends "Esc to continue"
+# or, as 2.1.327 draws it, "Esc to close"). Like dialog_open it reads where Claude Code draws it: the pane's last non-blank line says "Esc to continue" or "Esc to close"
 # and the pane shows "Disconnect this session", so the menu's words quoted in the transcript above the prompt box do not count
 # (LC_ALL=C and \302\240: a line of only the no-break space counts as blank)
-rc_menu_open() { pane | LC_ALL=C awk '{ t = $0; gsub(/\302\240/, "", t) } t ~ /[^ \t]/ { l = $0 } /Disconnect this session/ { d = 1 } END { exit (d && l ~ /Esc to continue/) ? 0 : 1 }'; }
+rc_menu_open() { pane | LC_ALL=C awk '{ t = $0; gsub(/\302\240/, "", t) } t ~ /[^ \t]/ { l = $0 } /Disconnect this session/ { d = 1 } END { exit (d && l ~ /Esc to (continue|close)/) ? 0 : 1 }'; }
 # rc_selected: the menu line the pointer is on, without the pointer ("Continue", "Disconnect this session"), or nothing
 rc_selected() {
   pane | LC_ALL=C awk '/^ +❯ (Disconnect this session|Show QR code|Continue)/ { sub(/^ +❯ /, ""); sub(/ {2,}.*$/, ""); print; exit }'
@@ -564,6 +568,18 @@ rc_read() {
   [ "$st" != missing ] || { echo missing; return 4; }
   w=$(rc_state); echo "$w"
   case $w in on) return 0 ;; off) return 1 ;; *) return 2 ;; esac
+}
+# rc_give_up <message>: rc_switch's way out once it has sent /remote-control and gave up waiting. A menu or dialog left open may swallow the
+# session's next turn, so with one open it presses Escape once, waits up to 5s for it to close, and says so in the failure line.
+rc_give_up() {
+  local i
+  if dialog_open || rc_menu_open; then
+    tm send-keys -t "=$S:" Escape
+    for i in $(seq 1 20); do dialog_open || rc_menu_open || break; sleep 0.25; done
+    if dialog_open || rc_menu_open; then fail "$1; pressed Escape, and the menu or dialog is still open 5s after it; read it with screen"; fi
+    fail "$1; pressed Escape and it closed"
+  fi
+  fail "$1"
 }
 # rc_switch <on|off> <title>: switch the session's Remote Control the way an owner does by hand. It acts only on an idle session
 # with an empty prompt, and answers with idle's words and codes for any other state, sending nothing. Already in the asked
@@ -597,11 +613,11 @@ rc_switch() {
       grep -q '/rc failed' <<<"$p" && fail "Remote Control didn't start: the screen shows '/rc failed' (it needs a full claude.ai login, not a token login); read it with screen"
       sleep 0.25
     done
-    fail "sent /remote-control, but the screen shows neither Remote Control on nor its menu after 15s; read it with screen"
+    rc_give_up "sent /remote-control, but the screen shows neither Remote Control on nor its menu after 15s"
   fi
   paste_prompt "/remote-control"
   for i in $(seq 1 40); do rc_menu_open && break; sleep 0.25; done
-  rc_menu_open || fail "sent /remote-control, but its menu didn't open within 10s; read it with screen"
+  rc_menu_open || rc_give_up "sent /remote-control, but its menu didn't open within 10s"
   # no fixed number of keys: look at the pointer before each Up
   for i in 1 2 3 4; do
     sel=$(rc_selected)
@@ -614,10 +630,10 @@ rc_switch() {
   tm send-keys -t "=$S:" Enter
   for i in $(seq 1 40); do
     # the menu gone, the screen's latest word off, and the disconnected line drawn (an older one, higher up, is not enough: rc_state reads the last)
-    if ! rc_menu_open && [ "$(rc_state)" = off ] && grep -q '^  ⎿  Remote Control disconnected\.' <<<"$(pane)"; then say "Remote Control is off"; exit 0; fi
+    if ! rc_menu_open && [ "$(rc_state)" = off ] && rc_disconnected_line; then say "Remote Control is off"; exit 0; fi
     sleep 0.25
   done
-  fail "pressed Enter on 'Disconnect this session', but the screen never showed 'Remote Control disconnected.'; read it with screen"
+  rc_give_up "pressed Enter on 'Disconnect this session', but the screen never showed 'Remote Control disconnected.'"
 }
 # draft_hash: sha256 of the draft with its whitespace removed (the pane wraps it), for the first-seen record; never the text.
 # The whitespace is dropped on purpose, as idle's compare with <name>.pending drops it: the pane wraps a long draft, and a
