@@ -1,5 +1,16 @@
 # remote-session changelog
 
+## 0.5.17 (2026-11-20)
+
+### Commands
+
+- `rc off` now works when the menu is already open, and when the banner has scrolled away it asks `/remote-control` and always ends off; `rc state` and `rc on` fall back to the state remote-session last set.
+- `rc state` says where its answer came from ("on (menu open)", "on (last set by remote-session)") and keeps its exit codes.
+
+### Tests
+
+- A new offline test drives the real client against a fake Claude in tmux, so the rc paths are checked end to end without a paid session.
+
 ## 0.5.16 (2026-11-20)
 
 ### Commands

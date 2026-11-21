@@ -161,7 +161,7 @@ plain_ours() { local want; [ -f "$STATE/$1.plain" ] || return 1; IFS= read -r wa
   [ -n "$want" ] && [ "$want" = "$(tm display-message -p -t "=$1:" '#{session_id} #{session_created}' 2>/dev/null)" ]; }
 # slug <name>: refuse anything but a lowercase slug, before a name reaches a path or a tmux target
 slug() { namecheck name "$1" 5; }
-sess() { dflt=""; slug "$1"; S="rs-$1"; ! plain_ours "$1" || S=$1; EV=$STATE/$1.events; CF=$STATE/$1.cloud
+sess() { dflt=""; slug "$1"; S="rs-$1"; ! plain_ours "$1" || S=$1; EV=$STATE/$1.events; CF=$STATE/$1.cloud; RCREC=$STATE/$1.rc
   # a session started before the socket was set is still on tmux's default server: every command but a start acts on it
   # there, but only when remote-session started it: its events file exists and its pane's start command carries scrub
 # (every pane start has since 0.4.0), so an owner's same-named session is never touched, events file or not
@@ -560,13 +560,32 @@ rc_menu_open() { pane | LC_ALL=C awk '{ t = $0; gsub(/\302\240/, "", t) } t ~ /[
 rc_selected() {
   pane | LC_ALL=C awk '/^ +❯ (Disconnect this session|Show QR code|Continue)/ { sub(/^ +❯ /, ""); sub(/ {2,}.*$/, ""); print; exit }'
 }
-# rc_read: rc <name> state. Read-only: prints rc_state's word and returns 0 (on), 1 (off) or 2 (unknown); a session that isn't running
+# rc_record_set <on|off>: the state remote-session last switched this session to, kept in $STATE/<name>.rc (mode 600) beside the other
+# per-session records, because a banner that has scrolled away tells nothing. A start with --remote-control writes on, a plain start and
+# stop remove it, and a switch that succeeded writes its result. A switch made by hand (typing /remote-control) is not in it
+rc_record_set() { [ -n "${RCREC:-}" ] || return 0; ( umask 077; printf '%s\n' "$1" > "$RCREC.$$" ) && mv -f "$RCREC.$$" "$RCREC"; }
+# rc_record_get: on or off from the record, or nothing when there is none (or it holds anything else)
+rc_record_get() { local w=""; [ -n "${RCREC:-}" ] && [ -f "$RCREC" ] && read -r w < "$RCREC"; case $w in on|off) echo "$w" ;; esac; return 0; }
+# rc_resolve: "<on|off|unknown> <source>". An open menu proves on (source menu): /remote-control opens it only while Remote Control is
+# on. Otherwise the screen's own word when it has one (source screen, the latest word wins over any record), else the record
+# (source record), else unknown
+rc_resolve() {
+  local w r
+  if rc_menu_open; then echo "on menu"; return 0; fi
+  w=$(rc_state)
+  if [ "$w" != unknown ]; then echo "$w screen"; return 0; fi
+  r=$(rc_record_get)
+  if [ -n "$r" ]; then echo "$r record"; else echo "unknown none"; fi
+}
+# rc_read: rc <name> state. Read-only: prints the state word, then a note when it didn't come from a banner line ("(menu open)",
+# "(last set by remote-session)"), and returns 0 (on), 1 (off) or 2 (unknown); a session that isn't running
 # prints missing and returns 4. It sends nothing to the session, so it works whether the session is idle or busy
 rc_read() {
-  local st w
+  local st w src
   st=$(state)
   [ "$st" != missing ] || { echo missing; return 4; }
-  w=$(rc_state); echo "$w"
+  read -r w src <<<"$(rc_resolve)"
+  case $src in menu) echo "$w (menu open)" ;; record) echo "$w (last set by remote-session)" ;; *) echo "$w" ;; esac
   case $w in on) return 0 ;; off) return 1 ;; *) return 2 ;; esac
 }
 # rc_give_up <message>: rc_switch's way out once it has sent /remote-control and gave up waiting. A menu or dialog left open may swallow the
@@ -581,43 +600,10 @@ rc_give_up() {
   fi
   fail "$1"
 }
-# rc_switch <on|off> <title>: switch the session's Remote Control the way an owner does by hand. It acts only on an idle session
-# with an empty prompt, and answers with idle's words and codes for any other state, sending nothing. Already in the asked
-# state: exit 0, nothing sent. off needs a screen that says it is on: /remote-control on a session that is off switches it on,
-# so with the state unreadable nothing is sent (exit 5). off sends /remote-control, moves the pointer to the "Disconnect this
-# session" line by reading the screen between keys, presses Enter and succeeds only when the screen shows the disconnected line.
-# on sends /remote-control <title>; a menu opening instead means it was on already: Escape, and exit 0.
-rc_switch() {
-  local want=$1 title=$2 st cur i sel p
-  st=$(state)
-  case $st in idle) ;; *) echo "$st"; exit "$(code "$st")" ;; esac
-  if dialog_open || rc_menu_open; then echo dialog; exit 9; fi
-  [ -z "$(draft_text)" ] || { echo typed; exit 6; }
-  cur=$(rc_state)
-  [ "$cur" != "$want" ] || { say "Remote Control is already $want"; exit 0; }
-  [ "$want" = on ] || [ "$cur" = on ] || fail "can't tell from the screen whether Remote Control is on (its banner has scrolled away); /remote-control on a session that is off would switch it on, so nothing was sent"
-  QUEUED="" COMMAND=""
-  if [ "$want" = on ]; then
-    paste_prompt "/remote-control $title"
-    for i in $(seq 1 60); do
-      if rc_menu_open; then
-        tm send-keys -t "=$S:" Escape
-        for i in $(seq 1 20); do rc_menu_open || break; sleep 0.25; done
-        ! rc_menu_open || fail "the Remote Control menu opened, and is still open 5s after Escape; read it with screen"
-        say "Remote Control was already on; left it on"; exit 0
-      fi
-      p=$(pane)
-      # " · /rc connecting…" reads on to rc_state, but a connection that is still starting can fail ("/rc failed"): wait it out
-      [ "$(rc_state)" = on ] && ! grep -q ' · /rc connecting' <<<"$p" && { say "Remote Control is on"; exit 0; }
-      # under token auth Remote Control can't start; the banner says "/rc failed" (as start reads it)
-      grep -q '/rc failed' <<<"$p" && fail "Remote Control didn't start: the screen shows '/rc failed' (it needs a full claude.ai login, not a token login); read it with screen"
-      sleep 0.25
-    done
-    rc_give_up "sent /remote-control, but the screen shows neither Remote Control on nor its menu after 15s"
-  fi
-  paste_prompt "/remote-control"
-  for i in $(seq 1 40); do rc_menu_open && break; sleep 0.25; done
-  rc_menu_open || rc_give_up "sent /remote-control, but its menu didn't open within 10s"
+# rc_disconnect <message>: from the open /remote-control menu, move the pointer to the "Disconnect this session" line by reading the
+# screen between keys, press Enter, and succeed (say <message>, exit 0) only when the screen shows the disconnected line
+rc_disconnect() {
+  local i sel p
   # no fixed number of keys: look at the pointer before each Up
   for i in 1 2 3 4; do
     sel=$(rc_selected)
@@ -630,10 +616,74 @@ rc_switch() {
   tm send-keys -t "=$S:" Enter
   for i in $(seq 1 40); do
     # the menu gone, the screen's latest word off, and the disconnected line drawn (an older one, higher up, is not enough: rc_state reads the last)
-    if ! rc_menu_open && [ "$(rc_state)" = off ] && rc_disconnected_line; then say "Remote Control is off"; exit 0; fi
+    if ! rc_menu_open && [ "$(rc_state)" = off ] && rc_disconnected_line; then rc_record_set off; say "$1"; exit 0; fi
     sleep 0.25
   done
   rc_give_up "pressed Enter on 'Disconnect this session', but the screen never showed 'Remote Control disconnected.'"
+}
+# rc_close_menu: press Escape on the open menu and wait up to 5s for it to close
+rc_close_menu() {
+  local i
+  tm send-keys -t "=$S:" Escape
+  for i in $(seq 1 20); do rc_menu_open || break; sleep 0.25; done
+  ! rc_menu_open || fail "the Remote Control menu is still open 5s after Escape; read it with screen"
+}
+# rc_switch <on|off> <title>: switch the session's Remote Control the way an owner does by hand. It acts only on an idle session
+# with an empty prompt, and answers with idle's words and codes for any other state, sending nothing. Already in the asked
+# state: exit 0, nothing sent. The current state comes from rc_resolve: an open menu (on), else the screen, else the record of the last
+# switch. An open menu is acted on, not refused: off takes the Disconnect path from it, on closes it (it was on already). off with
+# the state from a record or unknown (no screen line) sends /remote-control, since a record can be stale after a hand switch: a menu opening means it was on (Disconnect from it); the screen saying it is active
+# means it was off and is on now, so /remote-control again and Disconnect from the menu. Any other dialog: exit 9.
+# off sends /remote-control, moves the pointer to the "Disconnect this session" line by reading the screen between keys, presses
+# Enter and succeeds only when the screen shows the disconnected line.
+# on sends /remote-control <title>; a menu opening instead means it was on already: Escape, and exit 0.
+rc_switch() {
+  local want=$1 title=$2 st cur src i p
+  st=$(state)
+  # state() reads the open Remote Control menu as dialog (dialog_open includes rc_menu_open): that one dialog goes on to the menu branch below, any other still stops here
+  case $st in idle) ;; dialog) rc_menu_open || { echo dialog; exit 9; } ;; *) echo "$st"; exit "$(code "$st")" ;; esac
+  if rc_menu_open; then
+    if [ "$want" = on ]; then rc_close_menu; say "Remote Control is already on (its menu was open; closed it)"; exit 0; fi
+    rc_disconnect "Remote Control is off (its menu was open)"
+  fi
+  if dialog_open; then echo dialog; exit 9; fi
+  [ -z "$(draft_text)" ] || { echo typed; exit 6; }
+  read -r cur src <<<"$(rc_resolve)"
+  # "already off" stands only when the screen said it: a record of off can be wrong (switched on by hand since), and a false "already off" leaves it reachable
+  [ "$cur" != "$want" ] || { [ "$want" = off ] && [ "$src" = record ]; } || { say "Remote Control is already $want"; exit 0; }
+  QUEUED="" COMMAND=""
+  if [ "$want" = on ]; then
+    paste_prompt "/remote-control $title"
+    for i in $(seq 1 60); do
+      if rc_menu_open; then
+        rc_close_menu
+        rc_record_set on; say "Remote Control was already on; left it on"; exit 0
+      fi
+      p=$(pane)
+      # " · /rc connecting…" reads on to rc_state, but a connection that is still starting can fail ("/rc failed"): wait it out
+      [ "$(rc_state)" = on ] && ! grep -q ' · /rc connecting' <<<"$p" && { rc_record_set on; say "Remote Control is on"; exit 0; }
+      # under token auth Remote Control can't start; the banner says "/rc failed" (as start reads it)
+      grep -q '/rc failed' <<<"$p" && fail "Remote Control didn't start: the screen shows '/rc failed' (it needs a full claude.ai login, not a token login); read it with screen"
+      sleep 0.25
+    done
+    rc_give_up "sent /remote-control, but the screen shows neither Remote Control on nor its menu after 15s"
+  fi
+  paste_prompt "/remote-control"
+  if [ "$src" != screen ]; then
+    # no screen line, so the state is a record (a hand switch since may have made it stale) or unknown: /remote-control tells. A menu means it was on; "/remote-control is active" means it was off and is on now
+    for i in $(seq 1 40); do rc_menu_open && break; [ "$(rc_state)" = on ] && break; sleep 0.25; done
+    if rc_menu_open; then rc_disconnect "Remote Control was on; it is off now"; fi
+    [ "$(rc_state)" = on ] || rc_give_up "sent /remote-control, but the screen shows neither its menu nor Remote Control on within 10s"
+    # wait out " · /rc connecting…" as the on path does: a second /remote-control while it connects may not open the menu
+    for i in $(seq 1 60); do grep -q ' · /rc connecting' <<<"$(pane)" || break; sleep 0.25; done
+    paste_prompt "/remote-control"
+    for i in $(seq 1 40); do rc_menu_open && break; sleep 0.25; done
+    rc_menu_open || rc_give_up "Remote Control was off and is on now; sent /remote-control again, but its menu didn't open within 10s"
+    rc_disconnect "Remote Control was off: switched on for a moment and back off"
+  fi
+  for i in $(seq 1 40); do rc_menu_open && break; sleep 0.25; done
+  rc_menu_open || rc_give_up "sent /remote-control, but its menu didn't open within 10s"
+  rc_disconnect "Remote Control is off"
 }
 # draft_hash: sha256 of the draft with its whitespace removed (the pane wraps it), for the first-seen record; never the text.
 # The whitespace is dropped on purpose, as idle's compare with <name>.pending drops it: the pane wraps a long draft, and a
@@ -898,6 +948,8 @@ PY
   # claude.ai login; under token auth (CLAUDE_CODE_OAUTH_TOKEN) the banner prints "/rc failed".
   rcflag=""
   [ "$rc" = on ] && rcflag=" --remote-control $(printf %q "$rcname")"
+  # the record of the last Remote Control switch (rc_record_set): a start with --remote-control says on, a plain start clears it
+  if [ "$rc" = on ]; then rc_record_set on; else rm -f "$RCREC"; fi
   # no model named: no --model, so the session runs on the default a session started by hand here would
   mflag=""; [ -z "$model" ] || mflag=" --model $(printf %q "$model")"
   # --advisor: claude's server-side advisor tool on that model, for this session only; none named, none passed
@@ -1232,7 +1284,7 @@ stop)
   # no events file: remote-session didn't start it, so a session of that name is someone else's, left alone
   [ -f "$EV" ] || { tm has-session -t "=$S" 2>/dev/null && fail "$S wasn't started by remote-session (it has no events file), so it's left alone"
     say "$1 was not running"; exit 0; }
-  rm -f "$STATE/$1.pending" "$STATE/$1.drop-enter" "$STATE/$1.draft"
+  rm -f "$STATE/$1.pending" "$STATE/$1.drop-enter" "$STATE/$1.draft" "$STATE/$1.rc"
   st=$(state)
   [ "$st" = missing ] && { rm -f "$STATE/$1.plain"; say "$1 was not running"; exit 0; }   # a stopped session's marker goes, so a later session of that name is nobody's but its owner's
   [ "$st" = exited ] || end_claude
@@ -1433,7 +1485,9 @@ case $cmd in
     if [ "$want" = state ]; then
       rc=0; out=$(remote rc "$name" state "") || rc=$?
       [ -n "$out" ] && echo "$out"
-      case "$out:$rc" in on:0|off:1|unknown:2|missing:4) exit "$rc" ;; *) exit 5 ;; esac
+      # the first word carries the code; the host may add one of its two notes after on or off, nothing else
+      case "$out" in "${out%% *}"|"${out%% *} (menu open)"|"${out%% *} (last set by remote-session)") ;; *) exit 5 ;; esac
+      case "${out%% *}:$rc" in on:0|off:1|unknown:2|missing:4) exit "$rc" ;; *) exit 5 ;; esac
     fi
     while [ $# -gt 0 ]; do
       case $1 in --title) [ -z "$title" ] && [ $# -ge 2 ] && [ -n "$2" ] || usage; title=$2; shift 2 ;; *) usage ;; esac
@@ -1445,6 +1499,7 @@ case $cmd in
     [ -n "$out" ] && echo "$out"; exit "$rc" ;;
   idle)
     # only the eight state words carry a state code; anything else is a failure, never "busy"
+    # idle prints bare words only; a note after a word (as rc state has) would need the first-word match used there
     [ $# -eq 1 ] || usage; rc=0; out=$(remote idle "$1") || rc=$?
     [ -n "$out" ] && echo "$out"
     case "$out:$rc" in idle:0|busy:1|permission:2|exited:3|missing:4|typed:6|limit:7|dialog:9) exit "$rc" ;; *) exit 5 ;; esac ;;

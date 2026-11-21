@@ -26,6 +26,7 @@ Offline too, with a fake claude and ssh in a throwaway tmux server:
 - `tests/integration-live-version.sh` (the version warning)
 - `tests/functional-tmux-socket.sh` (the named server)
 - `tests/integration-reload.sh` (`reload`, `reload --all`)
+- `tests/integration-rc-real-path.sh` (`rc state`, `rc on` and `rc off` end to end against a fake claude; the paid live run then checks only the real menu's bytes)
 - `tests/unit-workspace-capabilities.sh` (the workspace setting and what `capabilities` prints)
 - `tests/functional-workspace.sh` (`workspace`, `clean` and `start --workspace provider-worktree` against a throwaway base clone)
 
