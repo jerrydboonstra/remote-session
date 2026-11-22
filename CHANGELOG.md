@@ -1,5 +1,12 @@
 # remote-session changelog
 
+## 0.5.18 (2026-11-22)
+
+### Look
+
+- The README logo fades into the page: a dark version in dark mode and a light one, on a white surface, in light mode.
+- The README credits imagegen for the logo.
+
 ## 0.5.17 (2026-11-20)
 
 ### Commands
