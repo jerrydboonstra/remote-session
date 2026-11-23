@@ -91,6 +91,7 @@ echo "$out" | grep -q 'unit-guard not found' && [ "$(echo "$out" | grep -c 'unit
 echo "== the call sites run it"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 [ "$(grep -c 'run-tests.sh' "$root/.github/workflows/tests.yml")" = 1 ] && ok "tests.yml calls run-tests.sh once" || bad "tests.yml does not call run-tests.sh exactly once"
+[ "$(sed -n 1p "$root/.github/workflows/tests.yml")" = "name: CI" ] && ok "the workflow is named CI, so its badge reads CI" || bad "tests.yml line 1 is not 'name: CI'"
 grep -q 'for t in' "$root/.github/workflows/tests.yml" && bad "tests.yml still has the inline loop" || ok "and the inline loop is gone"
 grep -q 'bash run-tests.sh' "$root/CONTRIBUTING.md" && ok "CONTRIBUTING.md tells a contributor to run it" || bad "CONTRIBUTING.md does not name run-tests.sh"
 grep -q 'bash run-tests.sh' "$root/tests/README.md" && ok "tests/README.md has the Run them command" || bad "tests/README.md does not name run-tests.sh"

@@ -1,5 +1,13 @@
 # remote-session changelog
 
+## 0.5.19 (2026-11-22)
+
+### README
+
+- The logo follows GitHub's own light or dark theme, not the device's: one image for each mode.
+- The CI badge reads "CI".
+- No release badge shows while the repository is private.
+
 ## 0.5.18 (2026-11-22)
 
 ### Look

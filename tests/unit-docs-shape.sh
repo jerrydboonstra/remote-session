@@ -58,4 +58,10 @@ grep -qE '\brc\b' <<<"$d" && grep -qE '\bclear\b' <<<"$d" && ok "plugin.json's d
 sed -n 1,16p "$RS" | grep -qi 'sections' && ok "the script's header opens with a section map" || bad "no section map in the first 16 lines"
 hit=$(grep -nE '#.*\brs-[a-z]+-[a-z]+-[a-z]+' "$RS" | cut -c1-100)
 [ -z "$hit" ] && ok "no queue item named in a comment" || bad "item id in a comment: $hit"
+echo "== the README logo follows GitHub's own theme, and no badge needs a public repo"
+r=$here/README.md
+grep -q 'logo-light.png#gh-light-mode-only' "$r" && grep -q 'logo-dark.png#gh-dark-mode-only' "$r" && ok "the logo has a light and a dark image shown by GitHub's theme" || bad "README logo lacks the gh-light-mode-only and gh-dark-mode-only images"
+grep -q 'prefers-color-scheme' "$r" && bad "README logo still follows the device's colour scheme" || ok "and none follows the device's colour scheme"
+grep -q 'img.shields.io/github/v/release' "$r" && bad "README has a release badge that shows red on a private repo" || ok "and no release badge (add it back at go-public)"
+
 rs_summary
