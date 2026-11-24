@@ -5,14 +5,16 @@
 # that isn't a slug before it builds its marker path from it. No tmux runs. Usage: tests/unit-tm-guard.sh
 set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
-RS=$(cd "$(dirname "$0")/.." && pwd)/bin/remote-session
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+RS=$ROOT/bin/remote-session
+. "$ROOT/tests/lib/host-body.sh"
 rs_tmpdir
 unset TMUX REMOTE_SESSION_TMUX_SOCKET XDG_CONFIG_HOME
 export HOME=$t/home REMOTE_SESSION_HOST=local REMOTE_SESSION_RUNS=$t/work
 mkdir -p "$HOME/.local/state/remote-session" "$t/work"
-remote=$(sed -n "/^read -r -d '' REMOTE <<'EOF'/,/^EOF\$/p" "$RS" | sed '1d;$d')
+remote=$(rs_host_text "$ROOT")
 tmfn=$(awk '/^tm\(\) \{/ { on = 1 } on { print } on && /; \}$/ { exit }' <<<"$remote")
-grep -q '^tm() {' <<<"$tmfn" || { echo "couldn't read tm() from $RS"; exit 2; }
+grep -q '^tm() {' <<<"$tmfn" || { echo "couldn't read tm() from $ROOT/lib"; exit 2; }
 
 # tmguard <tm arguments>: tm with a tmux that logs instead; prints rc and what reached tmux
 tmguard() {
@@ -57,13 +59,14 @@ untagged() {
            if (l !~ /^(-u|-V)( |$)/) { print NR ":" $0; break }
          } }' "$1"
 }
-missing=$(untagged "$RS")
+rs_all_text "$ROOT" > "$t/all"   # the entry and every host file, one line after another
+missing=$(untagged "$t/all")
 [ -z "$missing" ] && ok "every tmux call in the script has -u (or is tmux -V)" || bad "tmux without -u: $(tr '\n' ' ' <<<"$missing")"
 # the check itself: a copy with raw calls without -u (alone, after if, second on a line, after command, and with -u after -L) must fail it, naming each line
-cp "$RS" "$t/copy"; printf '%s\n' 'probe=$(tmux list-panes -a -F "#{session_name}")' 'if tmux has-session -t x; then :; fi' 'tmux -u ls; tmux ls' 'command tmux ls' 'tmux -L x -u ls' >> "$t/copy"
+cp "$t/all" "$t/copy"; printf '%s\n' 'probe=$(tmux list-panes -a -F "#{session_name}")' 'if tmux has-session -t x; then :; fi' 'tmux -u ls; tmux ls' 'command tmux ls' 'tmux -L x -u ls' >> "$t/copy"
 last=$(wc -l < "$t/copy" | tr -d ' ')
 caught=$(untagged "$t/copy" | grep -cE "^($((last - 4))|$((last - 3))|$((last - 2))|$((last - 1))|$last):" || true)
-[ "$caught" = 5 ] && ok "raw tmux calls without -u outside the heredoc are caught, with their line numbers ($((last - 4)) to $last)" || bad "the check caught $caught of 5 added raw tmux calls at lines $((last - 4)) to $last"
+[ "$caught" = 5 ] && ok "raw tmux calls without -u added to the script text are caught, with their line numbers ($((last - 4)) to $last)" || bad "the check caught $caught of 5 added raw tmux calls at lines $((last - 4)) to $last"
 
 echo "== stop refuses a name that is not a slug"
 # a name that isn't a slug is refused before stop builds a marker path from it: ../x.plain sits outside the state folder
@@ -85,7 +88,7 @@ out=$("$RS" start Bad_Name x --mode default 2>&1); rc=$?
 out=$("$RS" 2>&1); rc=$?
 grep -qi 'never host:name' <<<"$out" && ok "the no-argument usage says <name> is never host:name" || bad "usage lacks 'never host:name': $out"
 # convergence guard: one literal copy of the session-name pattern, so no check of a name can drift from the others
-n=$(grep -cF '^[a-z0-9][a-z0-9-]{0,40}$' "$RS")
+n=$(grep -cF '^[a-z0-9][a-z0-9-]{0,40}$' "$t/all")
 [ "$n" = 1 ] && ok "the session-name pattern is written once in remote-session" || bad "the pattern appears $n times in remote-session (want 1)"
 
 rs_summary

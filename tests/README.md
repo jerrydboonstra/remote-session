@@ -12,7 +12,7 @@ It prints one `ok`, `SKIP` or `FAIL` line per offline test (unit tier first; a `
 
 ## What goes in each tier
 
-- **unit**: the script's own code and nothing it depends on. It runs a function lifted out of `bin/remote-session` (as `unit-stop-deny.sh` and `unit-tm-guard.sh` do), with whatever it calls faked as shell functions, or it runs the whole script on a command the script refuses before it reaches tmux or ssh (as `unit-local-args.sh` does). A case whose command passes those checks reaches ssh, so it is integration, and the dev repo's unit-tier check fails it there. A unit test starts no tmux, ssh or claude, real or fake: it writes no `bin/tmux`, `bin/ssh` or `bin/claude` and runs no `new-session`. Scratch files in its own temp folder are fine.
+- **unit**: the script's own code and nothing it depends on. It runs a function lifted out of the host files in `lib/` (through `tests/lib/host-body.sh`; as `unit-stop-deny.sh` and `unit-tm-guard.sh` do), with whatever it calls faked as shell functions, or it runs the whole script on a command the script refuses before it reaches tmux or ssh (as `unit-local-args.sh` does). A case whose command passes those checks reaches ssh, so it is integration, and the dev repo's unit-tier check fails it there. A unit test starts no tmux, ssh or claude, real or fake: it writes no `bin/tmux`, `bin/ssh` or `bin/claude` and runs no `new-session`. Scratch files in its own temp folder are fine.
 - **integration**: one command against the things it drives: a throwaway tmux server, a fake claude, a fake ssh, the filesystem. Most tests are this tier.
 - **functional**: a whole use case, several commands across a session's life (start, send, idle, screen, stop) on a throwaway server.
 

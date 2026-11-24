@@ -1,0 +1,161 @@
+# caller-2-commands.sh: the caller side of remote-session, part 2: checks the tmux socket name, looks for a session on this machine first, then runs the command
+# (one `case $cmd in` branch each). Sourced last by bin/remote-session, so it runs at load time with the entry's arguments; every path ends in exit.
+[ -z "$SOCK" ] || [[ $SOCK =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || die "the tmux socket is a name, not a path: '$SOCK'"
+case $cmd in
+  send|approve|deny|idle|clear|rc|screen|stop) [ $# -eq 0 ] || here_first "$1" ;;
+  reload) [ $# -ne 1 ] || [[ $1 == -* ]] || here_first "$1" ;;
+esac
+case $cmd in
+  preflight)
+    model=$DEFAULT_MODEL home=""
+    while [ $# -gt 0 ]; do case $1 in
+      --model) [ $# -ge 2 ] || usage; model=$2; shift 2 ;; --home) [ $# -ge 2 ] || usage; home=$2; shift 2 ;; *) usage ;; esac; done
+    echo "preflight on $HOST"
+    remote preflight "$model" ${home:+"$home"} ;;
+  start)
+    [ $# -ge 2 ] || usage; name=$1 dir=$2; shift 2
+    model=$DEFAULT_MODEL mode="" prompt="" rc=off allow="" title="" plugin=off advisor="" resume="" tmuxname="" sname="" ws="" agent="" csettings=""
+    while [ $# -gt 0 ]; do case $1 in
+      # an alias or a model id, as cloud takes it; a value that is neither is refused here, before ssh
+      --model) [ $# -ge 2 ] || usage   # an empty one means none, as before
+        [ -z "$2" ] || [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*(\[[A-Za-z0-9]+\])?$ ]] || die "--model takes an alias or a model id: '$2'"
+        model=$2; shift 2 ;;
+      # the advisor's model, an alias (opus, fable) or a model id; claude itself refuses one that can't advise the model
+      --advisor) [ $# -ge 2 ] || usage; [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*(\[[A-Za-z0-9]+\])?$ ]] || die "--advisor takes an alias or a model id: '$2'"
+        advisor=$2; shift 2 ;;
+      --mode|--permission-mode) [ $# -ge 2 ] || usage
+        # the modes claude's --permission-mode takes (manual and dontAsk in the newer ones, default in the older)
+        case $2 in auto|default|manual|acceptEdits|dontAsk|plan|bypassPermissions) ;; *) die "--mode is auto, default, manual, acceptEdits, dontAsk, plan or bypassPermissions: '$2'" ;; esac
+        mode=$2; shift 2 ;;
+      # off unless asked: every session it starts would otherwise register with Remote Control and send the owner a "ready" notice
+      --remote-control) rc=on; shift ;; --no-remote-control) rc=off; shift ;;
+      # deprecated alias (a caller still passes it): the host's with-plugin file names the plugin, merged into the folder's settings.local.json; not in the usage
+      --with-plugin) plugin=on; shift ;;   # alias: removed in step 2
+      # the session's name in Remote Control (the phone title); defaults to <host>-<name>
+      --title) [ $# -ge 2 ] || usage; [ -n "$2" ] && [[ $2 != *$'\n'* ]] || die "--title takes one nonempty line"
+        title=$2; shift 2 ;;
+      # the tmux session's own name, in place of rs-<name>; a slug, and what send, idle, screen and stop take afterwards
+      --tmux-name) [ $# -ge 2 ] || usage; namecheck --tmux-name "$2" 64
+        [[ $2 != rs-* ]] || die "--tmux-name is not an rs- name: rs-<name> is what a start without it makes, and its records are named without the prefix"
+        tmuxname=$2; shift 2 ;;
+      # Claude Code's -n: the conversation's display name, which its -r resumes by
+      --session-name) [ $# -ge 2 ] || usage; [ -n "$2" ] && [[ $2 != *$'\n'* ]] && [ "$(printf %s "$2" | wc -c)" -le 80 ] || die "--session-name takes one line of 1 to 80 bytes"
+        sname=$2; shift 2 ;;
+      # the session's folder is a worktree of the base clone for <dir>, a repo URL or a base's path
+      --workspace) [ $# -ge 2 ] || usage; [ "$2" = provider-worktree ] || die "--workspace takes provider-worktree: '$2'"
+        ws=$2; shift 2 ;;
+      # an earlier conversation's id; no prompt is needed, the conversation is the start
+      --resume) [ $# -ge 2 ] || usage; [[ $2 =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || die "--resume takes a session id (a uuid): '$2'"
+        resume=$(printf %s "$2" | tr A-F a-f); shift 2 ;;   # claude names a conversation in lower case
+      # a permission rule for this session only, such as 'Bash(make test)'; repeatable
+      --allow) [ $# -ge 2 ] || usage
+        [[ $2 =~ ^[A-Za-z]+(\([A-Za-z0-9\ *:._/-]*\))?$ ]] || die "--allow takes a rule like 'Bash(make test)': '$2'"
+        allow+="${allow:+$'\n'}$2"; shift 2 ;;
+      # claude's --agent: a name, checked like --model's characters
+      --agent) [ $# -ge 2 ] || usage; [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*$ ]] || die "--agent takes a name of letters, digits and ._:-: '$2'"
+        agent=$2; shift 2 ;;
+      # the caller's settings, a file or inline JSON, read here and carried to the host as one compact JSON object
+      --settings) [ $# -ge 2 ] || usage
+        command -v python3 >/dev/null 2>&1 || die "--settings needs python3 on this machine to check the caller's settings"
+        if [ -f "$2" ]; then csettings=$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); assert isinstance(d, dict); print(json.dumps(d))' "$2" 2>/dev/null) || csettings=""
+        else csettings=$(python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert isinstance(d, dict); print(json.dumps(d))' "$2" 2>/dev/null) || csettings=""; fi
+        [ -n "$csettings" ] || die "--settings takes a JSON object, inline or in a file: '$2'"
+        python3 -c 'import json, sys; d = json.loads(sys.argv[1]); sys.exit(0 if all(isinstance(d.get(k, {}), dict) for k in ("hooks", "permissions")) else 1)' "$csettings" || die "--settings: hooks and permissions must each be an object"
+        shift 2 ;;
+      -) prompt=$(cat); shift ;; -*) usage ;; *) prompt=$1; shift ;; esac; done
+    # Always name a mode: a host's shell may wrap claude with a mode of its own
+    [ -n "$mode" ] || die "--mode is required (auto, default, manual, acceptEdits, dontAsk, plan or bypassPermissions); nothing picks one for you"
+    # Remote Control only when the caller passes --remote-control, named --title, else <host>-<session>, to be findable
+    # on claude.ai and the phone.
+    remote start "$name" "$dir" "$model" "$mode" "$prompt" "$rc" "${title:-$HOST-$name}" "$allow" "$advisor" "$resume" "$tmuxname" "$sname" "$ws" "$agent" "$csettings" "$plugin" ;;
+  send)
+    [ $# -eq 2 ] || usage; name=$1
+    text=$(text_arg "$2"); [ -n "$text" ] || die "nothing to send"
+    remote send "$name" "$text" ;;
+  approve)
+    [ $# -eq 1 ] || { [ $# -eq 3 ] && [ "$2" = --expect ]; } || usage
+    remote approve "$1" "${3:-}" ;;
+  deny) [ $# -eq 1 ] || usage; remote deny "$1" ;;
+  clear)
+    [ $# -eq 3 ] && [ "$2" = --older-than ] || usage
+    [[ $3 =~ ^[0-9]+$ ]] || die "--older-than takes a whole number of seconds: '$3'"
+    rc=0; out=$(remote clear "$1" "$3") || rc=$?
+    [ -n "$out" ] && echo "$out"; exit "$rc" ;;
+  rc)
+    [ $# -ge 2 ] || usage; name=$1 want=$2; shift 2; title=""
+    case $want in on|off) ;; state) [ $# -eq 0 ] || usage ;; *) usage ;; esac
+    if [ "$want" = state ]; then
+      rc=0; out=$(remote rc "$name" state "") || rc=$?
+      [ -n "$out" ] && echo "$out"
+      # the first word carries the code; the host may add one of its two notes after on or off, nothing else
+      case "$out" in "${out%% *}"|"${out%% *} (menu open)"|"${out%% *} (last set by remote-session)") ;; *) exit 5 ;; esac
+      case "${out%% *}:$rc" in on:0|off:1|unknown:2|missing:4) exit "$rc" ;; *) exit 5 ;; esac
+    fi
+    while [ $# -gt 0 ]; do
+      case $1 in --title) [ -z "$title" ] && [ $# -ge 2 ] && [ -n "$2" ] || usage; title=$2; shift 2 ;; *) usage ;; esac
+    done
+    [ -z "$title" ] || [ "$want" = on ] || usage
+    # a newline or an escape in the title would be pasted into the prompt box and could submit more than /remote-control
+    [[ $title != *[[:cntrl:]]* ]] || die "--title may not hold a control character (a newline, a tab, an escape)"
+    rc=0; out=$(remote rc "$name" "$want" "${title:-$HOST-$name}") || rc=$?
+    [ -n "$out" ] && echo "$out"; exit "$rc" ;;
+  idle)
+    # only the eight state words carry a state code; anything else is a failure, never "busy"
+    # idle prints bare words only; a note after a word (as rc state has) would need the first-word match used there
+    [ $# -eq 1 ] || usage; rc=0; out=$(remote idle "$1") || rc=$?
+    [ -n "$out" ] && echo "$out"
+    case "$out:$rc" in idle:0|busy:1|permission:2|exited:3|missing:4|typed:6|limit:7|dialog:9) exit "$rc" ;; *) exit 5 ;; esac ;;
+  screen)
+    [ $# -ge 1 ] || usage; name=$1; shift; lines=0 ghost="" seenl=""
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --ghost) [ -z "$ghost" ] || usage; ghost=ghost; shift ;;
+        --lines) [ -z "$seenl" ] && [ $# -ge 2 ] || usage; seenl=1; lines=$2; shift 2 ;;
+        *) usage ;;
+      esac
+    done
+    [[ $lines =~ ^[0-9]+$ ]] || die "--lines takes a nonnegative integer: '$lines'"
+    remote screen "$name" "$lines" $ghost ;;
+  stop)   [ $# -eq 1 ] || usage; remote stop "$1" ;;
+  workspace)
+    [ $# -eq 2 ] || usage; namecheck name "$1" 5
+    remote workspace "$1" "$2" ;;
+  clean)
+    [ $# -eq 1 ] || usage; [[ $1 == /* ]] || die "clean takes an absolute folder: '$1'"
+    remote clean "$1" ;;
+  cloud)
+    [ $# -ge 2 ] || usage; name=$1 dir=$2; shift 2
+    prompt="" clone="" github="" label="" model=""
+    while [ $# -gt 0 ]; do case $1 in
+      --clone) [ $# -ge 2 ] || usage; clone=$2; shift 2 ;;
+      --advisor) die "a cloud session cannot take an advisor; start it without --advisor" ;;
+      # an alias (opus, sonnet) or a model id such as claude-opus-5-5
+      --model) [ $# -ge 2 ] || usage; [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*(\[[A-Za-z0-9]+\])?$ ]] || die "--model takes an alias or a model id: '$2'"
+        model=$2; shift 2 ;;
+      # the origin the cloud session clones; only an https GitHub URL is recognised
+      --github) [ $# -ge 2 ] || usage
+        [[ $2 =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(\.git)?$ ]] || die "--github takes https://github.com/<owner>/<repo>: '$2'"
+        github=$2; shift 2 ;;
+      # the title in the claude.ai/code list; defaults to <name>. The phone form is "Given Name · role · project"
+      --label) [ $# -ge 2 ] || usage; [ -n "$2" ] && [ "$(printf %s "$2" | wc -c)" -le 80 ] || die "--label takes 1 to 80 bytes"
+        [[ $2 != *$'\n'* ]] || die "--label is one line"; label=$2; shift 2 ;;
+      -) prompt=$(cat); shift ;; -*) usage ;; *) prompt=$1; shift ;; esac; done
+    [ -n "$prompt" ] || die "a cloud session needs a prompt: it starts working on it at once"
+    # never the account default: Opus for work that needs judgment, Sonnet for routine or cheap runs
+    [ -n "$model" ] || die "--model is required (e.g. opus or sonnet, or a model id); nothing picks one for you"
+    never=$(grep -v '^[[:space:]]*\(#\|$\)' "$CONF/never-github" 2>/dev/null || true)
+    remote cloud "$name" "$dir" "$prompt" "$clone" "$github" "$label" "$never" "$model" ;;
+  list)   remote list ;;
+  reload)
+    all="" name="" socks="" nodef=""
+    while [ $# -gt 0 ]; do case $1 in
+      --all) all=1; shift ;;
+      --no-default) nodef=1; shift ;;
+      --socket) [ $# -ge 2 ] || usage; [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || die "the tmux socket is a name, not a path: '$2'"
+        socks+="${socks:+$'\n'}$2"; shift 2 ;;
+      -*) usage ;; *) [ -z "$name" ] || usage; name=$1; shift ;; esac; done
+    # one session by name, or every pane; --socket goes with --all
+    if [ -n "$all" ]; then [ -z "$name" ] || usage; remote reload --all "$socks" "$nodef"
+    else [ -n "$name" ] && [ -z "$socks" ] && [ -z "$nodef" ] || usage; remote reload "$name" ""; fi ;;
+  *) usage ;;
+esac

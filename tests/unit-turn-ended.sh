@@ -4,8 +4,10 @@
 # run (BSD through a date function that answers as a Mac's does); to check a host's own awk and date, run it there.
 # Usage: tests/unit-turn-ended.sh
 set -uo pipefail
-RS=$(cd "$(dirname "$0")/.." && pwd)/bin/remote-session
-fn=$(sed -n '/^turn_ended() {/,/^}/p' "$RS")
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+RS=$ROOT/bin/remote-session
+. "$ROOT/tests/lib/host-body.sh"
+fn=$(sed -n '/^turn_ended() {/,/^}/p' <<<"$(rs_host_text "$ROOT")")
 run() { bash -s; }
 run <<EOF
 pass=0 fail=0

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# unit-dialog-footers.sh: the footer words that mark a dialog are one list in two places, and the two must agree. bin/remote-session's
+# unit-dialog-footers.sh: the footer words that mark a dialog are one list in two places, and the two must agree. the host files'
 # dialog_open reads a dialog by the "Esc to ..." hint on the pane's last line; tests/live.sh can't call dialog_open, so it keeps its own
 # copy in every grep that looks for a dialog's footer. Claude Code changed the footer once ("Esc to cancel", then 2.1.327's
 # "Esc to close"), and a live.sh that waited for the old words failed a run. This reads the alternation after "Esc to" on dialog_open's
@@ -9,8 +9,10 @@
 set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
 here=$(cd "$(dirname "$0")" && pwd)
-RS=$here/../bin/remote-session LIVE=$here/live.sh
+. "$here/lib/host-body.sh"
+LIVE=$here/live.sh
 rs_tmpdir
+RS=$t/host.sh; rs_host_text "$here/.." > "$RS"   # dialog_open is in the host files, which are one text here
 # sets_of <file> [line pattern]: each "Esc to ..." footer list on the lines matching the pattern, one per output line, as its words sorted
 # and joined with "|" ("Esc to (cancel|close)" and "Esc to (close|cancel)" both print close|cancel; "Esc to cancel" prints cancel).
 # "Esc to continue" or "Esc to close" on the Remote Control menu is read by rc_menu_open (tests/unit-rc-switch.sh), not here.

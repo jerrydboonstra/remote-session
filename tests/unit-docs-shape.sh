@@ -9,6 +9,7 @@ set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
 here=$(cd "$(dirname "$0")/.." && pwd)
 RS=$here/bin/remote-session
+. "$here/tests/lib/host-body.sh"
 rs_tmpdir
 unset REMOTE_SESSION_HOST; export XDG_CONFIG_HOME=$t/xdg
 
@@ -56,7 +57,7 @@ echo "== manifest, header"
 d=$(grep '"description"' "$here/.claude-plugin/plugin.json")
 grep -qE '\brc\b' <<<"$d" && grep -qE '\bclear\b' <<<"$d" && ok "plugin.json's description names rc and clear" || bad "plugin.json's description: rc or clear missing"
 sed -n 1,16p "$RS" | grep -qi 'sections' && ok "the script's header opens with a section map" || bad "no section map in the first 16 lines"
-hit=$(grep -nE '#.*\brs-[a-z]+-[a-z]+-[a-z]+' "$RS" | cut -c1-100)
+hit=$(rs_all_text "$here" | grep -nE '#.*\brs-[a-z]+-[a-z]+-[a-z]+' | cut -c1-100)
 [ -z "$hit" ] && ok "no queue item named in a comment" || bad "item id in a comment: $hit"
 echo "== the README logo follows GitHub's own theme, and no badge needs a public repo"
 r=$here/README.md

@@ -3,8 +3,10 @@
 # an interrupted turn goes back into the box, and /exit pasted after it would be sent as part of a prompt).
 # Runs the real function here, in a fresh bash, with no tmux and no Claude session. Usage: tests/unit-input-text.sh
 set -uo pipefail
-RS=$(cd "$(dirname "$0")/.." && pwd)/bin/remote-session
-fn=$(sed -n '/^nodim() {/,/^}/p;/^input_text() {/,/^}/p' "$RS")
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+RS=$ROOT/bin/remote-session
+. "$ROOT/tests/lib/host-body.sh"
+fn=$(sed -n '/^nodim() {/,/^}/p;/^input_text() {/,/^}/p' <<<"$(rs_host_text "$ROOT")")
 run() { bash -s; }
 run <<EOF
 pass=0 fail=0

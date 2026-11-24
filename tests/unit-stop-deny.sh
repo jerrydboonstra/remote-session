@@ -6,13 +6,16 @@
 # Usage: tests/unit-stop-deny.sh
 set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
-RS=$(cd "$(dirname "$0")/.." && pwd)/bin/remote-session
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+RS=$ROOT/bin/remote-session
+. "$ROOT/tests/lib/host-body.sh"
+htext=$(rs_host_text "$ROOT")
 # each function whole: a one-line one, or from its opening line to the closing } at the start of a line
 fns=$(for f in last_event last_time at_prompt dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog screen_state claude_name claude_alive state \
     end_claude deny_prompt put; do
   awk -v f="$f" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
-    on { print; if ($0 ~ /^}/) on = 0 }' "$RS"; done)
-[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 18 ] || { echo "couldn't read the functions from $RS"; exit 2; }
+    on { print; if ($0 ~ /^}/) on = 0 }' <<<"$htext"; done)
+[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 18 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 
 # run <script of shell lines>: the functions, the fake, then the lines, in a fresh bash; prints what they print

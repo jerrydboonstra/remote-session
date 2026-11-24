@@ -1,0 +1,312 @@
+set -uo pipefail
+# the tmux server's socket name (tmux -L), empty for tmux's default; every tmux call goes through tm
+sock=$1; shift; cmd=$1; shift
+# dflt: set (by sess, and by reload --all for its default-server pass) when sock="" means "tmux's default server, whatever $TMUX says";
+# sock="" alone is "no socket configured", where a caller inside tmux acts on its own server, as ever
+dflt=""
+# it never ends a server, or a session it doesn't name: a reviewer's test once took down a host's default server and
+# every session on it (tests/unit-tm-guard.sh pins this, and that no other tmux call can end anything)
+tm() { case ${1:-} in
+    kill-server) fail "remote-session never ends a tmux server" ;;
+    kill-session) [[ " $* " == *" -t ="* && " $* " != *" -a "* ]] || fail "remote-session ends only the one session it names, by its exact name" ;;
+  esac; if [ -n "${dflt:-}" ]; then env -u TMUX tmux -u "$@"; else tmux -u ${sock:+-L "$sock"} "$@"; fi; }
+# scrub: a pane gets the tmux server's environment, and a server started from a Claude session (in local mode, the
+# caller often is one) holds that session's variables: CLAUDECODE, CLAUDE_CODE_SESSION_ID, its messaging token. A pane's
+# command drops them first, so a new claude never inherits another's identity; a login shell then sets back whatever
+# its own profile sets. It drops REMOTE_SESSION_HOST and _RUNS too: they describe the call that started the server (a
+# local-mode launcher's REMOTE_SESSION_HOST=local), not the session, so a session that runs remote-session reads its own
+# host. REMOTE_SESSION_TMUX_SOCKET stays: it is true of the session, which runs on that server, and a session's own
+# remote-session calls (a reload after a deploy) find the other sessions on that server through it.
+# The awk ends by printing RS_SCRUB_NONE, a name nothing sets: the pane may run under the server's default shell, and zsh
+# refuses a bare unset ("unset:1: not enough arguments", printed in the pane, and the step fails), so the list is never
+# empty; unset of a name that isn't set returns 0 (tests/integration-start-zsh.sh checks it in bash and zsh). The text
+# "unset $(env | awk" is also the marker on_default and pick read in a pane's start command, so it stays as it is, and a
+# pane started before this change (without the END) is found the same way.
+# a pane command's first step: cd to the start folder, or say it's gone (and run $2) and wait to be read
+GONE="remote-session: start folder is gone"
+cd_or_gone() { printf 'cd %q || { echo "%s"; %sexec sleep 600; }; ' "$1" "$GONE" "${2:-}"; }
+scrub='unset $(env | awk -F= '"'"'/^(CLAUDECODE|CLAUDE_[A-Za-z0-9_]*|ANTHROPIC_[A-Za-z0-9_]*|REMOTE_SESSION_(HOST|RUNS))=/ {print $1} END {print "RS_SCRUB_NONE"}'"'"'); '
+# the folder whose trust is pre-accepted: $HOME/runs, or REMOTE_SESSION_RUNS in local mode, where this script runs in
+# the caller's own environment (over ssh the variable never reaches the host, so a remote host keeps $HOME/runs)
+RUNS=${REMOTE_SESSION_RUNS:-$HOME/runs}
+# every session's records; start_dir_ok refuses it, anything below it and anything above it, so no session runs there
+STATE=$HOME/.local/state/remote-session
+say() { echo "$*"; }
+fail() { echo "remote-session: $*" >&2; exit 5; }
+# plain_ours N: a --tmux-name marker names its tmux session by id and creation time (written at start), so a marker left
+# by a crash does not claim an owner's later session of the same name
+plain_ours() { local want; [ -f "$STATE/$1.plain" ] || return 1; IFS= read -r want < "$STATE/$1.plain"
+  [ -n "$want" ] && [ "$want" = "$(tm display-message -p -t "=$1:" '#{session_id} #{session_created}' 2>/dev/null)" ]; }
+# slug <name>: refuse anything but a lowercase slug, before a name reaches a path or a tmux target
+slug() { namecheck name "$1" 5; }
+sess() { dflt=""; slug "$1"; S="rs-$1"; ! plain_ours "$1" || S=$1; EV=$STATE/$1.events; CF=$STATE/$1.cloud; RCREC=$STATE/$1.rc
+  # a session started before the socket was set is still on tmux's default server: every command but a start acts on it
+  # there, but only when remote-session started it: its events file exists and its pane's start command carries scrub
+# (every pane start has since 0.4.0), so an owner's same-named session is never touched, events file or not
+  case $cmd in start|cloud) ;; *) on_default "$S" && { sock=""; dflt=1; } ;; esac; return 0; }
+on_default() { local n=${1#rs-}; [ -n "$sock" ] && [ -f "$STATE/$n.events" ] && ! tm has-session -t "=$1" 2>/dev/null &&
+  env -u TMUX tmux -u list-panes -a -F '#{session_name} #{pane_start_command}' 2>/dev/null | awk -v s="$1" '$1 == s' | grep -qF 'unset $(env | awk'; }
+# A cloud session is a record, not a tmux session: $CF holds "<session id> <url> <dir>".
+cloud_url() { cut -d' ' -f2 "$CF"; }
+no_cloud() { [ -f "$CF" ] && fail "$1 is a cloud session ($(cloud_url)); there is no API to $2 it, so read its results from git or the page"; return 0; }
+# trust <dir>: accept folder trust for this one folder (under $RUNS, or below the home folder for start), before claude
+# starts there. A new git
+# repo there stops at the trust prompt even though $RUNS itself is trusted (seen 2026-09-30), and so does a
+# folder Claude Code has already recorded as untrusted, since that false outranks the trust above it (seen 2026-10-13).
+# debt: rewrites ~/.claude.json while other sessions may write it too; the replace is atomic, but a
+# concurrent write can be lost. Upgrade: a claude CLI flag for trust, if one appears.
+trust() {
+  python3 - "$1" <<'PY' || fail "couldn't record folder trust for $1"
+import json, os, sys
+p = os.path.expanduser("~/.claude.json"); d = json.load(open(p))
+d.setdefault("projects", {}).setdefault(sys.argv[1], {})["hasTrustDialogAccepted"] = True
+t = p + ".rs-tmp"; json.dump(d, open(t, "w"), indent=2); os.chmod(t, os.stat(p).st_mode); os.replace(t, p)
+PY
+}
+# canon <path>: the absolute path with symlinks resolved, whether or not it exists yet: GNU realpath -m, else Python's
+# realpath (macOS's realpath has no -m), so a link can't carry a dir outside $RUNS past the check
+canon() { realpath -m "$1" 2>/dev/null || python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
+# the trust root is compared, and recorded, as claude sees it: canonical, with no trailing slash. Before, a $RUNS
+# reached through a link (a Mac's /tmp and /var, a linked home) or written with a trailing slash refused every start
+RUNS=$(canon "$RUNS")
+# where start may run: under $RUNS, or in any folder below the account's home (a caller that picks its own workspace, ~/proj/<repo>-worktrees/<name>), never the home folder itself, since trust on a folder
+# counts for every folder under it. trust then accepts that one folder. Anywhere else is refused, and so are $STATE,
+# the folders under it and the folders it is under: a session there, trusted, could rewrite every session's records.
+start_dir_ok() {
+  local home state; home=$(canon "$HOME") state=$(canon "$STATE")
+  [ "$1" = "$home" ] && fail "$1 is the home folder; trust there would cover every folder under it, so start in a folder below it"
+  [[ $1 == "$state" || $1 == "$state"/* || $state == "$1"/* ]] &&
+    fail "$1 holds remote-session's own records ($state); a session there could rewrite them, so start in another folder"
+  [[ $1 == "$RUNS"/* ]] && return 0
+  [[ $1 == "$home"/* ]] && return 0
+  fail "$1 is outside $home and $RUNS; start in a folder under one of them, where start accepts folder trust for that one folder"
+}
+# the host's own config folder: remote() passes no $CONF, so the host works it out the way the client does (the same folder in local mode)
+RCF=${XDG_CONFIG_HOME:-$HOME/.config}/remote-session
+# urlkey <url-or-path>: its last two path parts, without .git or a trailing slash, so scp-style, https, ssh:// and alias forms of one repo match
+urlkey() { local u=${1%/} r; u=${u%.git}; u=${u%/}; u=${u//://}; r=${u%/*}; echo "${r##*/}/${u##*/}"; }
+# bases: the checkouts listed in $RCF/bases, one per line, canonical, comments and blanks dropped
+bases_list() { local l; [ -f "$RCF/bases" ] || return 0
+  while IFS= read -r l || [ -n "$l" ]; do l=${l%%#*}; l=$(echo "$l" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'); [ -n "$l" ] || continue
+    [[ $l == /* ]] && canon "$l"; done < "$RCF/bases"; }
+# default_remote <checkout>: origin when it has one, else its first remote, else nothing
+default_remote() { local r; r=$(git -C "$1" remote 2>/dev/null) || return 0
+  if grep -qx origin <<<"$r"; then echo origin; else head -1 <<<"$r"; fi; }
+# base_for <main>: sets BASE and BREMOTE (the remote to fetch) and returns 0 when <main> names exactly one base clone: an
+# absolute path that is a checkout is its own base; a URL matches a listed base whose remote URLs share its urlkey
+base_for() { BASE="" BREMOTE=""; local m=$1 b key n=0 f r u top
+  if [[ $m == /* ]]; then
+    b=$(canon "$m"); top=$(git -C "$b" rev-parse --show-toplevel 2>/dev/null) || return 1
+    [ "$(canon "$top")" = "$b" ] || return 1
+    BASE=$b; BREMOTE=$(default_remote "$b"); return 0
+  fi
+  key=$(urlkey "$m")
+  while IFS= read -r b; do [ -n "$b" ] || continue
+    git -C "$b" rev-parse --git-dir >/dev/null 2>&1 || continue
+    f=""; for r in $(git -C "$b" remote 2>/dev/null); do u=$(git -C "$b" remote get-url "$r" 2>/dev/null) || continue
+      [ "$(urlkey "$u")" = "$key" ] && { f=$r; break; }; done
+    [ -z "$f" ] || { n=$((n + 1)); BASE=$b; BREMOTE=$f; }
+  done < <(bases_list | awk '!seen[$0]++')
+  [ "$n" = 1 ] || { BASE=""; BREMOTE=""; return 1; }
+}
+# PT is a tmux target that reload --all sets to a pane id, for a pane of a session remote-session didn't start
+pane() { tm capture-pane -p -t "${PT:-=$S:}" 2>/dev/null; }
+# nodim [capture-pane args]: the pane without the escape codes, and without dim text in the prompt box. Claude draws a
+# suggested prompt (and its placeholder, Try "fix typecheck errors") dim in an empty box, and plain text can't tell
+# it from typed words. A line's dim spans are cut only between the last two borders, so dim text elsewhere stays.
+# With GHOST=1 it also ends with the cut text on one `ghost: <text>` line (after the screen's trailing blank lines are
+# dropped, so the line is the last); with GHOST unset the output is exactly what it was before screen --ghost. input_text clears GHOST, so one set in the environment never reaches it.
+nodim() {
+  tm capture-pane -p -e "$@" -t "${PT:-=$S:}" 2>/dev/null | LC_ALL=C awk -v ghost="${GHOST:-}" '
+    # OSC sequences (a hyperlink is ESC ] 8 ; ; url, then BEL or ESC \) carry no text, and would print as raw codes
+    { x = $0; gsub(/\033\][^\033\007]*(\007|\033\\)/, "", x); raw[NR] = x; p = x; gsub(/\033\[[0-9:;]*m/, "", p); l[NR] = p; if (p ~ /^────────/) b[++n] = NR }
+    function trim(t) { gsub(/^( |\302\240)+|( |\302\240)+$/, "", t); return t }
+    END { for (i = 1; i <= NR; i++) {
+            r = raw[i]; out = ""; gl = ""
+            # dim can open on one line and close on the next (tmux draws the reset after the line break), so its state carries
+            while (match(r, /\033\[[0-9:;]*m/)) {
+              if (!dim || !(n >= 2 && i > b[n-1] && i < b[n])) out = out substr(r, 1, RSTART - 1); else gl = gl substr(r, 1, RSTART - 1)
+              c = substr(r, RSTART + 2, RLENGTH - 3); r = substr(r, RSTART + RLENGTH)
+              k = split(c, a, ";"); if (c == "") dim = 0
+              # 38 and 48 take a colour: 5;n or 2;r;g;b, whose numbers are not attributes
+              for (j = 1; j <= k; j++) { if (a[j] == 38 || a[j] == 48 || a[j] == 58) j += (a[j+1] == 5) ? 2 : 4
+                else if (a[j] == 2) dim = 1; else if (a[j] == 0 || a[j] == 22) dim = 0 } }
+            if (!dim || !(n >= 2 && i > b[n-1] && i < b[n])) out = out r; else gl = gl r
+            if (!ghost) { print out; continue }
+            held[++m] = out; gl = trim(gl); if (gl != "") g = (g == "" ? gl : g " " gl) }
+          if (ghost) { while (m > 0 && held[m] == "") m--
+            for (i = 1; i <= m; i++) print held[i]
+            if (g != "") print "ghost: " g } }'
+}
+# Each session runs with hooks (passed by --settings, for that session only) that append one line
+# per event to $EV: the programmatic record of what it is doing. The screen is only a fallback.
+ev_file() { EV=$STATE/$1.events; }
+last_event() { tail -1 "$EV" 2>/dev/null | cut -d' ' -f2; }
+last_time() { tail -1 "$EV" 2>/dev/null | cut -d' ' -f1; }
+events() { [ -f "$EV" ] && wc -l < "$EV" | tr -d ' ' || echo 0; }
+# turn_ended: the last line above the prompt box is a finished-turn line ("✻ <any word> for 2s ·
+# done 10:10 PM"), which Claude draws after a finished or denied turn, or "⎿ Interrupted" after a
+# Ctrl-C mid-tool (which draws no done line). While a turn runs, that
+# spot holds the spinner or the turn's own output instead. Only the " · done <time>" part is read.
+# Up to 4 notice lines (effort, "Update installed", a usage banner) may sit between the done line and the box.
+# (The border is matched literally: the host's mawk has no {n}, and ─ is several bytes anyway.
+# After ⎿ comes a no-break space, so no literal spaces there either.)
+# GNU date first, then BSD date (-r epoch) for local mode on a Mac; tests/unit-turn-ended.sh checks both, the BSD one through a stand-in.
+# debt: awk as Debian's mawk and macOS's awk run it; another awk is untested.
+turn_ended() {
+  local p since; p=$(pane)
+  # while a turn runs the status line says "esc to interrupt" (not always drawn, so only a veto)
+  grep -v '^[[:space:]]*$' <<<"$p" | tail -1 | grep -q 'esc to interrupt' && return 1
+  # a done line counts only if its clock time is no earlier than the last event's, so an old
+  # one (or one the model is quoting) can't end a newer turn; $1 is that event's epoch
+  # no event time (a session with no hook log): any done line counts; epoch 0 would read as the local clock at the epoch
+  if [ -n "${1:-}" ]; then since=$({ date -d "@$1" '+%H %M' 2>/dev/null || date -r "$1" '+%H %M'; } | awk '{ print $1 * 60 + $2 }'); else since=0; fi
+  awk -v since="$since" '/^────────/ { b[++n] = NR } { l[NR] = $0 }
+    END { if (n < 2) exit 1
+          for (i = b[n-1] - 1; i > 0; i--) {
+            if (l[i] ~ /^[[:space:]]*$/ || l[i] ~ /context used[[:space:]]*$/) continue
+            if (l[i] ~ /^ *⎿[^A-Za-z]*Interrupted/) exit 0
+            if (!match(l[i], / · done [0-9]+:[0-9][0-9] [AP]M/)) {
+              # a notice between the done line and the box (effort, update, usage banner) is not part of the turn: skip up to 4, but never
+              # past the prompt echo or the turn output, so an older done line cannot end a running turn
+              if (l[i] ~ /^ *(❯|>|⏺|⎿|●|✻|✽|✶|✳|✢|\*)/ || ++skipped > 4) exit 1
+              continue }
+            if (match(l[i], / · done [0-9]+:[0-9][0-9] [AP]M/)) {
+              c = substr(l[i], RSTART, RLENGTH); sub(/.*done /, "", c); split(c, t, /[: ]/)
+              m = (t[1] % 12) * 60 + t[2] + (t[3] == "PM" ? 720 : 0)
+              exit (m >= since || since - m > 720) ? 0 : 1 }   # > 720: the turn crossed midnight
+            exit 1 }
+          exit 1 }' <<<"$p"
+}
+# ended_twice <epoch>: turn_ended on two reads a second apart, for a streaming turn whose output
+# happens to end in such a line (a reviewer quoting this tool would print both kinds)
+ended_twice() { turn_ended "$1" && sleep 1 && turn_ended "$1"; }
+# input_text: what sits in the prompt box (between its two borders), without the prompt mark. An interrupted turn puts
+# a queued message back there. Dim text (a suggested prompt, a placeholder) is left out, whether or not suggestions are off
+input_text() {
+  # LC_ALL=C and \302\240: on some hosts Claude pads the empty prompt with a no-break space, which mawk's [[:space:]] misses
+  GHOST= nodim | LC_ALL=C awk '/^────────/ { b[++n] = NR } { l[NR] = $0 }
+    END { if (n < 2) exit
+          for (i = b[n-1] + 1; i < b[n]; i++) { s = l[i]; sub(/^([ \t]|\302\240)*(>|❯)?([ \t]|\302\240)*/, "", s); if (s != "") print s } }'
+}
+# dialog_open: any dialog (/help, a menu, a permission prompt) that Escape would close. A dialog replaces the prompt box,
+# so its hint, "Esc to cancel" or "Esc to close", is the last non-blank line of the pane; the same words quoted in the transcript
+# above the prompt box are not a dialog. /remote-control's menu is one too: its hint is "Esc to continue" (or "Esc to close", 2.1.327), which rc_menu_open reads
+# debt: the last-non-blank-line placement was read from Claude Code 2.1.317 screens ("Esc to cancel") and 2.1.327's /help ("Esc to close"), tests/fixtures-dialog; upgrade: remote-session-state-redesign
+# tests/live.sh keeps its own copy of the footer words (it can't call dialog_open); tests/unit-dialog-footers.sh fails when they differ
+# (LC_ALL=C and \302\240: a line of only the no-break space Claude pads some hosts' empty prompt with counts as blank)
+dialog_open() { pane | LC_ALL=C awk '{ t = $0; gsub(/\302\240/, "", t) } t ~ /[^ \t]/ { l = $0 } END { exit l ~ /Esc to (cancel|close)/ ? 0 : 1 }' || rc_menu_open; }
+# idle_or_dialog: the word for a finished turn: idle, or dialog when one is open on top of it
+idle_or_dialog() { if dialog_open; then echo dialog; else echo idle; fi; }
+at_prompt() { local p; p=$(pane); grep -qE '1\. Yes' <<<"$p" && grep -q 'Esc to cancel' <<<"$p"; }
+# limit_shown: the last line above the prompt box is Claude's notice that a usage limit stopped it ("Usage limit
+# reached · limit resets 5pm", "Claude usage limit reached. Your limit will reset at 5pm", "5-hour limit reached ·
+# resets 3pm", "You've hit your limit · resets 3pm"). A turn cut off by a limit fires no Stop hook and draws no done
+# line, so without this the session reads busy until it resets. Claude also names a limit and its reset while it keeps
+# working ("You've used 90% of your weekly limit", "Now using usage credits · Your limit resets", "Lower-priority mode
+# is back on until your limit resets", "Fable limit reached · continuing on Opus"), so only the stopping wordings count
+# debt: a list of Claude's wordings, read from its binary (2.1.296); upgrade: a hook or status field for a limit stop
+limit_shown() {
+  local p; p=$(pane)
+  grep -v '^[[:space:]]*$' <<<"$p" | tail -1 | grep -q 'esc to interrupt' && return 1
+  awk '/^────────/ { b[++n] = NR } { l[NR] = $0 }
+    END { if (n < 2) exit 1
+          for (i = b[n-1] - 1; i > 0; i--) {
+            if (l[i] ~ /^[[:space:]]*$/ || l[i] ~ /context used[[:space:]]*$/) continue
+            s = tolower(l[i])
+            if (s ~ /continuing on|usage credits|lower-priority|lower priority/) exit 1
+            exit (s ~ /usage limit reached|[0-9]-hour limit reached|weekly limit reached|you[^ ]*ve hit your (weekly |session )?limit/) ? 0 : 1 }
+          exit 1 }' <<<"$p"
+}
+# screen_state: the fallback when there's no hook log, and the wait after an interrupt (no hook fires)
+screen_state() { if at_prompt; then echo permission; elif turn_ended "$(last_time)"; then idle_or_dialog; else echo busy; fi; }
+# update_shown: Claude Code's notice that it installed an update the running claude doesn't have yet
+# ("✔ Update installed · Restart to apply"), read below the last line that launched claude, so an earlier claude's
+# screen left in the pane never counts
+update_shown() { pane | awk '/RS_EVENTS=/ {n = 0} {l[++n] = $0} END {for (i = 1; i <= n; i++) print l[i]}' | grep -qE 'Update installed.*Restart to apply'; }
+# claude_name <comm>: whether a process name is claude's: "claude" (an npm install) or its version ("2.1.296", which is how
+# the native installer's binary shows on a Mac)
+claude_name() { local b=${1##*/}; [ "$b" = claude ] || [[ $b =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+# claude_alive: a claude process under the pane's shell, found by the process table rather than by what the screen or the
+# pane's foreground name says; read twice, a moment apart, so a process caught mid-exec doesn't read as gone
+claude_alive() {
+  local pp try pid ppid comm kids all
+  pp=$(tm display -p -t "=$S:" '#{pane_pid}' 2>/dev/null); [ -n "$pp" ] || return 1
+  for try in 1 2; do
+    all=$(ps -A -o pid= -o ppid= -o comm= 2>/dev/null) || return 1
+    kids=" $pp "
+    claude_name "$(ps -p "$pp" -o comm= 2>/dev/null)" && return 0   # a pane that is claude itself (exec claude)
+    # walk down the tree from the pane's shell; a child is listed after its parent often but not always, so go until nothing is added
+    for _ in 1 2 3 4 5 6; do
+      while read -r pid ppid comm; do
+        [[ $kids == *" $ppid "* && $kids != *" $pid "* ]] && { kids+="$pid "; claude_name "$comm" && return 0; }
+      done <<<"$all"
+    done
+    [ "$try" = 2 ] || sleep 0.3
+  done
+  return 1
+}
+# state: what the session is doing. tmux says whether claude is alive; the hook log says the rest.
+state() {
+  tm has-session -t "=$S" 2>/dev/null || { echo missing; return; }
+  # the pane's program is claude: an npm install runs as "claude", the native installer's binary is named for its
+  # version ("2.1.296"), which is how it shows on a Mac
+  c=$(tm display -p -t "=$S:" '#{pane_current_command}')
+  # a name that isn't claude's is only a hint: the pane's foreground can read as a shell or "tmux" for a moment around the
+  # launch, so "exited" needs the process itself gone from the pane
+  claude_name "$c" || claude_alive || { echo exited; return; }
+  # a usage limit fires no hook, so only the screen tells it, whatever the last event was
+  ! at_prompt && limit_shown && { echo limit; return; }
+  case $(last_event) in
+    UserPromptSubmit|PreToolUse|PostToolUse|Approved|Denied)
+      # an interrupt (Esc, Ctrl-C) fires no hook: once the turn is a few seconds old, a
+      # finished-turn line at the bottom means it ended, so record that and say idle
+      t=$(last_time)
+      if [ $(( $(date +%s) - t )) -ge 5 ] && ! at_prompt && ended_twice "$t"; then
+        echo "$(date +%s) Interrupted" >> "$EV"; idle_or_dialog
+      else echo busy; fi ;;
+    Permission)
+      # answering by hand fires no hook until the tool finishes: dialog gone and turn over means
+      # it was denied (idle); dialog gone and turn still going means it was approved (busy)
+      if at_prompt; then echo permission
+      elif ended_twice "$(last_time)"; then echo "$(date +%s) Interrupted" >> "$EV"; idle_or_dialog
+      else echo busy; fi ;;
+    Stop|SessionStart|Interrupted) idle_or_dialog ;;
+    # claude still running after SessionEnd: /clear, which ends and restarts the session at once
+    SessionEnd) echo busy ;;
+    *) screen_state ;;
+  esac
+}
+# end_claude: from busy, a permission prompt or idle to claude gone. An interrupt fires no hook, so each wait reads the
+# screen. Claude Code 2.1.296 runs a message queued during the turn as a new turn right after the interrupt, so a
+# session still busy is interrupted again, three times in all; and /exit with an interrupted shell still running asks
+# first, "Background work is running", where Enter on the highlighted "1. Exit and stop tasks" goes on.
+# debt: those two behaviours and the dialog's wording were read from 2.1.296 screens; older versions aren't supported;
+# upgrade: remote-session-state-redesign (one events journal, transcript markers)
+end_claude() {
+  local n i asked=""
+  for n in 1 2 3; do
+    case $(state) in
+      idle|exited|missing) break ;;
+      permission|dialog) tm send-keys -t "=$S:" Escape ;;
+      *) tm send-keys -t "=$S:" C-c ;;
+    esac
+    # only a screen that shows the turn over records the interrupt; one that doesn't is interrupted again
+    for i in $(seq 1 40); do [ "$(screen_state)" = idle ] && { echo "$(date +%s) Interrupted" >> "$EV"; break; }; sleep 0.25; done
+    # a drained queued message starts its turn within a moment; its UserPromptSubmit makes state busy again
+    sleep 2
+  done
+  [ "$(state)" = exited ] && return 0
+  # a dialog left open (/help, a menu) would swallow the /exit
+  dialog_open && { tm send-keys -t "=$S:" Escape; sleep 0.5; }
+  # text left in the prompt box would join the /exit: Ctrl-C clears it (on an empty box it only arms a second Ctrl-C)
+  for i in 1 2; do [ -n "$(input_text)" ] || break; tm send-keys -t "=$S:" C-c; sleep 0.5; done
+  put /exit; sleep 0.3; tm send-keys -t "=$S:" Enter
+  for i in $(seq 1 120); do
+    sleep 0.25; [ "$(state)" = exited ] && return 0
+    if [ -z "$asked" ] && pane | grep -q 'Background work is running' && pane | grep -qE '❯ *1\. Exit and stop tasks'; then
+      tm send-keys -t "=$S:" Enter; asked=1
+    fi
+  done
+  return 1
+}

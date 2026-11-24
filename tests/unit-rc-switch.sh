@@ -12,13 +12,17 @@
 # Usage: tests/unit-rc-switch.sh
 set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
-RS=${RS_BIN:-$(cd "$(dirname "$0")/.." && pwd)/bin/remote-session}   # RS_BIN: an older script to run the same checks on (default: this tree's)
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/tests/lib/host-body.sh"
+RS=${RS_BIN:-$ROOT/bin/remote-session}   # RS_BIN: an older script to run the same checks on (default: this tree's)
+# the host functions: this tree's lib/host-*.sh, or the here-document of the older single-file script RS_BIN names
+if [ -n "${RS_BIN:-}" ]; then htext=$(sed -n "/^read -r -d '' REMOTE <<'EOF'/,/^EOF\$/p" "$RS" | sed '1d;$d'); else htext=$(rs_host_text "$ROOT"); fi
 FX=$(cd "$(dirname "$0")" && pwd)/fixtures-dialog
 rs_tmpdir
 fns=$(for f in rc_state rc_record_set rc_record_get rc_resolve rc_read rc_menu_open rc_disconnected_line rc_selected rc_give_up rc_disconnect rc_close_menu rc_switch code draft_text input_text nodim dialog_open idle_or_dialog say fail; do
   awk -v f="$f" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
-    on { print; if ($0 ~ /^}/) on = 0 }' "$RS"; done)
-[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 20 ] || { echo "couldn't read the functions from $RS"; exit 2; }
+    on { print; if ($0 ~ /^}/) on = 0 }' <<<"$htext"; done)
+[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 20 ] || { echo "couldn't read the functions from ${RS_BIN:-$ROOT/lib}"; exit 2; }
 
 # the screens that are not captures: made from a capture, said so here
 sed 's/^   ❯ Disconnect this session/     Disconnect this session/; s/^     Show QR code/   ❯ Show QR code/' "$FX/rc-menu-disconnect.screen" > "$t/menu-qr.screen"

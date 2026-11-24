@@ -1,0 +1,65 @@
+# caller-1-helpers.sh: the caller side of remote-session, part 1: namecheck, remote(), text_arg and here_first(). Sourced by bin/remote-session (never run alone),
+# after it has read the host files into REMOTE; remote() sends that body.
+# NAME_RE: the one definition of a valid session name. namecheck <label> <value> <exit code> refuses any other value, on this side
+# and on the host, where remote() sends both after its set -- line, ahead of the script. A host:name value gets the fix named.
+NAME_RE='^[a-z0-9][a-z0-9-]{0,40}$'
+namecheck() {
+  [[ $2 =~ $NAME_RE ]] && return 0
+  local v=$2 rest=""
+  [[ $v =~ ^[^:]+:(.+)$ ]] && rest=${BASH_REMATCH[1]}
+  if [ "$1" = name ] && [ -n "$rest" ] && [[ $rest =~ $NAME_RE ]]; then
+    echo "remote-session: name is the session name, not host:name: give '$rest'" >&2
+  elif [ "$1" = name ]; then
+    echo "remote-session: name is a lowercase slug: '$v' (the session name start was given, or its --tmux-name)" >&2
+  else
+    echo "remote-session: $1 is a lowercase slug: '$v'" >&2
+  fi
+  exit "$3"
+}
+
+# remote <args...>: run REMOTE on the host with these arguments, quoted for its shell
+# ssh's own failures (255) become 5, so no caller mistakes them for a session state
+# The arguments ride on stdin, in a `set --` line ahead of the script, never in a command line: Linux caps one
+# argument at 128 KB (MAX_ARG_STRLEN), and a long prompt is an argument. Local mode takes the same path.
+remote() {
+  local rc=0 body
+  body="set -- $(printf '%q ' "$SOCK" "$@")"$'\n'"NAME_RE='$NAME_RE'"$'\n'"$(declare -f namecheck)"$'\n'"$REMOTE"
+  if [ "$HOST" = local ]; then "$BASH" -s <<<"$body" || rc=$?; return "$rc"; fi
+  ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "bash -s" <<<"$body" || rc=$?
+  [ "$rc" = 255 ] && { echo "remote-session: ssh to $HOST failed" >&2; rc=5; }
+  return "$rc"
+}
+text_arg() { if [ "${1:-}" = - ]; then cat; else printf '%s' "${1:-}"; fi; }
+# here_first <name>: a command about an existing session looks for it on this machine first, when only the host file
+# names a remote host. A pane's scrub drops REMOTE_SESSION_HOST, so a session on this machine falls back to the host
+# file, and without this its calls about its neighbours went to that host and found them "missing". A start, and any
+# call with REMOTE_SESSION_HOST set, still goes where the host says.
+# The look is here, not in the host-side script, so a call costs one tmux list-panes (two for a session on the default
+# server), never a bash and canon's python3 on a Mac: callers poll idle often. It counts what sess and on_default
+# would: an events file, rs-<name> (or a --tmux-name session whose marker names its id and creation time) up on the
+# socket's server, else (only when none of that name runs there) rs-<name> on the default one, and a pane carrying the
+# scrub, so an owner's own same-named session under a stale events file is never one of ours. The tmux calls only read,
+# so they skip tm(), the host side's door, which this side doesn't have.
+here_first() {
+  [ "$HOST" != local ] && [ -z "${REMOTE_SESSION_HOST:-}" ] && command -v tmux >/dev/null 2>&1 || return 0
+  local st=$HOME/.local/state/remote-session want="" panes found=""
+  [[ $1 =~ $NAME_RE ]] && [ -f "$st/$1.events" ] || return 0
+  [ ! -f "$st/$1.plain" ] || IFS= read -r want < "$st/$1.plain" || true
+  # pick <name> <marker> <panes>: y or n for the session sess would name (the marker's session first, when there is a
+  # marker, else rs-<name>) by whether its pane carries the scrub; nothing when no session of that name runs there
+  pick() { awk -F'\t' -v n="$1" -v w="$2" '
+    { s = index($3, "unset $(env | awk") ? "y" : "n" }
+    w != "" && $1 == n && $2 == w && m == "" { m = s }
+    $1 == "rs-" n && r == "" { r = s }
+    END { if (m != "") print m; else if (r != "") print r }' <<<"$3"; }
+  panes=$(tmux -u ${SOCK:+-L "$SOCK"} list-panes -a -F '#{session_name}'$'\t''#{session_id} #{session_created}'$'\t''#{pane_start_command}' 2>/dev/null) || panes=""
+  found=$(pick "$1" "$want" "$panes")
+  # as on_default: the default server only when the socket's server runs no session of that name, and there only rs-<name>
+  if [ -z "$found" ] && [ -n "$SOCK" ]; then
+    panes=$(env -u TMUX tmux -u list-panes -a -F '#{session_name}'$'\t''#{session_id} #{session_created}'$'\t''#{pane_start_command}' 2>/dev/null) || panes=""
+    found=$(pick "$1" "" "$panes")
+  fi
+  [ "$found" = y ] || return 0
+  echo "remote-session: $1 runs on this machine, so this acts on it here, not on $HOST; set REMOTE_SESSION_HOST=$HOST to reach $HOST's" >&2
+  HOST=local
+}

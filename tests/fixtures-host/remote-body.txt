@@ -1,0 +1,1213 @@
+set -uo pipefail
+# the tmux server's socket name (tmux -L), empty for tmux's default; every tmux call goes through tm
+sock=$1; shift; cmd=$1; shift
+# dflt: set (by sess, and by reload --all for its default-server pass) when sock="" means "tmux's default server, whatever $TMUX says";
+# sock="" alone is "no socket configured", where a caller inside tmux acts on its own server, as ever
+dflt=""
+# it never ends a server, or a session it doesn't name: a reviewer's test once took down a host's default server and
+# every session on it (tests/unit-tm-guard.sh pins this, and that no other tmux call can end anything)
+tm() { case ${1:-} in
+    kill-server) fail "remote-session never ends a tmux server" ;;
+    kill-session) [[ " $* " == *" -t ="* && " $* " != *" -a "* ]] || fail "remote-session ends only the one session it names, by its exact name" ;;
+  esac; if [ -n "${dflt:-}" ]; then env -u TMUX tmux -u "$@"; else tmux -u ${sock:+-L "$sock"} "$@"; fi; }
+# scrub: a pane gets the tmux server's environment, and a server started from a Claude session (in local mode, the
+# caller often is one) holds that session's variables: CLAUDECODE, CLAUDE_CODE_SESSION_ID, its messaging token. A pane's
+# command drops them first, so a new claude never inherits another's identity; a login shell then sets back whatever
+# its own profile sets. It drops REMOTE_SESSION_HOST and _RUNS too: they describe the call that started the server (a
+# local-mode launcher's REMOTE_SESSION_HOST=local), not the session, so a session that runs remote-session reads its own
+# host. REMOTE_SESSION_TMUX_SOCKET stays: it is true of the session, which runs on that server, and a session's own
+# remote-session calls (a reload after a deploy) find the other sessions on that server through it.
+# The awk ends by printing RS_SCRUB_NONE, a name nothing sets: the pane may run under the server's default shell, and zsh
+# refuses a bare unset ("unset:1: not enough arguments", printed in the pane, and the step fails), so the list is never
+# empty; unset of a name that isn't set returns 0 (tests/integration-start-zsh.sh checks it in bash and zsh). The text
+# "unset $(env | awk" is also the marker on_default and pick read in a pane's start command, so it stays as it is, and a
+# pane started before this change (without the END) is found the same way.
+# a pane command's first step: cd to the start folder, or say it's gone (and run $2) and wait to be read
+GONE="remote-session: start folder is gone"
+cd_or_gone() { printf 'cd %q || { echo "%s"; %sexec sleep 600; }; ' "$1" "$GONE" "${2:-}"; }
+scrub='unset $(env | awk -F= '"'"'/^(CLAUDECODE|CLAUDE_[A-Za-z0-9_]*|ANTHROPIC_[A-Za-z0-9_]*|REMOTE_SESSION_(HOST|RUNS))=/ {print $1} END {print "RS_SCRUB_NONE"}'"'"'); '
+# the folder whose trust is pre-accepted: $HOME/runs, or REMOTE_SESSION_RUNS in local mode, where this script runs in
+# the caller's own environment (over ssh the variable never reaches the host, so a remote host keeps $HOME/runs)
+RUNS=${REMOTE_SESSION_RUNS:-$HOME/runs}
+# every session's records; start_dir_ok refuses it, anything below it and anything above it, so no session runs there
+STATE=$HOME/.local/state/remote-session
+say() { echo "$*"; }
+fail() { echo "remote-session: $*" >&2; exit 5; }
+# plain_ours N: a --tmux-name marker names its tmux session by id and creation time (written at start), so a marker left
+# by a crash does not claim an owner's later session of the same name
+plain_ours() { local want; [ -f "$STATE/$1.plain" ] || return 1; IFS= read -r want < "$STATE/$1.plain"
+  [ -n "$want" ] && [ "$want" = "$(tm display-message -p -t "=$1:" '#{session_id} #{session_created}' 2>/dev/null)" ]; }
+# slug <name>: refuse anything but a lowercase slug, before a name reaches a path or a tmux target
+slug() { namecheck name "$1" 5; }
+sess() { dflt=""; slug "$1"; S="rs-$1"; ! plain_ours "$1" || S=$1; EV=$STATE/$1.events; CF=$STATE/$1.cloud; RCREC=$STATE/$1.rc
+  # a session started before the socket was set is still on tmux's default server: every command but a start acts on it
+  # there, but only when remote-session started it: its events file exists and its pane's start command carries scrub
+# (every pane start has since 0.4.0), so an owner's same-named session is never touched, events file or not
+  case $cmd in start|cloud) ;; *) on_default "$S" && { sock=""; dflt=1; } ;; esac; return 0; }
+on_default() { local n=${1#rs-}; [ -n "$sock" ] && [ -f "$STATE/$n.events" ] && ! tm has-session -t "=$1" 2>/dev/null &&
+  env -u TMUX tmux -u list-panes -a -F '#{session_name} #{pane_start_command}' 2>/dev/null | awk -v s="$1" '$1 == s' | grep -qF 'unset $(env | awk'; }
+# A cloud session is a record, not a tmux session: $CF holds "<session id> <url> <dir>".
+cloud_url() { cut -d' ' -f2 "$CF"; }
+no_cloud() { [ -f "$CF" ] && fail "$1 is a cloud session ($(cloud_url)); there is no API to $2 it, so read its results from git or the page"; return 0; }
+# trust <dir>: accept folder trust for this one folder (under $RUNS, or below the home folder for start), before claude
+# starts there. A new git
+# repo there stops at the trust prompt even though $RUNS itself is trusted (seen 2026-09-30), and so does a
+# folder Claude Code has already recorded as untrusted, since that false outranks the trust above it (seen 2026-10-13).
+# debt: rewrites ~/.claude.json while other sessions may write it too; the replace is atomic, but a
+# concurrent write can be lost. Upgrade: a claude CLI flag for trust, if one appears.
+trust() {
+  python3 - "$1" <<'PY' || fail "couldn't record folder trust for $1"
+import json, os, sys
+p = os.path.expanduser("~/.claude.json"); d = json.load(open(p))
+d.setdefault("projects", {}).setdefault(sys.argv[1], {})["hasTrustDialogAccepted"] = True
+t = p + ".rs-tmp"; json.dump(d, open(t, "w"), indent=2); os.chmod(t, os.stat(p).st_mode); os.replace(t, p)
+PY
+}
+# canon <path>: the absolute path with symlinks resolved, whether or not it exists yet: GNU realpath -m, else Python's
+# realpath (macOS's realpath has no -m), so a link can't carry a dir outside $RUNS past the check
+canon() { realpath -m "$1" 2>/dev/null || python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
+# the trust root is compared, and recorded, as claude sees it: canonical, with no trailing slash. Before, a $RUNS
+# reached through a link (a Mac's /tmp and /var, a linked home) or written with a trailing slash refused every start
+RUNS=$(canon "$RUNS")
+# where start may run: under $RUNS, or in any folder below the account's home (a caller that picks its own workspace, ~/proj/<repo>-worktrees/<name>), never the home folder itself, since trust on a folder
+# counts for every folder under it. trust then accepts that one folder. Anywhere else is refused, and so are $STATE,
+# the folders under it and the folders it is under: a session there, trusted, could rewrite every session's records.
+start_dir_ok() {
+  local home state; home=$(canon "$HOME") state=$(canon "$STATE")
+  [ "$1" = "$home" ] && fail "$1 is the home folder; trust there would cover every folder under it, so start in a folder below it"
+  [[ $1 == "$state" || $1 == "$state"/* || $state == "$1"/* ]] &&
+    fail "$1 holds remote-session's own records ($state); a session there could rewrite them, so start in another folder"
+  [[ $1 == "$RUNS"/* ]] && return 0
+  [[ $1 == "$home"/* ]] && return 0
+  fail "$1 is outside $home and $RUNS; start in a folder under one of them, where start accepts folder trust for that one folder"
+}
+# the host's own config folder: remote() passes no $CONF, so the host works it out the way the client does (the same folder in local mode)
+RCF=${XDG_CONFIG_HOME:-$HOME/.config}/remote-session
+# urlkey <url-or-path>: its last two path parts, without .git or a trailing slash, so scp-style, https, ssh:// and alias forms of one repo match
+urlkey() { local u=${1%/} r; u=${u%.git}; u=${u%/}; u=${u//://}; r=${u%/*}; echo "${r##*/}/${u##*/}"; }
+# bases: the checkouts listed in $RCF/bases, one per line, canonical, comments and blanks dropped
+bases_list() { local l; [ -f "$RCF/bases" ] || return 0
+  while IFS= read -r l || [ -n "$l" ]; do l=${l%%#*}; l=$(echo "$l" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'); [ -n "$l" ] || continue
+    [[ $l == /* ]] && canon "$l"; done < "$RCF/bases"; }
+# default_remote <checkout>: origin when it has one, else its first remote, else nothing
+default_remote() { local r; r=$(git -C "$1" remote 2>/dev/null) || return 0
+  if grep -qx origin <<<"$r"; then echo origin; else head -1 <<<"$r"; fi; }
+# base_for <main>: sets BASE and BREMOTE (the remote to fetch) and returns 0 when <main> names exactly one base clone: an
+# absolute path that is a checkout is its own base; a URL matches a listed base whose remote URLs share its urlkey
+base_for() { BASE="" BREMOTE=""; local m=$1 b key n=0 f r u top
+  if [[ $m == /* ]]; then
+    b=$(canon "$m"); top=$(git -C "$b" rev-parse --show-toplevel 2>/dev/null) || return 1
+    [ "$(canon "$top")" = "$b" ] || return 1
+    BASE=$b; BREMOTE=$(default_remote "$b"); return 0
+  fi
+  key=$(urlkey "$m")
+  while IFS= read -r b; do [ -n "$b" ] || continue
+    git -C "$b" rev-parse --git-dir >/dev/null 2>&1 || continue
+    f=""; for r in $(git -C "$b" remote 2>/dev/null); do u=$(git -C "$b" remote get-url "$r" 2>/dev/null) || continue
+      [ "$(urlkey "$u")" = "$key" ] && { f=$r; break; }; done
+    [ -z "$f" ] || { n=$((n + 1)); BASE=$b; BREMOTE=$f; }
+  done < <(bases_list | awk '!seen[$0]++')
+  [ "$n" = 1 ] || { BASE=""; BREMOTE=""; return 1; }
+}
+# PT is a tmux target that reload --all sets to a pane id, for a pane of a session remote-session didn't start
+pane() { tm capture-pane -p -t "${PT:-=$S:}" 2>/dev/null; }
+# nodim [capture-pane args]: the pane without the escape codes, and without dim text in the prompt box. Claude draws a
+# suggested prompt (and its placeholder, Try "fix typecheck errors") dim in an empty box, and plain text can't tell
+# it from typed words. A line's dim spans are cut only between the last two borders, so dim text elsewhere stays.
+# With GHOST=1 it also ends with the cut text on one `ghost: <text>` line (after the screen's trailing blank lines are
+# dropped, so the line is the last); with GHOST unset the output is exactly what it was before screen --ghost. input_text clears GHOST, so one set in the environment never reaches it.
+nodim() {
+  tm capture-pane -p -e "$@" -t "${PT:-=$S:}" 2>/dev/null | LC_ALL=C awk -v ghost="${GHOST:-}" '
+    # OSC sequences (a hyperlink is ESC ] 8 ; ; url, then BEL or ESC \) carry no text, and would print as raw codes
+    { x = $0; gsub(/\033\][^\033\007]*(\007|\033\\)/, "", x); raw[NR] = x; p = x; gsub(/\033\[[0-9:;]*m/, "", p); l[NR] = p; if (p ~ /^────────/) b[++n] = NR }
+    function trim(t) { gsub(/^( |\302\240)+|( |\302\240)+$/, "", t); return t }
+    END { for (i = 1; i <= NR; i++) {
+            r = raw[i]; out = ""; gl = ""
+            # dim can open on one line and close on the next (tmux draws the reset after the line break), so its state carries
+            while (match(r, /\033\[[0-9:;]*m/)) {
+              if (!dim || !(n >= 2 && i > b[n-1] && i < b[n])) out = out substr(r, 1, RSTART - 1); else gl = gl substr(r, 1, RSTART - 1)
+              c = substr(r, RSTART + 2, RLENGTH - 3); r = substr(r, RSTART + RLENGTH)
+              k = split(c, a, ";"); if (c == "") dim = 0
+              # 38 and 48 take a colour: 5;n or 2;r;g;b, whose numbers are not attributes
+              for (j = 1; j <= k; j++) { if (a[j] == 38 || a[j] == 48 || a[j] == 58) j += (a[j+1] == 5) ? 2 : 4
+                else if (a[j] == 2) dim = 1; else if (a[j] == 0 || a[j] == 22) dim = 0 } }
+            if (!dim || !(n >= 2 && i > b[n-1] && i < b[n])) out = out r; else gl = gl r
+            if (!ghost) { print out; continue }
+            held[++m] = out; gl = trim(gl); if (gl != "") g = (g == "" ? gl : g " " gl) }
+          if (ghost) { while (m > 0 && held[m] == "") m--
+            for (i = 1; i <= m; i++) print held[i]
+            if (g != "") print "ghost: " g } }'
+}
+# Each session runs with hooks (passed by --settings, for that session only) that append one line
+# per event to $EV: the programmatic record of what it is doing. The screen is only a fallback.
+ev_file() { EV=$STATE/$1.events; }
+last_event() { tail -1 "$EV" 2>/dev/null | cut -d' ' -f2; }
+last_time() { tail -1 "$EV" 2>/dev/null | cut -d' ' -f1; }
+events() { [ -f "$EV" ] && wc -l < "$EV" | tr -d ' ' || echo 0; }
+# turn_ended: the last line above the prompt box is a finished-turn line ("✻ <any word> for 2s ·
+# done 10:10 PM"), which Claude draws after a finished or denied turn, or "⎿ Interrupted" after a
+# Ctrl-C mid-tool (which draws no done line). While a turn runs, that
+# spot holds the spinner or the turn's own output instead. Only the " · done <time>" part is read.
+# Up to 4 notice lines (effort, "Update installed", a usage banner) may sit between the done line and the box.
+# (The border is matched literally: the host's mawk has no {n}, and ─ is several bytes anyway.
+# After ⎿ comes a no-break space, so no literal spaces there either.)
+# GNU date first, then BSD date (-r epoch) for local mode on a Mac; tests/unit-turn-ended.sh checks both, the BSD one through a stand-in.
+# debt: awk as Debian's mawk and macOS's awk run it; another awk is untested.
+turn_ended() {
+  local p since; p=$(pane)
+  # while a turn runs the status line says "esc to interrupt" (not always drawn, so only a veto)
+  grep -v '^[[:space:]]*$' <<<"$p" | tail -1 | grep -q 'esc to interrupt' && return 1
+  # a done line counts only if its clock time is no earlier than the last event's, so an old
+  # one (or one the model is quoting) can't end a newer turn; $1 is that event's epoch
+  # no event time (a session with no hook log): any done line counts; epoch 0 would read as the local clock at the epoch
+  if [ -n "${1:-}" ]; then since=$({ date -d "@$1" '+%H %M' 2>/dev/null || date -r "$1" '+%H %M'; } | awk '{ print $1 * 60 + $2 }'); else since=0; fi
+  awk -v since="$since" '/^────────/ { b[++n] = NR } { l[NR] = $0 }
+    END { if (n < 2) exit 1
+          for (i = b[n-1] - 1; i > 0; i--) {
+            if (l[i] ~ /^[[:space:]]*$/ || l[i] ~ /context used[[:space:]]*$/) continue
+            if (l[i] ~ /^ *⎿[^A-Za-z]*Interrupted/) exit 0
+            if (!match(l[i], / · done [0-9]+:[0-9][0-9] [AP]M/)) {
+              # a notice between the done line and the box (effort, update, usage banner) is not part of the turn: skip up to 4, but never
+              # past the prompt echo or the turn output, so an older done line cannot end a running turn
+              if (l[i] ~ /^ *(❯|>|⏺|⎿|●|✻|✽|✶|✳|✢|\*)/ || ++skipped > 4) exit 1
+              continue }
+            if (match(l[i], / · done [0-9]+:[0-9][0-9] [AP]M/)) {
+              c = substr(l[i], RSTART, RLENGTH); sub(/.*done /, "", c); split(c, t, /[: ]/)
+              m = (t[1] % 12) * 60 + t[2] + (t[3] == "PM" ? 720 : 0)
+              exit (m >= since || since - m > 720) ? 0 : 1 }   # > 720: the turn crossed midnight
+            exit 1 }
+          exit 1 }' <<<"$p"
+}
+# ended_twice <epoch>: turn_ended on two reads a second apart, for a streaming turn whose output
+# happens to end in such a line (a reviewer quoting this tool would print both kinds)
+ended_twice() { turn_ended "$1" && sleep 1 && turn_ended "$1"; }
+# input_text: what sits in the prompt box (between its two borders), without the prompt mark. An interrupted turn puts
+# a queued message back there. Dim text (a suggested prompt, a placeholder) is left out, whether or not suggestions are off
+input_text() {
+  # LC_ALL=C and \302\240: on some hosts Claude pads the empty prompt with a no-break space, which mawk's [[:space:]] misses
+  GHOST= nodim | LC_ALL=C awk '/^────────/ { b[++n] = NR } { l[NR] = $0 }
+    END { if (n < 2) exit
+          for (i = b[n-1] + 1; i < b[n]; i++) { s = l[i]; sub(/^([ \t]|\302\240)*(>|❯)?([ \t]|\302\240)*/, "", s); if (s != "") print s } }'
+}
+# dialog_open: any dialog (/help, a menu, a permission prompt) that Escape would close. A dialog replaces the prompt box,
+# so its hint, "Esc to cancel" or "Esc to close", is the last non-blank line of the pane; the same words quoted in the transcript
+# above the prompt box are not a dialog. /remote-control's menu is one too: its hint is "Esc to continue" (or "Esc to close", 2.1.327), which rc_menu_open reads
+# debt: the last-non-blank-line placement was read from Claude Code 2.1.317 screens ("Esc to cancel") and 2.1.327's /help ("Esc to close"), tests/fixtures-dialog; upgrade: remote-session-state-redesign
+# tests/live.sh keeps its own copy of the footer words (it can't call dialog_open); tests/unit-dialog-footers.sh fails when they differ
+# (LC_ALL=C and \302\240: a line of only the no-break space Claude pads some hosts' empty prompt with counts as blank)
+dialog_open() { pane | LC_ALL=C awk '{ t = $0; gsub(/\302\240/, "", t) } t ~ /[^ \t]/ { l = $0 } END { exit l ~ /Esc to (cancel|close)/ ? 0 : 1 }' || rc_menu_open; }
+# idle_or_dialog: the word for a finished turn: idle, or dialog when one is open on top of it
+idle_or_dialog() { if dialog_open; then echo dialog; else echo idle; fi; }
+at_prompt() { local p; p=$(pane); grep -qE '1\. Yes' <<<"$p" && grep -q 'Esc to cancel' <<<"$p"; }
+# limit_shown: the last line above the prompt box is Claude's notice that a usage limit stopped it ("Usage limit
+# reached · limit resets 5pm", "Claude usage limit reached. Your limit will reset at 5pm", "5-hour limit reached ·
+# resets 3pm", "You've hit your limit · resets 3pm"). A turn cut off by a limit fires no Stop hook and draws no done
+# line, so without this the session reads busy until it resets. Claude also names a limit and its reset while it keeps
+# working ("You've used 90% of your weekly limit", "Now using usage credits · Your limit resets", "Lower-priority mode
+# is back on until your limit resets", "Fable limit reached · continuing on Opus"), so only the stopping wordings count
+# debt: a list of Claude's wordings, read from its binary (2.1.296); upgrade: a hook or status field for a limit stop
+limit_shown() {
+  local p; p=$(pane)
+  grep -v '^[[:space:]]*$' <<<"$p" | tail -1 | grep -q 'esc to interrupt' && return 1
+  awk '/^────────/ { b[++n] = NR } { l[NR] = $0 }
+    END { if (n < 2) exit 1
+          for (i = b[n-1] - 1; i > 0; i--) {
+            if (l[i] ~ /^[[:space:]]*$/ || l[i] ~ /context used[[:space:]]*$/) continue
+            s = tolower(l[i])
+            if (s ~ /continuing on|usage credits|lower-priority|lower priority/) exit 1
+            exit (s ~ /usage limit reached|[0-9]-hour limit reached|weekly limit reached|you[^ ]*ve hit your (weekly |session )?limit/) ? 0 : 1 }
+          exit 1 }' <<<"$p"
+}
+# screen_state: the fallback when there's no hook log, and the wait after an interrupt (no hook fires)
+screen_state() { if at_prompt; then echo permission; elif turn_ended "$(last_time)"; then idle_or_dialog; else echo busy; fi; }
+# update_shown: Claude Code's notice that it installed an update the running claude doesn't have yet
+# ("✔ Update installed · Restart to apply"), read below the last line that launched claude, so an earlier claude's
+# screen left in the pane never counts
+update_shown() { pane | awk '/RS_EVENTS=/ {n = 0} {l[++n] = $0} END {for (i = 1; i <= n; i++) print l[i]}' | grep -qE 'Update installed.*Restart to apply'; }
+# claude_name <comm>: whether a process name is claude's: "claude" (an npm install) or its version ("2.1.296", which is how
+# the native installer's binary shows on a Mac)
+claude_name() { local b=${1##*/}; [ "$b" = claude ] || [[ $b =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+# claude_alive: a claude process under the pane's shell, found by the process table rather than by what the screen or the
+# pane's foreground name says; read twice, a moment apart, so a process caught mid-exec doesn't read as gone
+claude_alive() {
+  local pp try pid ppid comm kids all
+  pp=$(tm display -p -t "=$S:" '#{pane_pid}' 2>/dev/null); [ -n "$pp" ] || return 1
+  for try in 1 2; do
+    all=$(ps -A -o pid= -o ppid= -o comm= 2>/dev/null) || return 1
+    kids=" $pp "
+    claude_name "$(ps -p "$pp" -o comm= 2>/dev/null)" && return 0   # a pane that is claude itself (exec claude)
+    # walk down the tree from the pane's shell; a child is listed after its parent often but not always, so go until nothing is added
+    for _ in 1 2 3 4 5 6; do
+      while read -r pid ppid comm; do
+        [[ $kids == *" $ppid "* && $kids != *" $pid "* ]] && { kids+="$pid "; claude_name "$comm" && return 0; }
+      done <<<"$all"
+    done
+    [ "$try" = 2 ] || sleep 0.3
+  done
+  return 1
+}
+# state: what the session is doing. tmux says whether claude is alive; the hook log says the rest.
+state() {
+  tm has-session -t "=$S" 2>/dev/null || { echo missing; return; }
+  # the pane's program is claude: an npm install runs as "claude", the native installer's binary is named for its
+  # version ("2.1.296"), which is how it shows on a Mac
+  c=$(tm display -p -t "=$S:" '#{pane_current_command}')
+  # a name that isn't claude's is only a hint: the pane's foreground can read as a shell or "tmux" for a moment around the
+  # launch, so "exited" needs the process itself gone from the pane
+  claude_name "$c" || claude_alive || { echo exited; return; }
+  # a usage limit fires no hook, so only the screen tells it, whatever the last event was
+  ! at_prompt && limit_shown && { echo limit; return; }
+  case $(last_event) in
+    UserPromptSubmit|PreToolUse|PostToolUse|Approved|Denied)
+      # an interrupt (Esc, Ctrl-C) fires no hook: once the turn is a few seconds old, a
+      # finished-turn line at the bottom means it ended, so record that and say idle
+      t=$(last_time)
+      if [ $(( $(date +%s) - t )) -ge 5 ] && ! at_prompt && ended_twice "$t"; then
+        echo "$(date +%s) Interrupted" >> "$EV"; idle_or_dialog
+      else echo busy; fi ;;
+    Permission)
+      # answering by hand fires no hook until the tool finishes: dialog gone and turn over means
+      # it was denied (idle); dialog gone and turn still going means it was approved (busy)
+      if at_prompt; then echo permission
+      elif ended_twice "$(last_time)"; then echo "$(date +%s) Interrupted" >> "$EV"; idle_or_dialog
+      else echo busy; fi ;;
+    Stop|SessionStart|Interrupted) idle_or_dialog ;;
+    # claude still running after SessionEnd: /clear, which ends and restarts the session at once
+    SessionEnd) echo busy ;;
+    *) screen_state ;;
+  esac
+}
+# end_claude: from busy, a permission prompt or idle to claude gone. An interrupt fires no hook, so each wait reads the
+# screen. Claude Code 2.1.296 runs a message queued during the turn as a new turn right after the interrupt, so a
+# session still busy is interrupted again, three times in all; and /exit with an interrupted shell still running asks
+# first, "Background work is running", where Enter on the highlighted "1. Exit and stop tasks" goes on.
+# debt: those two behaviours and the dialog's wording were read from 2.1.296 screens; older versions aren't supported;
+# upgrade: remote-session-state-redesign (one events journal, transcript markers)
+end_claude() {
+  local n i asked=""
+  for n in 1 2 3; do
+    case $(state) in
+      idle|exited|missing) break ;;
+      permission|dialog) tm send-keys -t "=$S:" Escape ;;
+      *) tm send-keys -t "=$S:" C-c ;;
+    esac
+    # only a screen that shows the turn over records the interrupt; one that doesn't is interrupted again
+    for i in $(seq 1 40); do [ "$(screen_state)" = idle ] && { echo "$(date +%s) Interrupted" >> "$EV"; break; }; sleep 0.25; done
+    # a drained queued message starts its turn within a moment; its UserPromptSubmit makes state busy again
+    sleep 2
+  done
+  [ "$(state)" = exited ] && return 0
+  # a dialog left open (/help, a menu) would swallow the /exit
+  dialog_open && { tm send-keys -t "=$S:" Escape; sleep 0.5; }
+  # text left in the prompt box would join the /exit: Ctrl-C clears it (on an empty box it only arms a second Ctrl-C)
+  for i in 1 2; do [ -n "$(input_text)" ] || break; tm send-keys -t "=$S:" C-c; sleep 0.5; done
+  put /exit; sleep 0.3; tm send-keys -t "=$S:" Enter
+  for i in $(seq 1 120); do
+    sleep 0.25; [ "$(state)" = exited ] && return 0
+    if [ -z "$asked" ] && pane | grep -q 'Background work is running' && pane | grep -qE '❯ *1\. Exit and stop tasks'; then
+      tm send-keys -t "=$S:" Enter; asked=1
+    fi
+  done
+  return 1
+}
+# deny_prompt: Escape at a permission prompt. The dialog closing is the answer. What the turn does next is the model's
+# (in 2.1.296 it may go on), so this doesn't wait for it: Denied reads busy until a Stop, or a screen that shows the
+# turn over
+deny_prompt() {
+  local i; tm send-keys -t "=$S:" Escape
+  for i in $(seq 1 40); do sleep 0.25; at_prompt || { echo "$(date +%s) Denied" >> "$EV"; say "denied; the session may keep working, so wait for idle before you send"; exit 0; }; done
+  fail "pressed Escape, but the dialog is still up after 10s; check with screen"
+}
+# modeline: the permission mode as the status line shows it ("⏸ manual mode on", "⏵⏵ auto mode on"), or nothing when the pane
+# shows no status line. The status line is not the last line of the pane: a session that has started a turn, or shows an
+# incoming message, has transcript text around it. So it is the first line under the prompt line (the last one that starts
+# with ❯) that has the shape of a status line, a ⏸ or ⏵⏵ glyph and then a mode; text that merely mentions a mode never counts.
+modeline() {
+  pane | LC_ALL=C awk '
+    { l[NR] = $0; if ($0 ~ /^❯/) p = NR }
+    END { re = "^[ \t]*(-- [A-Z]+ -- )?(⏸|⏵⏵|⏵)[ \t]*((manual|auto|plan) mode on|accept edits on|bypass permissions on)"
+          if (p) for (i = p + 1; i <= NR; i++) if (l[i] ~ re) { print l[i]; exit } }' \
+    | sed -E 's/^ *(-- [A-Z]+ -- )?//; s/ \(shift\+tab[^)]*\)//; s/ · .*//'
+}
+# turn_started: the session has begun a turn and is not to be stopped: the events file holds a prompt or tool event, or the
+# screen shows the interrupt hint Claude draws while a turn runs
+turn_started() { grep -qE ' (UserPromptSubmit|PreToolUse|PostToolUse)$' "$EV" 2>/dev/null || pane | grep -q 'esc to interrupt'; }
+code() { case $1 in idle) echo 0 ;; busy) echo 1 ;; permission) echo 2 ;; exited) echo 3 ;; typed) echo 6 ;; limit) echo 7 ;; dialog) echo 9 ;; *) echo 4 ;; esac; }
+# install_hooks: the hook script and a settings file naming it for every event we track
+install_hooks() {
+  mkdir -p "$STATE"
+  cat > "$STATE/hook.sh.$$" <<'HOOK'
+#!/bin/bash
+# remote-session hook: one line per event to $RS_EVENTS. Never blocks, never fails the session.
+f=${RS_EVENTS:-}; ev=${1:-}; [ -n "$f" ] && [ -n "$ev" ] || exit 0
+input=$(cat 2>/dev/null)
+if [ "$ev" = Notification ]; then
+  # only a permission prompt matters; the other notifications (idle reminders) change nothing
+  grep -q '"notification_type" *: *"permission_prompt"' <<<"$input" || exit 0
+  ev=Permission
+fi
+echo "$(date +%s) $ev" >> "$f" 2>/dev/null
+exit 0
+HOOK
+  chmod +x "$STATE/hook.sh.$$"; mv -f "$STATE/hook.sh.$$" "$STATE/hook.sh"
+  local e hooks=""
+  for e in SessionStart UserPromptSubmit PreToolUse PostToolUse Notification Stop SessionEnd; do
+    hooks+="${hooks:+,}\"$e\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"$STATE/hook.sh $e\"}]}]"
+  done
+  # editorMode: the account may use vim keys; a driven session gets the plain, modeless editor
+  # promptSuggestionEnabled: Claude Code's dim suggested prompt in an empty box reads as typed text to a caller
+  echo "{\"editorMode\":\"normal\",\"promptSuggestionEnabled\":false,\"hooks\":{$hooks}}" > "$STATE/hooks.json.$$"
+  mv -f "$STATE/hooks.json.$$" "$STATE/hooks.json"
+}
+# put <text>: into the pane as a bracketed paste (a multi-line message stays one message), no Enter. The text goes
+# to tmux on stdin: tmux caps a client command's size, so set-buffer with a long brief as its argument fails
+put() {
+  printf '%s' "$1" | tm load-buffer -b "$S" - || fail "tmux couldn't take the text into a buffer"
+  tm paste-buffer -p -d -b "$S" -t "${PT:-=$S:}" || fail "tmux couldn't paste the text into $S"
+}
+# box_is <text>: the prompt box holds exactly that text. Compared as the pane wraps it, so without whitespace, and
+# without the hint Claude shows while a message is queued.
+box_is() { [ "$(input_text | grep -vxF 'Press up to edit queued messages' | tr -d '[:space:]')" = "$(printf %s "$1" | tr -d '[:space:]')" ]; }
+# box_pasted: the box holds Claude's "[Pasted text" placeholder, which a long or multi-line paste shows in place of its text
+box_pasted() { [[ $(input_text | tr -d '[:space:]') == "[Pastedtext"* ]]; }
+# paste_prompt <text> [retry]: put, then Enter on its own; a start passes retry, which sends the Enter once more if it was lost (below). The text is kept in <name>.pending until its prompt event shows the Enter
+# landed, or until a queue or slash command (which fire none) is told apart by what came after; a stop removes it. So a later send can tell its own leftover text from an owner's
+# draft: only a box that still holds exactly that text is cleared. Test-only: a <name>.drop-enter file makes the next
+# paste_prompt skip its Enter once, which is how tests/live.sh strands a message.
+# (named so as not to shadow paste(1): a function named paste once made the --allow list empty)
+paste_prompt() {
+  local was before i dropped="" retried="" retry=${2:-} pend=$STATE/${S#rs-}.pending; was=$(state); before=$(events)
+  printf '%s' "$1" > "$pend"
+  put "$1"
+  sleep 0.5
+  if [ -e "$STATE/${S#rs-}.drop-enter" ]; then rm -f "$STATE/${S#rs-}.drop-enter"; dropped=1; else tm send-keys -t "=$S:" Enter; fi
+  # sent while busy, Claude queues it, and its prompt event fires only when the turn reaches it. A queued message
+  # leaves the box empty (Claude shows its "Press up to edit queued messages" hint there), so text still in the box
+  # a second later means the Enter was lost; the record stays for the next send
+  if [ "$was" = busy ]; then
+    sleep 1; { box_is "$1" || box_pasted; } && fail "sent while busy, but the Enter was lost: the text is still in the prompt box; the next send, once the turn has ended, clears it"
+    rm -f "$pend"; QUEUED=1; return 0
+  fi
+  # a slash command runs locally: no prompt event (/clear fires SessionEnd and SessionStart,
+  # /help none at all), so there is nothing to wait for
+  [ -z "$dropped" ] && [[ $1 == /* ]] && { sleep 1; rm -f "$pend"; COMMAND=1; return 0; }
+  # otherwise wait for this message's own UserPromptSubmit, so an idle check right after is true
+  for i in $(seq 1 120); do
+    sleep 0.25
+    tail -n +"$((before + 1))" "$EV" 2>/dev/null | grep -q ' UserPromptSubmit$' && { rm -f "$pend"; return 0; }
+    # a start's prompt (retry): a loaded host sometimes takes the paste and drops the Enter, so with the text still in the
+    # box and no prompt event after 2 seconds, the Enter goes again, once. A send to a session keeps its error instead
+    # (the caller sees the lost Enter, and the next send clears the text)
+    if [ -n "$retry" ] && [ -z "$retried" ] && [ "$i" -ge 8 ] && { box_is "$1" || box_pasted; }; then tm send-keys -t "=$S:" Enter; retried=1; continue; fi
+    # an event that says a turn is running (a tool, a permission prompt, a turn's end) and no prompt: the session was mid-turn
+    # after all, so Claude queued it. A late SessionStart or SessionEnd says nothing of the kind; the wait goes on
+    if tail -n +"$((before + 1))" "$EV" 2>/dev/null | grep -qE ' (PreToolUse|PostToolUse|Permission|Approved|Denied|Stop)$'; then
+      { box_is "$1" || box_pasted; } && { [ -n "$retry" ] && [ -z "$retried" ] && continue; fail "sent, but the Enter was lost: the text is still in the prompt box; the next send, once the turn has ended, clears it"; }
+      rm -f "$pend"; QUEUED=1; return 0
+    fi
+    [ "$(state)" = exited ] && { rm -f "$pend"; fail "claude exited"; }
+  done
+  { box_is "$1" || box_pasted; } && fail "sent, but the Enter was lost: the text is still in the prompt box and no prompt event came in 30s; the next send clears it"
+  fail "sent, but no prompt event in 30s (only events that show no turn came, so it may be held behind a compaction or a dialog); check with screen before sending it again"
+}
+# draft_text: the box's text, less Claude's own hint "Press up to edit queued messages", which fills it while a message is queued
+draft_text() { input_text | grep -vxF 'Press up to edit queued messages' || true; }
+# Remote Control, read from the plain screen (screens captured from Claude Code 2.1.325: tests/fixtures-dialog/rc-*.screen).
+# rc_state: on, off or unknown. The banner's folder line ends " · /rc" while Remote Control is on (" · /rc connecting…" as it
+# connects) and has no such ending when it is off; /remote-control prints "/remote-control is active · <link>" when it switches
+# it on and "⎿  Remote Control disconnected." when it is switched off (2.1.328 draws a no-break space after the "⎿" and one plain space,
+# 2.1.325 two plain spaces: every no-break space is read as a space first). The last of those lines on the screen is the latest
+# word; a banner that has scrolled away, with none of the others on screen, is unknown. Only lines of that exact shape count,
+# so the same words quoted in a reply do not
+rc_state() {
+  pane | LC_ALL=C awk '
+    { gsub(/\302\240/, " ") }
+    /^ *▝▝ +▝▝ +[~\/]/ { s = ($0 ~ / · \/rc( connecting…)?[ \t]*$/) ? "on" : "off" }
+    /^  \/remote-control is active · / { s = "on" }
+    /^  ⎿  Remote Control disconnected\.[ \t]*$/ { s = "off" }
+    END { print (s == "" ? "unknown" : s) }'
+}
+# rc_disconnected_line: the screen has the "⎿  Remote Control disconnected." line (no-break spaces read as spaces, as in rc_state)
+rc_disconnected_line() { pane | LC_ALL=C awk '{ gsub(/\302\240/, " ") } /^  ⎿  Remote Control disconnected\./ { f = 1 } END { exit f ? 0 : 1 }'; }
+# rc_menu_open: /remote-control's menu is on the screen (Disconnect this session, Show QR code, Continue; it ends "Esc to continue"
+# or, as 2.1.327 draws it, "Esc to close"). Like dialog_open it reads where Claude Code draws it: the pane's last non-blank line says "Esc to continue" or "Esc to close"
+# and the pane shows "Disconnect this session", so the menu's words quoted in the transcript above the prompt box do not count
+# (LC_ALL=C and \302\240: a line of only the no-break space counts as blank)
+rc_menu_open() { pane | LC_ALL=C awk '{ t = $0; gsub(/\302\240/, "", t) } t ~ /[^ \t]/ { l = $0 } /Disconnect this session/ { d = 1 } END { exit (d && l ~ /Esc to (continue|close)/) ? 0 : 1 }'; }
+# rc_selected: the menu line the pointer is on, without the pointer ("Continue", "Disconnect this session"), or nothing
+rc_selected() {
+  pane | LC_ALL=C awk '/^ +❯ (Disconnect this session|Show QR code|Continue)/ { sub(/^ +❯ /, ""); sub(/ {2,}.*$/, ""); print; exit }'
+}
+# rc_record_set <on|off>: the state remote-session last switched this session to, kept in $STATE/<name>.rc (mode 600) beside the other
+# per-session records, because a banner that has scrolled away tells nothing. A start with --remote-control writes on, a plain start and
+# stop remove it, and a switch that succeeded writes its result. A switch made by hand (typing /remote-control) is not in it
+rc_record_set() { [ -n "${RCREC:-}" ] || return 0; ( umask 077; printf '%s\n' "$1" > "$RCREC.$$" ) && mv -f "$RCREC.$$" "$RCREC"; }
+# rc_record_get: on or off from the record, or nothing when there is none (or it holds anything else)
+rc_record_get() { local w=""; [ -n "${RCREC:-}" ] && [ -f "$RCREC" ] && read -r w < "$RCREC"; case $w in on|off) echo "$w" ;; esac; return 0; }
+# rc_resolve: "<on|off|unknown> <source>". An open menu proves on (source menu): /remote-control opens it only while Remote Control is
+# on. Otherwise the screen's own word when it has one (source screen, the latest word wins over any record), else the record
+# (source record), else unknown
+rc_resolve() {
+  local w r
+  if rc_menu_open; then echo "on menu"; return 0; fi
+  w=$(rc_state)
+  if [ "$w" != unknown ]; then echo "$w screen"; return 0; fi
+  r=$(rc_record_get)
+  if [ -n "$r" ]; then echo "$r record"; else echo "unknown none"; fi
+}
+# rc_read: rc <name> state. Read-only: prints the state word, then a note when it didn't come from a banner line ("(menu open)",
+# "(last set by remote-session)"), and returns 0 (on), 1 (off) or 2 (unknown); a session that isn't running
+# prints missing and returns 4. It sends nothing to the session, so it works whether the session is idle or busy
+rc_read() {
+  local st w src
+  st=$(state)
+  [ "$st" != missing ] || { echo missing; return 4; }
+  read -r w src <<<"$(rc_resolve)"
+  case $src in menu) echo "$w (menu open)" ;; record) echo "$w (last set by remote-session)" ;; *) echo "$w" ;; esac
+  case $w in on) return 0 ;; off) return 1 ;; *) return 2 ;; esac
+}
+# rc_give_up <message>: rc_switch's way out once it has sent /remote-control and gave up waiting. A menu or dialog left open may swallow the
+# session's next turn, so with one open it presses Escape once, waits up to 5s for it to close, and says so in the failure line.
+rc_give_up() {
+  local i
+  if dialog_open || rc_menu_open; then
+    tm send-keys -t "=$S:" Escape
+    for i in $(seq 1 20); do dialog_open || rc_menu_open || break; sleep 0.25; done
+    if dialog_open || rc_menu_open; then fail "$1; pressed Escape, and the menu or dialog is still open 5s after it; read it with screen"; fi
+    fail "$1; pressed Escape and it closed"
+  fi
+  fail "$1"
+}
+# rc_disconnect <message>: from the open /remote-control menu, move the pointer to the "Disconnect this session" line by reading the
+# screen between keys, press Enter, and succeed (say <message>, exit 0) only when the screen shows the disconnected line
+rc_disconnect() {
+  local i sel p
+  # no fixed number of keys: look at the pointer before each Up
+  for i in 1 2 3 4; do
+    sel=$(rc_selected)
+    [ "$sel" != "Disconnect this session" ] || break
+    [ -n "$sel" ] || { tm send-keys -t "=$S:" Escape; fail "the menu is open but the selected line can't be read; pressed Escape and left Remote Control as it was"; }
+    tm send-keys -t "=$S:" Up
+    for p in $(seq 1 20); do [ "$(rc_selected)" != "$sel" ] && break; sleep 0.1; done
+  done
+  [ "$(rc_selected)" = "Disconnect this session" ] || { tm send-keys -t "=$S:" Escape; fail "couldn't move the menu's pointer to 'Disconnect this session'; pressed Escape and left Remote Control as it was"; }
+  tm send-keys -t "=$S:" Enter
+  for i in $(seq 1 40); do
+    # the menu gone, the screen's latest word off, and the disconnected line drawn (an older one, higher up, is not enough: rc_state reads the last)
+    if ! rc_menu_open && [ "$(rc_state)" = off ] && rc_disconnected_line; then rc_record_set off; say "$1"; exit 0; fi
+    sleep 0.25
+  done
+  rc_give_up "pressed Enter on 'Disconnect this session', but the screen never showed 'Remote Control disconnected.'"
+}
+# rc_close_menu: press Escape on the open menu and wait up to 5s for it to close
+rc_close_menu() {
+  local i
+  tm send-keys -t "=$S:" Escape
+  for i in $(seq 1 20); do rc_menu_open || break; sleep 0.25; done
+  ! rc_menu_open || fail "the Remote Control menu is still open 5s after Escape; read it with screen"
+}
+# rc_switch <on|off> <title>: switch the session's Remote Control the way an owner does by hand. It acts only on an idle session
+# with an empty prompt, and answers with idle's words and codes for any other state, sending nothing. Already in the asked
+# state: exit 0, nothing sent. The current state comes from rc_resolve: an open menu (on), else the screen, else the record of the last
+# switch. An open menu is acted on, not refused: off takes the Disconnect path from it, on closes it (it was on already). off with
+# the state from a record or unknown (no screen line) sends /remote-control, since a record can be stale after a hand switch: a menu opening means it was on (Disconnect from it); the screen saying it is active
+# means it was off and is on now, so /remote-control again and Disconnect from the menu. Any other dialog: exit 9.
+# off sends /remote-control, moves the pointer to the "Disconnect this session" line by reading the screen between keys, presses
+# Enter and succeeds only when the screen shows the disconnected line.
+# on sends /remote-control <title>; a menu opening instead means it was on already: Escape, and exit 0.
+rc_switch() {
+  local want=$1 title=$2 st cur src i p
+  st=$(state)
+  # state() reads the open Remote Control menu as dialog (dialog_open includes rc_menu_open): that one dialog goes on to the menu branch below, any other still stops here
+  case $st in idle) ;; dialog) rc_menu_open || { echo dialog; exit 9; } ;; *) echo "$st"; exit "$(code "$st")" ;; esac
+  if rc_menu_open; then
+    if [ "$want" = on ]; then rc_close_menu; say "Remote Control is already on (its menu was open; closed it)"; exit 0; fi
+    rc_disconnect "Remote Control is off (its menu was open)"
+  fi
+  if dialog_open; then echo dialog; exit 9; fi
+  [ -z "$(draft_text)" ] || { echo typed; exit 6; }
+  read -r cur src <<<"$(rc_resolve)"
+  # "already off" stands only when the screen said it: a record of off can be wrong (switched on by hand since), and a false "already off" leaves it reachable
+  [ "$cur" != "$want" ] || { [ "$want" = off ] && [ "$src" = record ]; } || { say "Remote Control is already $want"; exit 0; }
+  QUEUED="" COMMAND=""
+  if [ "$want" = on ]; then
+    paste_prompt "/remote-control $title"
+    for i in $(seq 1 60); do
+      if rc_menu_open; then
+        rc_close_menu
+        rc_record_set on; say "Remote Control was already on; left it on"; exit 0
+      fi
+      p=$(pane)
+      # " · /rc connecting…" reads on to rc_state, but a connection that is still starting can fail ("/rc failed"): wait it out
+      [ "$(rc_state)" = on ] && ! grep -q ' · /rc connecting' <<<"$p" && { rc_record_set on; say "Remote Control is on"; exit 0; }
+      # under token auth Remote Control can't start; the banner says "/rc failed" (as start reads it)
+      grep -q '/rc failed' <<<"$p" && fail "Remote Control didn't start: the screen shows '/rc failed' (it needs a full claude.ai login, not a token login); read it with screen"
+      sleep 0.25
+    done
+    rc_give_up "sent /remote-control, but the screen shows neither Remote Control on nor its menu after 15s"
+  fi
+  paste_prompt "/remote-control"
+  if [ "$src" != screen ]; then
+    # no screen line, so the state is a record (a hand switch since may have made it stale) or unknown: /remote-control tells. A menu means it was on; "/remote-control is active" means it was off and is on now
+    for i in $(seq 1 40); do rc_menu_open && break; [ "$(rc_state)" = on ] && break; sleep 0.25; done
+    if rc_menu_open; then rc_disconnect "Remote Control was on; it is off now"; fi
+    [ "$(rc_state)" = on ] || rc_give_up "sent /remote-control, but the screen shows neither its menu nor Remote Control on within 10s"
+    # wait out " · /rc connecting…" as the on path does: a second /remote-control while it connects may not open the menu
+    for i in $(seq 1 60); do grep -q ' · /rc connecting' <<<"$(pane)" || break; sleep 0.25; done
+    paste_prompt "/remote-control"
+    for i in $(seq 1 40); do rc_menu_open && break; sleep 0.25; done
+    rc_menu_open || rc_give_up "Remote Control was off and is on now; sent /remote-control again, but its menu didn't open within 10s"
+    rc_disconnect "Remote Control was off: switched on for a moment and back off"
+  fi
+  for i in $(seq 1 40); do rc_menu_open && break; sleep 0.25; done
+  rc_menu_open || rc_give_up "sent /remote-control, but its menu didn't open within 10s"
+  rc_disconnect "Remote Control is off"
+}
+# draft_hash: sha256 of the draft with its whitespace removed (the pane wraps it), for the first-seen record; never the text.
+# The whitespace is dropped on purpose, as idle's compare with <name>.pending drops it: the pane wraps a long draft, and a
+# wrap must not read as a change
+draft_hash() { draft_text | tr -d '[:space:]' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1; }
+# draft_seen <hash>: when this exact draft was first seen, in epoch seconds, recording it now if it is new, changed or stale. The record
+# is <name>.draft, "<sha256> <epoch> <submit count>" with mode 600, beside <name>.pending; a changed draft restarts the clock. An empty
+# box deletes it (draft_gone), so an identical draft typed later starts a new clock
+draft_seen() {
+  local f=$STATE/${S#rs-}.draft h=$1 at oh hs cur now; now=$(date +%s)
+  # the witness: how many UserPromptSubmit lines the session's events file holds. A submitted draft adds one (however
+  # unwatched), and a draft sitting in the box adds none, so a changed count means the draft was submitted since the
+  # note, and the note starts again. (The pane's scrollback length is no witness: Claude Code runs on the alternate
+  # screen, so it is always 0.) With no events file the count can't be read and the note never holds: clear refuses first
+  cur=$(submits)
+  if [ -f "$f" ] && read -r oh at hs < "$f" && [ "$oh" = "$h" ] && [[ $at =~ ^[0-9]+$ ]] && [ -n "$cur" ] && [ "${hs:-}" = "$cur" ]; then echo "$at"; return 0; fi
+  ( umask 077; printf '%s %s %s\n' "$h" "$now" "$cur" > "$f.$$" ) && mv -f "$f.$$" "$f"; echo "$now"
+}
+# submits: the count of UserPromptSubmit lines in this session's events file; nothing when there is no events file
+submits() { [ -f "$EV" ] || return 0; grep -c ' UserPromptSubmit$' "$EV" 2>/dev/null || true; }
+draft_gone() { rm -f "$STATE/${S#rs-}.draft"; }
+# own_leftover: clear the box when it holds the text a lost Enter stranded there (the one recorded in <name>.pending),
+# and only then. Any other text in the box is the owner's draft and stays.
+# debt: a text Claude shows as a "[Pasted text" placeholder is matched by that prefix alone, so an owner's own paste
+# typed right after a lost Enter would be cleared with it; upgrade: remote-session-state-redesign
+own_leftover() {
+  local pend=$STATE/${S#rs-}.pending box i; [ -f "$pend" ] || return 0
+  box=$(input_text | grep -vxF 'Press up to edit queued messages' | tr -d '[:space:]')
+  # Ctrl-C would interrupt a running turn, so a busy session cannot clear the text. A send to it is refused while the
+  # text is still there, rather than pasted after it (the two would go in as one message)
+  if [ "$(state)" = busy ]; then
+    [ -n "$box" ] && { [[ $box == "$(tr -d '[:space:]' < "$pend")"* ]] || [[ $box == "[Pastedtext"* ]]; } \
+      && fail "${S#rs-} is busy and an earlier send's text is still in its prompt box; wait for idle, then send again, which clears it"
+    rm -f "$pend"; return 0
+  fi
+  if [ -n "$box" ] && { [ "$box" = "$(tr -d '[:space:]' < "$pend")" ] || [[ $box == "[Pastedtext"* ]]; }; then
+    for i in 1 2; do [ -n "$(input_text)" ] || break; tm send-keys -t "=$S:" C-c; sleep 0.5; done
+    say "cleared the text an earlier send left in the box"
+  fi
+  rm -f "$pend"
+}
+
+# reload_pane: /reload-plugins into the claude in the pane PT (session $S, hook log $EV, /dev/null for a session
+# remote-session didn't start), only while it is idle with an empty prompt: never over a draft, into a dialog or
+# mid-turn. Sets RL to "reloaded", "skipped (why)" or "unconfirmed". A session whose reload can't be seen is never typed
+# into twice: it reports unconfirmed and the caller looks at the screen. Confirmed by a new "Reloaded" on the screen
+# (the slash command fires no hook). A session with no hook log is read by its screen alone, so one that has not yet
+# finished a turn reads busy and is skipped.
+# debt: "Reloaded" is Claude Code's wording (2.1.296); a screen where an old one scrolls off as the new one lands reads unconfirmed
+reload_pane() {
+  local st before i
+  if [ -f "$EV" ]; then st=$(state)
+  elif at_prompt; then st=permission
+  elif limit_shown; then st=limit
+  else st=$(screen_state); fi
+  case $st in idle) ;; permission) RL="skipped (at a permission prompt)"; return 0 ;; dialog) RL="skipped (a dialog is open; retry later)"; return 0 ;; busy) RL="skipped (busy; retry later)"; return 0 ;;
+    *) RL="skipped ($st)"; return 0 ;; esac
+  dialog_open && { RL="skipped (a dialog is open; retry later)"; return 0; }
+  [ -z "$(input_text)" ] || { RL="skipped (a draft is in the prompt; retry later)"; return 0; }
+  before=$(pane | grep -c Reloaded)
+  put /reload-plugins
+  # a slow host takes a moment to draw the paste: look every 0.1s for up to 30s of the clock (not a count of polls, which stretch under load) while the box is empty or holds a leading part
+  # of the text (still drawing); text that is neither gives up once the same text has stood for 1s (10 polls), so a one-frame
+  # redraw is ridden out and a person's typing is not waited on
+  # debt: 30s and 1s are guesses; the slowest draw measured was 0.9s at load 30 (2026-11-17, fake claude on a Linux host). Upgrade: wait on the paste's own event, if Claude Code ever gives one
+  local seen="" same=0 box end=$((SECONDS + 30))
+  while [ "$SECONDS" -lt "$end" ]; do
+    sleep 0.1; box=$(input_text); [ "$box" = /reload-plugins ] && break
+    case /reload-plugins in "$box"*) same=0 ;; *) if [ "$box" = "$seen" ]; then same=$((same + 1)); [ "$same" -lt 10 ] || break; else same=0; fi ;; esac
+    seen=$box
+  done
+  # someone typing in the pane since the check would have their text sent along: Enter only on exactly what was pasted
+  box=$(input_text)
+  [ "$box" = /reload-plugins ] || { RL="unconfirmed (someone typed during the reload; /reload-plugins left in the box, not sent) box=[$(printf %s "$box" | head -c 200 | tr '\n' '|')]"; return 0; }
+  tm send-keys -t "${PT:-=$S:}" Enter
+  for i in $(seq 1 80); do sleep 0.25; [ "$(pane | grep -c Reloaded)" -gt "$before" ] && { RL=reloaded; return 0; }; done
+  RL="unconfirmed (typed once, not again; read it with screen)"
+}
+
+case $cmd in
+preflight)
+  model=$1 home=${2:-$HOME} bad=0
+  ok() { echo "  ok    $*"; }
+  no() { echo "  FAIL  $*"; bad=1; }
+  command -v tmux >/dev/null && ok "tmux $(tmux -V | cut -d' ' -f2)" || no "tmux missing"
+  # python3 and the standard tools start and preflight call with no fallback: named here, one line each, not left to a later error
+  # (timeout is guarded where it is used; realpath, sha256sum and readlink fall back)
+  command -v python3 >/dev/null 2>&1 && ok "python3" || no "python3 missing (the trust check and --settings need it)"
+  for c in awk sed grep tr cut head tail wc date seq sleep paste cat mkdir chmod mv rm env ps dirname basename; do command -v "$c" >/dev/null 2>&1 || no "$c missing (a standard tool remote-session calls)"; done
+  lsh() { env HOME="$home" bash -lc "$1" 2>&1; }
+  # the binary this account's login shell runs; --home changes only config and token
+  cb=$(bash -lc 'command -v claude' 2>/dev/null) || cb=""
+  if [ -n "$cb" ] && v=$(lsh "$(printf %q "$cb") --version"); then ok "claude $v"; else no "claude not on a login shell's PATH"; cb=claude; fi
+  # ask claude itself, not one env var: an interactive `claude auth login` and a
+  # CLAUDE_CODE_OAUTH_TOKEN both pass here
+  as=$(lsh "$(printf %q "$cb") auth status")
+  case $as in
+    *'"loggedIn": true'*)
+      ok "logged in, $(printf %s "$as" | sed -n 's/.*"authMethod": *"\([^"]*\)".*/\1/p')" ;;
+    *) no "not logged in: run \`claude auth login\` as this account" ;;
+  esac
+  # the folder starts run in: $RUNS for this account, <home>/runs for another; trust on it or any folder above it counts
+  tr=$home/runs; [ "$home" = "$HOME" ] && tr=$RUNS
+  j=skip; command -v python3 >/dev/null 2>&1 && j=$(python3 - "$home" "$tr" <<'PY' 2>&1
+import json, os, sys
+h, r = sys.argv[1], sys.argv[2]
+try: d = json.load(open(os.path.join(h, ".claude.json")))
+except Exception as e: print("unreadable", e); sys.exit()
+p = d.get("projects", {})
+up = [r]
+while os.path.dirname(up[-1]) != up[-1]: up.append(os.path.dirname(up[-1]))
+print("onboarded" if d.get("hasCompletedOnboarding") else "not-onboarded",
+      "trusted" if any(p.get(k, {}).get("hasTrustDialogAccepted") for k in up) else "untrusted")
+PY
+)
+  case $j in skip) ;;
+    *unreadable*) no "~/.claude.json: $j" ;;
+    *) [[ $j == onboarded* ]] && ok "onboarding done" || no "onboarding not done: the TUI will stop at the login-method screen"
+       [[ $j == *" trusted" ]] && ok "folder trust accepted for $tr" || no "no folder trust for $tr: every start stops at a trust prompt" ;;
+  esac
+  # the model the session will actually use: the one named, else claude's own default (no --model)
+  mflag=""; [ -z "$model" ] || mflag=" --model $(printf %q "$model")"
+  # bounded where timeout exists on the login shell's PATH (a stock Mac has none), checked there, as the version check at start does
+  r=$(lsh "cd /tmp && tmo=''; command -v timeout >/dev/null 2>&1 && tmo='timeout 120'; DISABLE_AUTOUPDATER=1 \$tmo $(printf %q "$cb") -p$mflag 'Reply with the single word OK' </dev/null")
+  if grep -qw OK <<<"$r"; then ok "model ${model:-default} answers"; else no "model ${model:-default}: $(head -c 300 <<<"$r" | tr '\n' ' ')"; fi
+  [ "$bad" = 0 ] || exit 5; exit 0 ;;
+start)
+  # --tmux-name N: the session is N itself, with no rs- prefix, and N is its name for every later command; a marker file
+  # tells sess so. $1 becomes N here, so the records below (events, settings) are N's too
+  # oname: the <name> the caller gave, which workspace printed the folder for; --tmux-name replaces $1 just below
+  oname=$1 tn=${11:-} sname=${12:-} ws=${13:-}
+  [ -z "$tn" ] || { namecheck name "$1" 5; set -- "$tn" "${@:2}"; }
+  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off}
+  # the merge below needs python3 on this host; found before anything is made
+  [ -z "$csettings" ] || command -v python3 >/dev/null 2>&1 || fail "--settings needs python3 on this host to merge the caller's settings; nothing was started"
+  if [ -n "$ws" ]; then
+    # --workspace provider-worktree: $dir is <main>, a URL or a base clone's path, never a run folder; a URL must not reach $RUNS
+    base_for "$dir" || fail "no single base clone for $dir: list its checkout in $RCF/bases (one absolute path per line), or give the checkout's own path; nothing was started"
+    d=$BASE/.claude/worktrees/$oname
+  else
+    case $dir in /*) d=$dir ;; *) d=$RUNS/$dir ;; esac
+    d=$(canon "$d")
+  fi
+  start_dir_ok "$d"
+  tm has-session -t "=$S" 2>/dev/null && fail "$S is already running; stop it first"
+  [ -z "$tn" ] || ! tm has-session -t "=rs-$tn" 2>/dev/null || fail "rs-$tn is already running; $tn would share its records, so stop it first"
+  # the other way round: a start without --tmux-name must not take over the records of a running --tmux-name session of that name
+  [ -n "$tn" ] || ! plain_ours "$1" || fail "$1 is already running as a --tmux-name session; stop it first"
+  on_default "$S" && fail "$1 is already running, on tmux's default server (started before the socket was set); stop it first"
+  # the session's settings are built here, after every refusal above and before anything is made, so a failed merge leaves nothing behind
+  install_hooks
+  # --allow rules go in this session's own copy of the settings, as permissions.allow; each rule was
+  # checked locally to hold none of " \ # &, so it drops into the JSON and the sed below as it stands
+  settings=$STATE/hooks.json; rm -f "$STATE/$1.settings.json"   # one per name, never a stale one
+  if [ -n "$csettings" ]; then
+    # the caller's settings (checked to be one JSON object on the calling side) merged into the session's settings file:
+    # remote-session's hooks stay (the caller's disableAllHooks is ignored), the caller's entries for a shared event come after them, permissions merge key by key
+    # (allow combined with --allow's rules), and any other key takes the caller's value. A failed merge never falls back to
+    # the shared hooks file: the session would run without what the caller asked for.
+    settings=$STATE/$1.settings.json
+    python3 - "$STATE/hooks.json" "$settings" "$csettings" "$allow" <<'PY' || { rm -f "$settings"; fail "couldn't merge --settings into the session's settings file; nothing was started"; }
+import json, os, sys
+base = json.load(open(sys.argv[1]))
+caller = json.loads(sys.argv[3])
+rules = [r for r in sys.argv[4].split("\n") if r]
+for k, v in caller.items():
+    if k == "disableAllHooks":
+        continue   # remote-session's hooks must load: idle, send and wait read them
+    if k == "hooks":
+        hooks = base.setdefault("hooks", {})
+        for ev, entries in v.items():
+            hooks[ev] = hooks.get(ev, []) + (entries if isinstance(entries, list) else [entries])
+    elif k == "permissions":
+        base.setdefault("permissions", {}).update(v)
+    else:
+        base[k] = v
+if rules:
+    perm = base.setdefault("permissions", {})
+    allow = list(perm.get("allow", []))
+    for r in rules:
+        if r not in allow:
+            allow.append(r)
+    perm["allow"] = allow
+# the file may hold the caller's env values: owner-only
+with os.fdopen(os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+    json.dump(base, f)
+PY
+  elif [ -n "$allow" ]; then
+    list=$(printf '%s\n' "$allow" | sed 's/.*/"&"/' | paste -sd, -)
+    settings=$STATE/$1.settings.json
+    sed "s#}\$#,\"permissions\":{\"allow\":[$list]}}#" "$STATE/hooks.json" > "$settings"
+  fi
+  if [ -n "$ws" ]; then
+    # a folder already there is reused only when it is a worktree of this base; any other is left as it is. Every refusal above ran first
+    if [ -e "$d" ]; then
+      wl=$(git -C "$BASE" worktree list --porcelain 2>/dev/null); grep -qxF "worktree $d" <<<"$wl" || fail "$d exists and is not a worktree of $BASE; left as it is, nothing was started"
+    else
+      git -C "$BASE" check-ignore -q ".claude/worktrees/$oname/x" 2>/dev/null || echo "remote-session: .claude/worktrees/ is not ignored in $BASE; add it to the repo's .gitignore" >&2
+      ref=HEAD
+      if [ -n "$BREMOTE" ]; then
+        git -C "$BASE" fetch --quiet "$BREMOTE" >/dev/null 2>&1 || echo "remote-session: fetch of $BREMOTE in $BASE failed; the worktree starts from what the base has" >&2
+        ref=$(git -C "$BASE" symbolic-ref -q "refs/remotes/$BREMOTE/HEAD") || ref=HEAD
+      fi
+      git -C "$BASE" worktree prune >/dev/null 2>&1 || true   # a folder deleted by hand leaves a registration that would refuse the add
+      wt_out=$(git -C "$BASE" worktree add --detach "$d" "$ref" 2>&1) || fail "couldn't make the worktree $d: $(tail -2 <<<"$wt_out" | tr '\n' ' ')"
+    fi
+    mkdir -p "$STATE"; printf '%s\t%s\n' "$d" "$BASE" > "$STATE/$1.workspace"
+  fi
+  mkdir -p "$d"
+  trust "$d"
+  # --with-plugin (deprecated alias), after the last refusal above and the worktree, as close to the tmux start as it goes: a refused start leaves no file.
+  # The id comes only from this host's with-plugin file, one <name>@<marketplace> line; a bad file or a settings file that isn't a JSON object warns and changes nothing.
+  # The id, the folder and the file go to python3 as arguments, never into its text.
+  if [ "$plugin" = on ]; then
+    echo "remote-session: --with-plugin is deprecated and goes in a later release; name the plugin in the folder's .claude/settings.local.json instead" >&2
+    wp_id="" wp_n=0
+    if [ -f "$RCF/with-plugin" ]; then
+      wp_n=$(grep -c '' "$RCF/with-plugin" 2>/dev/null) || wp_n=0
+      [ "$wp_n" = 1 ] && wp_id=$(head -n 1 "$RCF/with-plugin" 2>/dev/null) || wp_id=""
+      [[ $wp_id =~ ^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$ ]] || { echo "remote-session: $RCF/with-plugin is not one <name>@<marketplace> line; starting without a plugin" >&2; wp_id=""; }
+    else
+      echo "remote-session: no plugin named in ~/.config/remote-session/with-plugin; starting without one" >&2
+    fi
+    if [ -n "$wp_id" ]; then
+      command -v python3 >/dev/null 2>&1 || echo "remote-session: --with-plugin needs python3 on this host to merge the plugin; starting without one" >&2
+      command -v python3 >/dev/null 2>&1 && python3 - "$wp_id" "$d/.claude" "$d/.claude/settings.local.json" <<'PY' || echo "remote-session: couldn't merge the plugin into $d/.claude/settings.local.json (left as it was); starting without one" >&2
+import json, os, sys, tempfile
+pid, folder, path = sys.argv[1:4]
+data = {}
+if os.path.exists(path):
+    data = json.load(open(path))   # a file that isn't JSON raises: nothing is written
+    if not isinstance(data, dict):
+        raise SystemExit(1)
+ep = data.get("enabledPlugins", {})
+if not isinstance(ep, dict):
+    raise SystemExit(1)
+if ep.get(pid) is True:
+    raise SystemExit(0)
+ep[pid] = True
+data["enabledPlugins"] = ep
+os.makedirs(folder, exist_ok=True)
+fd, tmp = tempfile.mkstemp(dir=folder, prefix=".settings.local.")
+with os.fdopen(fd, "w") as f:
+    json.dump(data, f, indent=2); f.write("\n")
+os.replace(tmp, path)
+PY
+    fi
+  fi
+  # cd first: a pane of a tmux server whose own folder was deleted can come up there despite -c; a start folder that's
+  # gone by now (removed after mkdir) prints a line the wait below turns into a refusal
+  # new_pane: the session's pane, a scrubbed login shell in the start folder, and a --tmux-name session's marker; a restart
+  # that had to kill the session makes it again
+  new_pane() {
+    tm new-session -d -s "$S" -x 200 -y 50 -c "$d" "$(cd_or_gone "$d")${scrub}exec bash -l" </dev/null >/dev/null 2>&1
+    sleep 0.5
+    if [ -n "$tn" ]; then tm display-message -p -t "=$S:" '#{session_id} #{session_created}' > "$STATE/$1.plain" || fail "couldn't read the id of $S"; else rm -f "$STATE/$1.plain"; fi   # one name, one kind: a later rs-<name> start must not read N's marker
+  }
+  new_pane "$1"
+  ev_file "$1"; : > "$EV"
+  rm -f "$STATE/$1.draft"   # a session that ended without stop leaves its first-seen record; the submit count restarts at 0 here, so a stale record could match again
+  # Remote Control is off unless the caller passed --remote-control (see the local start): it needs a full
+  # claude.ai login; under token auth (CLAUDE_CODE_OAUTH_TOKEN) the banner prints "/rc failed".
+  rcflag=""
+  [ "$rc" = on ] && rcflag=" --remote-control $(printf %q "$rcname")"
+  # the record of the last Remote Control switch (rc_record_set): a start with --remote-control says on, a plain start clears it
+  if [ "$rc" = on ]; then rc_record_set on; else rm -f "$RCREC"; fi
+  # no model named: no --model, so the session runs on the default a session started by hand here would
+  mflag=""; [ -z "$model" ] || mflag=" --model $(printf %q "$model")"
+  # --advisor: claude's server-side advisor tool on that model, for this session only; none named, none passed
+  [ -z "$advisor" ] || mflag+=" --advisor $(printf %q "$advisor")"
+  # --resume: an earlier conversation, under the same start-up as any other session
+  [ -z "$resume" ] || mflag+=" --resume $(printf %q "$resume")"
+  # --session-name: claude's -n, the conversation name its own -r resumes by
+  [ -z "$sname" ] || mflag+=" -n $(printf %q "$sname")"
+  # --agent: claude's --agent, which runs the session as that agent
+  [ -z "$agent" ] || mflag+=" --agent $(printf %q "$agent")"
+  # CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION, when the host's shell sets it, wins over the settings file's false
+  launch="RS_EVENTS=$(printf %q "$EV") DISABLE_AUTOUPDATER=1 CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false claude$mflag --permission-mode $(printf %q "$mode") --settings $(printf %q "$settings")$rcflag"
+  # launch_wait: type the claude command line into the pane's shell, and wait for claude's prompt and its SessionStart
+  launch_wait() {
+    tm send-keys -t "=$S:" -l "$launch"
+    tm send-keys -t "=$S:" Enter
+    for i in $(seq 1 120); do
+      sleep 0.5; p=$(pane)
+      grep -qiE 'trust the files|Yes, I trust' <<<"$p" && { tm kill-session -t "=$S"; fail "stopped at a folder-trust prompt (run preflight)"; }
+      grep -qiE 'Select login method|Choose the text style' <<<"$p" && { tm kill-session -t "=$S"; fail "stopped at onboarding (run preflight)"; }
+      grep -qF "$GONE" <<<"$p" && { tm kill-session -t "=$S"; fail "the start folder $d is gone; nothing was started"; }
+      # only below the line that started claude: a login shell that complained and then cd'd into the start folder
+      # (bash prints getcwd under a deleted server folder) left its complaint above it
+      sed -n '/RS_EVENTS=/,$p' <<<"$p" | grep -qiE 'current working directory was deleted|getcwd: cannot access' &&
+        { tm kill-session -t "=$S"; fail "the session's shell came up in a deleted folder, not $d; nothing was started"; }
+      # claude refuses an advisor it can't pair with the model ("... cannot be used as an advisor", "... cannot advise ...")
+      if [ -n "$advisor" ] && l=$(grep -iE 'cannot be used as an advisor|cannot advise|does not support the advisor' <<<"$p" | head -1); then
+        tm kill-session -t "=$S"; fail "claude refused --advisor $advisor: $(sed 's/^[[:space:]]*//' <<<"$l"); stopped it"
+      fi
+      # a claude older than 2.1.174 has no --advisor: it exits at once with "error: unknown option '--advisor'"
+      if [ -n "$advisor" ] && grep -qF "unknown option '--advisor'" <<<"$p"; then
+        tm kill-session -t "=$S"; fail "--advisor needs Claude Code 2.1.174 or later, and this host's claude ($(bash -lc 'claude --version' 2>/dev/null | head -1)) doesn't take it; stopped it"
+      fi
+      [ "$(last_event)" = SessionStart ] && grep -qE '^❯' <<<"$p" && break
+      [ "$i" = 120 ] && { tm kill-session -t "=$S"; fail "claude didn't reach its prompt in 60s: $(tail -5 <<<"$p" | tr '\n' ' ')"; }
+    done
+  }
+  launch_wait
+  # Claude Code installed an update since its last start: restart once, before anything is said, so the session runs the
+  # installed version. /exit first, so claude ends cleanly and logs its SessionEnd; the session is killed and made again
+  # only if claude is still running 10 s later. The same command line runs again, flags and records unchanged.
+  if update_shown; then
+    # text in the box (someone typing already) would join the /exit: Ctrl-C clears it, as stop does
+    for i in 1 2; do [ -n "$(input_text)" ] || break; tm send-keys -t "=$S:" C-c; sleep 0.5; done
+    put /exit; sleep 0.3; tm send-keys -t "=$S:" Enter
+    end=$(( $(date +%s) + 10 ))
+    while [ "$(date +%s)" -lt "$end" ]; do sleep 0.25; [ "$(last_event)" = SessionEnd ] && ! claude_alive && break; done
+    if claude_alive; then tm kill-session -t "=$S"; new_pane "$1"
+    # the shell's screen still shows the old claude, notice included: clear it (update_shown reads only below the last
+    # launch line in any case)
+    else tm send-keys -t "=$S:" -R; tm clear-history -t "=$S:"; fi
+    : > "$EV"; rm -f "$STATE/$1.draft"   # the count restarts at 0, so the old first-seen record goes with it
+    say "restarted $1: Claude Code had installed an update"
+    launch_wait
+    ! update_shown || say "  warning: still shows the update notice after one restart"
+  fi
+  ml=$(modeline)
+  case $mode in auto) want="auto mode on" ;; bypassPermissions) want="bypass permissions on" ;;
+    acceptEdits) want="accept edits on" ;; plan) want="plan mode on" ;; default) want="manual mode on" ;; *) want="" ;; esac
+  # a session wrongly stopped mid-turn costs more than one in the wrong mode, so only a status line that was found, shows another
+  # mode, and belongs to a session that has started no turn stops it; anything less warns and leaves it running
+  if [ -n "$want" ]; then
+    if [ -z "$ml" ]; then
+      say "  warning: no status line on the screen, so --mode $mode wasn't checked; the session is left running (read it with: remote-session screen $1)"
+    elif [[ $ml != *"$want"* ]]; then
+      if turn_started; then
+        say "  warning: asked for --mode $mode, but the status line shows '$ml'; the session has started a turn, so it is left running (check its mode with: remote-session screen $1)"
+      else
+        tm kill-session -t "=$S"; fail "asked for --mode $mode, but the session shows '$ml' (this model or account doesn't offer that mode); stopped it"
+      fi
+    fi
+  fi
+  say "started $1 in $d (${model:-default model}${advisor:+, advisor $advisor}, ${ml:-mode not read})"
+  if [ "$rc" = on ]; then
+    # report what the banner says rather than assume; a failure here does not fail the start
+    rcline=$(pane | grep -iE 'remote control|/rc ' | head -1 | sed 's/^[[:space:]]*//')
+    say "  remote control: ${rcline:-requested as $rcname (no banner line; check with screen)}"
+  fi
+  # Claude Code's screens and timings are what every check here reads, and they change between versions. tests/live.sh
+  # records the version it passed on; a version it hasn't passed on gets one line, and the start stands (it warns, never refuses)
+  # bounded where timeout exists, and the first line that holds a version, in case a profile prints a banner first
+  tmo=""; command -v timeout >/dev/null 2>&1 && tmo="timeout 20"
+  cv=$($tmo bash -lc 'claude --version' 2>/dev/null </dev/null | grep -m1 -E '[0-9]+\.[0-9]+\.[0-9]+') || cv=""
+  if [ -n "$cv" ] && [ "$(cat "$STATE/live-passed-version" 2>/dev/null)" != "$cv" ]; then
+    say "  warning: tests/live.sh hasn't passed on this host's Claude Code ($cv); run: bash tests/live.sh on this host"
+  fi
+  if [ -n "$prompt" ]; then QUEUED=""; paste_prompt "$prompt" retry; say "sent the prompt"; fi ;;
+cloud)
+  sess "$1"; dir=$2 prompt=$3 clone=$4 github=$5 label=${6:-$1} never=${7:-} model=${8:-}
+  # always named by the caller: a cloud session must never run on the account's default model
+  [ -n "$model" ] || fail "cloud needs a model (--model); there is no default"
+  case $dir in /*) d=$dir ;; *) d=$RUNS/$dir ;; esac
+  d=$(canon "$d")
+  [[ $d == "$RUNS"/* ]] || fail "$d is outside $RUNS"
+  [ -f "$CF" ] && fail "$1 already names a cloud session ($(cloud_url)); stop it first"
+  tm has-session -t "=$S" 2>/dev/null && fail "$1 is already running; stop it first"
+  on_default "$S" && fail "$1 is already running, on tmux's default server (started before the socket was set); stop it first"
+  # repos named in the caller's never-github list must not reach GitHub; refuse them wherever they could
+  # come in: by text in the clone URL, the origin or --github, and by content (a listed root commit)
+  # a text line, like a root line below, is read past an inline # comment and the spaces (a CR included) around it, so
+  # "project-a # the private repo" refuses project-a rather than standing as a pattern nothing matches
+  nogh() { local w; while IFS= read -r w; do w=${w%%#*}; w=${w#"${w%%[![:space:]]*}"}; w=${w%"${w##*[![:space:]]}"}
+    [ -n "$w" ] && [[ $1 == *"$w"* ]] && fail "$1 matches '$w' in never-github, which never goes to GitHub"; done <<<"$never"; return 0; }
+  # a root line is a full sha, read past spaces, a CR and an inline # comment so a stray one can't void it.
+  # A shallow checkout's roots are its shallow boundary, not the repo's, so with any root listed it is
+  # refused outright; every local ref counts, not only HEAD
+  roots=$(sed 's/#.*//; s/[[:space:]]//g' <<<"$never" | tr A-F a-f | grep -xE '[0-9a-f]{40}' || true)
+  noroot() {
+    local r; [ -n "$roots" ] || return 0
+    [ "$(git -C "$d" rev-parse --is-shallow-repository)" = false ] || fail "$d is a shallow checkout, so its root commit can't be checked against never-github; use a full clone"
+    for r in $(git -C "$d" rev-list --max-parents=0 --all); do grep -qxF "$r" <<<"$roots" && fail "$d has root commit $r, which never-github lists: that repo never goes to GitHub"; done; return 0; }
+  nogh "$clone"; nogh "$github"
+  # a folder this call clones is removed again if anything fails before the session starts, so a retry
+  # with the same --clone and --github isn't refused as an existing checkout
+  cloned=""; trap '[ -z "$cloned" ] || rm -rf -- "$cloned"' EXIT
+  if [ -d "$d/.git" ]; then
+    # --github rewrites origin, so only on a folder this call clones: an existing checkout (a reviewer's,
+    # say) would have its origin pointed at GitHub for good, and its next push would go there
+    [ -z "$github" ] || fail "$d is already a checkout (origin $(git -C "$d" config --get remote.origin.url)); --github applies only to a folder this call clones with --clone"
+    [ -z "$clone" ] || fail "$d is already a checkout; drop --clone to use it as it is"
+  else
+    [ -n "$clone" ] || fail "$d is not a git checkout; pass --clone URL"
+    [ -e "$d" ] && fail "$d exists but isn't a git checkout"
+    # say git's own reason; never wait on a credential prompt
+    cloned=$d; err=$(GIT_TERMINAL_PROMPT=0 git clone -q "$clone" "$d" </dev/null 2>&1) || {
+      why=$(grep -v '^[[:space:]]*$' <<<"$err" | tail -2 | tr '\n' ' ')
+      # the host has no GitHub login (the cloud side does), so a private GitHub repo can't be cloned here
+      if [[ $clone =~ ^(https://|ssh://)?([^@/]*@)?github\.com[:/]([^/]+)/([^/]+)$ ]]; then
+        gh="https://github.com/${BASH_REMATCH[3]}/${BASH_REMATCH[4]%.git}"
+        fail "git clone $clone failed: ${why}This host has no GitHub credentials (none are needed for cloud), so it can't clone a private GitHub repo. Clone from a copy it can reach instead, such as a git server of your own over ssh, and point the session at GitHub: --clone <that url> --github $gh"
+      fi
+      fail "git clone $clone failed: $why"; }
+  fi
+  # the URL as configured, not as this host rewrites it: a url.insteadOf that sends GitHub https origins
+  # over ssh here (a host's own deploy keys) doesn't change what the cloud side clones
+  o=$(git -C "$d" config --get remote.origin.url) || fail "$d has no origin"
+  nogh "$o"
+  git -C "$d" rev-parse -q --verify HEAD >/dev/null || fail "$d has no commit to seed from"
+  noroot
+  # every check on the clone has passed before origin changes
+  [ -n "$github" ] && { git -C "$d" remote set-url origin "$github" || fail "couldn't set origin"; o=$github; }
+  # --cloud clones the origin on GitHub's side
+  [[ $o == https://github.com/* ]] || fail "origin is $o; a cloud session needs an https://github.com/ origin (pass --github with --clone)"
+  # --ref pins the start to that GitHub clone, at the branch checked out here (HEAD's commit when
+  # detached) as GitHub has it. Without it, a start that can't use the GitHub repo (the GitHub App not
+  # set up for it, a failed preflight) silently uploads this folder's commits instead, and that session
+  # has no origin, so it can't push its results (seen 2026-10-03). With it, claude refuses and says why.
+  ref=$(git -C "$d" symbolic-ref -q --short HEAD || git -C "$d" rev-parse HEAD)
+  trust "$d"
+  mkdir -p "$STATE"; printf '%s' "$prompt" > "$STATE/$1.prompt"; printf '%s' "$label" > "$STATE/$1.label"; printf '%s' "$model" > "$STATE/$1.model"; printf '%s' "$ref" > "$STATE/$1.ref"
+  # claude --cloud refuses to run without a terminal, so it runs in a pane that outlives it
+  tm new-session -d -s "$S" -x 200 -y 50 -c "$d" \
+    "$(cd_or_gone "$d" 'echo RS-EXIT=5; ')${scrub}DISABLE_AUTOUPDATER=1 claude -n \"\$(cat $STATE/$1.label)\" --model \"\$(cat $STATE/$1.model)\" --ref \"\$(cat $STATE/$1.ref)\" --cloud \"\$(cat $STATE/$1.prompt)\"; echo RS-EXIT=\$?; sleep 300" </dev/null >/dev/null 2>&1
+  for i in $(seq 1 240); do
+    sleep 0.5; p=$(tm capture-pane -p -J -t "=$S:" -S -200 2>/dev/null)
+    grep -q 'RS-EXIT=' <<<"$p" && break
+    grep -qiE 'trust the files|Yes, I trust' <<<"$p" && break
+  done
+  tm kill-session -t "=$S" 2>/dev/null
+  url=$(grep -oE 'https://claude\.ai/code/session_[A-Za-z0-9]+' <<<"$p" | head -1)
+  rm -f "$STATE/$1.label" "$STATE/$1.model" "$STATE/$1.ref"
+  [ -n "$url" ] && grep -q 'RS-EXIT=0' <<<"$p" || rm -f "$STATE/$1.prompt"
+  [ -n "$url" ] && grep -q 'RS-EXIT=0' <<<"$p" || fail "no cloud session: $(grep -v '^[[:space:]]*$' <<<"$p" | tail -5 | tr '\n' ' ')"
+  echo "${url##*/} $url $d" > "$CF"; cloned=""
+  say "started cloud $1: $url" ;;
+send)
+  sess "$1"; text=$2
+  if [ -f "$CF" ]; then
+    read -r id url d < "$CF"
+    # no tmux needed: -p with --cloud sends the message and returns without waiting for a reply
+    tmo=""; command -v timeout >/dev/null 2>&1 && tmo="timeout 120"
+    out=$(cd "$d" 2>/dev/null || cd /tmp; DISABLE_AUTOUPDATER=1 $tmo claude -p "$text" --cloud "$id" </dev/null 2>&1) \
+      && grep -q 'Sent to cloud session' <<<"$out" || fail "cloud send failed: $(tail -3 <<<"$out" | tr '\n' ' ')"
+    say "sent (cloud; no reply comes back here: read results from git or $url)"; exit 0
+  fi
+  st=$(state)
+  case $st in missing|exited) fail "$1 is $st" ;;
+    permission) fail "$1 is at a permission prompt, where a paste and Enter would answer it; read it with screen, then approve or deny" ;;
+  esac
+  # exit 9, not fail's 5: a caller tells a dialog (read it, or stop) from a refusal it cannot act on
+  if [ "$st" = dialog ] || dialog_open; then echo "remote-session: $1 has a dialog open (a /help, a menu); read it with screen, or stop" >&2; exit 9; fi
+  own_leftover
+  # text already in the box is the owner's draft (or a message put back by an interrupt): a paste would join it, and the
+  # Enter after it would send both. Claude's own hint "Press up to edit queued messages" fills the box while a message is
+  # queued, and a busy session takes more queued messages, so that line is not a draft. The failure says how long the draft
+  # is, not what it says: the text is the owner's, and a caller may log this line
+  draft=$(draft_text); [ -z "$draft" ] || fail "$1 has a draft in its prompt box ($(printf %s "$draft" | wc -c | tr -d ' ') bytes); a paste would join it and the Enter would send both. Read it with screen, or ask the owner to clear it"
+  draft_gone   # the box is empty, so no draft's first-seen note is still true
+  QUEUED="" COMMAND=""; paste_prompt "$text"
+  if [ -n "$QUEUED" ]; then say "queued (it was busy)"
+  elif [ -n "$COMMAND" ]; then say "sent (a slash command; it fires no prompt event, so read the result with screen)"
+  else say "sent"; fi ;;
+idle)
+  sess "$1"; no_cloud "$1" watch; st=$(state)
+  # typed: idle, but the prompt box holds text this launcher didn't send (the owner's draft), so a paste would join it. An
+  # earlier send's own text, left by a lost Enter, is not a draft: the next send clears it
+  if [ "$st" = idle ] && [ -n "$(draft_text)" ]; then
+    pend=$STATE/${S#rs-}.pending
+    [ -f "$pend" ] && { box=$(draft_text | tr -d '[:space:]'); [ "$box" = "$(tr -d '[:space:]' < "$pend")" ] || [[ $box == "[Pastedtext"* ]]; } || st=typed
+    # a draft typed in an idle session: note when it was first seen, for clear
+    [ "$st" != typed ] || draft_seen "$(draft_hash)" >/dev/null
+  fi
+  # anything but a draft in an idle box ends the note: a draft that was submitted must not hand its age to the next one
+  # the owner types (busy included: the turn that took the draft has begun)
+  [ "$st" = typed ] || draft_gone
+  echo "$st"; exit "$(code "$st")" ;;
+clear)
+  # clear <name> <seconds>: empties a stale draft, never waiting: a draft first seen less than <seconds> ago (or changed since
+  # it was first seen) stays, and the caller asks again on its next ring. Never prints the draft. This reverses "any other text
+  # in the box is the owner's draft" for this verb only: send and reload still refuse over a draft
+  sess "$1"; no_cloud "$1" clear; older=$2
+  # no events file: nothing can show a submit since a draft was first seen, so a session that has none is never cleared,
+  # however old its draft looks (state would call it busy). A session that is not up is still reported missing
+  if [ ! -f "$EV" ] && tm has-session -t "=$S" 2>/dev/null; then say "no submit record; left"; exit 6; fi
+  st=$(state)
+  case $st in busy|permission|exited|missing|limit) draft_gone; echo "$st"; exit "$(code "$st")" ;; esac
+  if [ "$st" = dialog ] || dialog_open; then draft_gone; echo dialog; exit 9; fi
+  draft=$(draft_text)
+  if [ -z "$draft" ]; then draft_gone; say "nothing to clear"; exit 0; fi
+  # the text an earlier send left behind (its Enter was lost) is not a draft, as idle reads it: the next send clears it
+  pend=$STATE/${S#rs-}.pending
+  if [ -f "$pend" ]; then box=$(printf %s "$draft" | tr -d '[:space:]')
+    if [ "$box" = "$(tr -d '[:space:]' < "$pend")" ] || [[ $box == "[Pastedtext"* ]]; then say "nothing to clear"; exit 0; fi
+  fi
+  # the draft is read and hashed once: the age, the count and the Ctrl-C all speak of this text. Before each Ctrl-C the
+  # hash and the state are checked again, so text typed since, or a turn begun since, is left alone
+  h0=$(printf %s "$draft" | tr -d '[:space:]' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)
+  first=$(draft_seen "$h0"); age=$(( $(date +%s) - first ))
+  [ "$age" -ge "$older" ] || { say "draft too new (${age}s)"; exit 6; }
+  n=$(printf %s "$draft" | wc -m | tr -d ' ')
+  # Ctrl-C empties a Claude Code prompt box; it is sent only while the box holds the same text, since a second one on an
+  # empty box would count toward quitting
+  for i in 1 2; do
+    [ -n "$(draft_text)" ] || break
+    [ "$(draft_hash)" = "$h0" ] || { draft_seen "$(draft_hash)" >/dev/null; say "draft too new (0s)"; exit 6; }
+    st=$(state)
+    case $st in busy|permission|exited|missing|limit) echo "$st"; exit "$(code "$st")" ;; esac
+    if [ "$st" = dialog ] || dialog_open; then echo dialog; exit 9; fi
+    tm send-keys -t "=$S:" C-c; sleep 0.5
+  done
+  [ -z "$(draft_text)" ] || fail "$1: the draft is still in the prompt box after Ctrl-C; read it with screen"
+  draft_gone; say "cleared $n characters"; exit 0 ;;
+rc)
+  # rc <name> <on|off> <title>, or rc <name> state
+  sess "$1"; no_cloud "$1" "switch"
+  if [ "$2" = state ]; then rc_read; exit $?; fi
+  rc_switch "$2" "$3" ;;
+approve)
+  sess "$1"; no_cloud "$1" approve; expect=$2; [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
+  # the dialog: the lines after the last border, down to the options
+  dlg=$(pane | awk '/^────────/ { n = 0; delete d; next } { d[++n] = $0 }
+    END { for (i = 1; i <= n && d[i] !~ /^ *❯? *1\. Yes/; i++) if (d[i] !~ /^[[:space:]]*$/) print d[i] }')
+  [ -z "$expect" ] || grep -qF -- "$expect" <<<"$dlg" || fail "the dialog doesn't mention '$expect':
+$dlg"
+  # Enter picks the highlighted option, so only when the highlight is on "1. Yes"
+  pane | grep -qE '❯ 1\. Yes' || fail "the highlight isn't on '1. Yes'; read it with screen"
+  tm send-keys -t "=$S:" Enter
+  # the dialog closing is the answer; the tool's own event may come much later
+  for i in $(seq 1 40); do sleep 0.25; at_prompt || { echo "$(date +%s) Approved" >> "$EV"; say "approved:"; sed 's/^/  /' <<<"$dlg"; exit 0; }; done
+  fail "pressed Enter, but the dialog is still up after 10s; check with screen" ;;
+deny)
+  sess "$1"; no_cloud "$1" answer; [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
+  deny_prompt ;;
+screen)
+  sess "$1"; no_cloud "$1" read; tm has-session -t "=$S" 2>/dev/null || fail "$1 is missing"
+  GHOST=${3:+1} nodim -J -S "-$2" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' ;;
+workspace)
+  # workspace <name> <main>: where start --workspace provider-worktree would put <name>'s worktree; makes nothing
+  slug "$1"
+  base_for "$2" || fail "no single base clone for $2: list its checkout in $RCF/bases (one absolute path per line), or give the checkout's own path"
+  say "$BASE/.claude/worktrees/$1"; exit 0 ;;
+clean)
+  # clean <dir>: remove a worktree start --workspace made. <dir> is named by a $STATE/*.workspace record, or sits under a listed
+  # base; a path that is already gone also counts when it has the form <checkout>/.claude/worktrees/<name>
+  d=$(canon "$1"); [[ $1 == /* ]] || fail "clean takes an absolute folder: $1"
+  base="" recs=()
+  for f in "$STATE"/*.workspace; do [ -f "$f" ] || continue
+    IFS=$'\t' read -r rp rb < "$f" || true
+    [ "$rp" = "$d" ] && { base=$rb; recs+=("$f"); }; done
+  if [ -z "$base" ]; then
+    while IFS= read -r b; do [ -n "$b" ] || continue
+      [[ $d == "$b"/.claude/worktrees/* && ${d#"$b"/.claude/worktrees/} != */* ]] && { base=$b; break; }; done < <(bases_list)
+  fi
+  if [ ! -e "$d" ]; then
+    if [ -z "$base" ]; then
+      nm=${d##*/}; pa=${d%/*}; [ "$pa" = "${pa%/.claude/worktrees}/.claude/worktrees" ] && [ -n "$nm" ] && c=${pa%/.claude/worktrees} &&
+        git -C "$c" rev-parse --git-dir >/dev/null 2>&1 && base=$c
+      [ -n "$base" ] || fail "$d is not a worktree start --workspace made (no record names it, no listed base holds it); left alone"
+    fi
+    git -C "$base" worktree prune >/dev/null 2>&1 || true
+    [ "${#recs[@]}" = 0 ] || rm -f "${recs[@]}"
+    say "removed $d: already gone"; exit 0
+  fi
+  [ -n "$base" ] || fail "$d is not a worktree start --workspace made (no record names it, no listed base holds it); left alone"
+  wl=$(git -C "$base" worktree list --porcelain 2>/dev/null); grep -qxF "worktree $d" <<<"$wl" || fail "$d is not a worktree of $base; left alone"
+  keep() { say "kept $d: $1"; exit 5; }
+  # a record naming this folder whose session is up
+  for f in ${recs[@]+"${recs[@]}"}; do n=$(basename "$f" .workspace)
+    ( sess "$n"; tm has-session -t "=$S" 2>/dev/null ) && keep "session $n is running in it"; done
+  # a process with its working directory in the folder: /proc where it has one, else lsof. RS_CLEAN_NO_PROC=1 skips /proc,
+  # so a test can reach the lsof branch on Linux (a seam for tests, not a setting)
+  if [ -z "${RS_CLEAN_NO_PROC:-}" ] && [ -r /proc/self/cwd ]; then
+    for c in /proc/[0-9]*/cwd; do w=$(readlink "$c" 2>/dev/null) || continue
+      [[ $w == "$d" || $w == "$d"/* ]] && { pid=${c#/proc/}; keep "a process is in it (pid ${pid%/cwd})"; }; done
+  elif command -v lsof >/dev/null 2>&1; then
+    # lsof +D exits 1 even when it lists a holder (macOS), so its status says nothing: read every process's cwd instead
+    dp=$(cd "$d" && pwd -P) || keep "can't tell if a process is in it"
+    cw=$(lsof -a -d cwd -Fn 2>/dev/null) || true
+    grep -q '^n' <<<"$cw" || keep "can't tell if a process is in it"
+    while IFS= read -r w; do
+      [[ $w == "n$dp" || $w == "n$dp"/* ]] && keep "a process is in it"; done <<<"$cw"
+  else
+    keep "can't tell if a process is in it"
+  fi
+  # a git error is not a clean tree: keep the folder when git can't answer
+  dirty=$(git -C "$d" status --porcelain --untracked-files=all 2>/dev/null) || keep "can't read its git status"
+  [ -z "$dirty" ] || keep "it has uncommitted edits or untracked files"
+  ahead=$(git -C "$d" rev-list --max-count=1 HEAD --not --remotes 2>/dev/null) || keep "can't tell if HEAD holds commits no remote branch has"
+  [ -z "$ahead" ] || keep "HEAD holds commits no remote branch has"
+  co=$(git -C "$base" worktree remove "$d" 2>&1) || keep "git worktree remove refused: $(tail -1 <<<"$co")"
+  git -C "$base" worktree prune >/dev/null 2>&1 || true
+  [ "${#recs[@]}" = 0 ] || rm -f "${recs[@]}"
+  say "removed $d"; exit 0 ;;
+stop)
+  # a marker whose tmux session is gone, or is someone else's now, is stale: it goes, and sess reads rs-<name>
+  slug "$1"; [ ! -f "$STATE/$1.plain" ] || plain_ours "$1" || rm -f "$STATE/$1.plain"
+  sess "$1"
+  if [ -f "$CF" ]; then
+    url=$(cloud_url); rm -f "$CF" "$STATE/$1.prompt"
+    say "forgot cloud $1; it keeps running until archived at $url (no API to stop it)"; exit 0
+  fi
+  # no events file: remote-session didn't start it, so a session of that name is someone else's, left alone
+  [ -f "$EV" ] || { tm has-session -t "=$S" 2>/dev/null && fail "$S wasn't started by remote-session (it has no events file), so it's left alone"
+    say "$1 was not running"; exit 0; }
+  rm -f "$STATE/$1.pending" "$STATE/$1.drop-enter" "$STATE/$1.draft" "$STATE/$1.rc"
+  st=$(state)
+  [ "$st" = missing ] && { rm -f "$STATE/$1.plain"; say "$1 was not running"; exit 0; }   # a stopped session's marker goes, so a later session of that name is nobody's but its owner's
+  [ "$st" = exited ] || end_claude
+  how=$([ "$(state)" = exited ] && echo "claude exited" || echo "claude didn't exit; killed")
+  # a kill keeps the last screen beside the events, so the reason can still be read
+  rm -f "$STATE/$1.last-screen"; [ "$how" = "claude exited" ] || pane > "$STATE/$1.last-screen"
+  tm kill-session -t "=$S"; rm -f "$STATE/$1.plain" "$STATE/$1.settings.json"; say "stopped $1 ($how)" ;;
+list)
+  { tm ls -F '#{session_name}' 2>/dev/null || true; } | sed -n 's/^rs-//p' | while read -r n; do sess "$n"; echo "$n $(state)"; done
+  # ours on the default server, from before the socket was set (sess moves to that server for each)
+  if [ -n "$sock" ]; then
+    { env -u TMUX tmux -u ls -F '#{session_name}' 2>/dev/null || true; } | sed -n 's/^rs-//p' | while read -r n; do
+      on_default "rs-$n" && ( sess "$n"; echo "$n $(state) (default socket)" ); done
+  fi
+  # sessions started with --tmux-name: a marker per name, listed when its tmux session is up
+  for f in "$STATE"/*.plain; do [ -f "$f" ] || continue; n=$(basename "$f" .plain)
+    plain_ours "$n" && { sess "$n"; echo "$n $(state)"; }; done
+  for f in "$STATE"/*.cloud; do [ -f "$f" ] && echo "$(basename "$f" .cloud) cloud $(cut -d' ' -f2 "$f")"; done; true ;;
+reload)
+  # --all: every Claude Code pane on the named server, the default server and each --socket ($2, one per line)
+  if [ "$1" = --all ]; then
+    socks=$2 nodef=$3 seen=" " rc=0 cfg=$sock   # cfg: whether a socket was configured at entry, which makes the "" pass the default server
+    for srv in "$sock" "" $socks; do
+      [ -n "$srv" ] || [ -z "$nodef" ] || continue   # --no-default: never the default server
+      case $seen in *" ${srv:-default} "*) continue ;; esac; seen+="${srv:-default} "; sock=$srv; dflt=""
+      [ -n "$srv" ] || [ -z "$cfg" ] || dflt=1   # the default server, reached whatever $TMUX says; with nothing configured "" is the caller's own
+      while IFS=$'\t' read -r sn pid pcmd pos; do
+        [ -n "$sn" ] || continue
+        if [ "$sn" = NOSERVER ]; then [ -z "$srv" ] || { echo "[$srv]: no tmux server there"; rc=5; }; continue; fi
+        key=""; if [[ $sn == rs-* && -f "$STATE/${sn#rs-}.events" ]]; then key=${sn#rs-}; elif plain_ours "$sn" && [ -f "$STATE/$sn.events" ]; then key=$sn; fi
+        if [ -n "$key" ]; then label=$key; else label="$sn:$pos"; fi
+        [ -z "$srv" ] || label+=" [$srv]"
+        if ! { [ "$pcmd" = claude ] || [[ $pcmd =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }; then echo "$label: not Claude Code ($pcmd)"; continue; fi
+        PT=$pid S=$sn EV=/dev/null; [ -z "$key" ] || EV=$STATE/$key.events
+        # a subshell, so a tmux failure in one pane (fail exits) is that pane's line and not the end of the run
+        RL=$(reload_pane && echo "$RL") || { RL="failed (the paste was refused; nothing typed)"; rc=5; }
+        echo "$label: $RL"; [[ $RL == unconfirmed* ]] && rc=5
+      done < <(tm list-panes -a -F "#{session_name}"$'\t'"#{pane_id}"$'\t'"#{pane_current_command}"$'\t'"#{window_index}.#{pane_index}" 2>/dev/null || echo NOSERVER)
+    done
+    exit "$rc"
+  fi
+  sess "$1"; no_cloud "$1" reload
+  [ -f "$EV" ] || fail "$S wasn't started by remote-session (it has no events file); reload --all reaches any Claude Code pane"
+  [ "$(state)" = missing ] && fail "$1 is missing"
+  reload_pane; echo "$1: $RL"
+  case $RL in reloaded) exit 0 ;; skipped*) exit 1 ;; *) exit 5 ;; esac ;;
+*) fail "unknown remote command $cmd" ;;
+esac

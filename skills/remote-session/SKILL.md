@@ -5,7 +5,7 @@ description: "Start, message, watch, read and stop an interactive Claude Code se
 
 # remote-session
 
-One script does the work: `${CLAUDE_PLUGIN_ROOT}/bin/remote-session` (on PATH while this plugin
+One entry script does the work, with its parts in `lib/` beside `bin/`: `${CLAUDE_PLUGIN_ROOT}/bin/remote-session` (on PATH while this plugin
 is enabled). Each command is at most one ssh call to the configured host (see Setup). Sessions
 are tmux sessions named `rs-<name>`, each running `claude` in a login shell, launched with `DISABLE_AUTOUPDATER=1`. (A login shell is no longer what supplies auth: every shell gets that from `~/.claude/.credentials.json`.)
 

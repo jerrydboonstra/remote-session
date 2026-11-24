@@ -9,12 +9,16 @@
 # Usage: tests/unit-dialog-state.sh
 set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
-RS=$(cd "$(dirname "$0")/.." && pwd)/bin/remote-session
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+RS=$ROOT/bin/remote-session
+. "$ROOT/tests/lib/host-body.sh"
+htext=$(rs_host_text "$ROOT")
+ctext=$(rs_caller_text "$ROOT")   # idle's exit list is in the caller's command branches
 FX=$(cd "$(dirname "$0")" && pwd)/fixtures-dialog
 fns=$(for f in last_event last_time at_prompt dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog screen_state claude_name state code; do
   awk -v f="$f" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
-    on { print; if ($0 ~ /^}/) on = 0 }' "$RS"; done)
-[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 15 ] || { echo "couldn't read the functions from $RS"; exit 2; }
+    on { print; if ($0 ~ /^}/) on = 0 }' <<<"$htext"; done)
+[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 15 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 B=$(printf '─%.0s' $(seq 1 40))
 # screens that are not captures, built from the same shapes the other unit tests use
@@ -105,13 +109,13 @@ check "state codes" "$codes" "idle=0 busy=1 permission=2 exited=3 typed=6 limit=
 
 echo "== guard: every state word has its own code, in code() and in idle's exit list"
 # the words state() and screen_state() can print, and the two the idle command adds (missing, typed)
-words=$(sed -n '/^idle_or_dialog() {/p;/^screen_state() {/p;/^state() {/,/^}/p' "$RS" | grep -oE 'echo (idle|busy|permission|exited|missing|limit|dialog)\b' | awk '{print $2}'; echo typed)
+words=$(sed -n '/^idle_or_dialog() {/p;/^screen_state() {/p;/^state() {/,/^}/p' <<<"$htext" | grep -oE 'echo (idle|busy|permission|exited|missing|limit|dialog)\b' | awk '{print $2}'; echo typed)
 words=$(sort -u <<<"$words" | tr '\n' ' ')
 check "state words found" "$words" "busy dialog exited idle limit missing permission typed "
 for w in $words; do
-  codeline=$(sed -n '/^code() {/p' "$RS")
+  codeline=$(sed -n '/^code() {/p' <<<"$htext")
   # missing is the one word code() leaves to its default (4), which idle's exit list spells out
   { [ "$w" = missing ] || grep -qE "(^|[ ;{])$w\) echo [0-9]+" <<<"$codeline"; } && ok "code() has $w" || bad "code() has no code for $w"
-  grep -qE "case \"\\\$out:\\\$rc\" in (.*[ |])?$w:[0-9]" "$RS" && ok "idle's exit list has $w" || bad "idle's exit list has no entry for $w"
+  grep -qE "case \"\\\$out:\\\$rc\" in (.*[ |])?$w:[0-9]" <<<"$ctext" && ok "idle's exit list has $w" || bad "idle's exit list has no entry for $w"
 done
 rs_summary

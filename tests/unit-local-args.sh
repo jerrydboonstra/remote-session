@@ -7,6 +7,8 @@ set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
 here=$(cd "$(dirname "$0")/.." && pwd)
 RS=$here/bin/remote-session
+. "$here/tests/lib/host-body.sh"
+all=$(rs_all_text "$here")   # the entry and the host files: the script text, wherever a part of it now lives
 rs_tmpdir
 unset REMOTE_SESSION_MODEL; export REMOTE_SESSION_HOST=no-such-host.invalid XDG_CONFIG_HOME=$t/xdg
 rs() { out=$("$RS" "$@" 2>&1); rc=$?; }
@@ -71,14 +73,14 @@ out=$("$RS" nosuchcommand 2>&1); rc=$?
 
 echo "== no function in the script takes the name of a command it runs"
 # a function named paste once shadowed paste(1) in the --allow list, which then came out empty
-fns=$(grep -oE '^(function +)?[a-z_][a-z0-9_]* *\(\) *\{' "$RS" | sed 's/^function *//' | tr -d '(){ ' | sort -u)
+fns=$(grep -oE '^(function +)?[a-z_][a-z0-9_]* *\(\) *\{' <<<"$all" | sed 's/^function *//' | tr -d '(){ ' | sort -u)
 used="awk basename cat chmod claude cut date dirname env git grep head ln mkdir mv paste printf ps python3 readlink realpath rm sed seq sleep sort ssh tail timeout tmux tr wc"
 clash=$(for f in $fns; do case " $used " in (*" $f "*) echo "$f" ;; esac; done)
 [ -n "$fns" ] && [ -z "$clash" ] && ok "none of its $(wc -w <<<"$fns" | tr -d ' ') functions shadows a command it runs" || bad "shadowed: ${clash:-no functions found}"
 
 echo "== start's synopsis matches its parser"
 # --mode is required, so the synopsis must not bracket it, and every flag the start parser takes is named in the full synopsis
-flags=$(awk '/^  start\)$/ { on = 1; next } /^  send\)$/ { on = 0 } on' "$RS" | grep -v 'alias: removed in step 2' | grep -oE -- '--[a-z-]+[)|]' | tr -d ')|' | sort -u)
+flags=$(awk '/^  start\)$/ { on = 1; next } /^  send\)$/ { on = 0 } on' <<<"$all" | grep -v 'alias: removed in step 2' | grep -oE -- '--[a-z-]+[)|]' | tr -d ')|' | sort -u)
 grep -qx -- --mode <<<"$flags" && grep -qx -- --model <<<"$flags" && grep -qx -- --allow <<<"$flags" && ok "the start parser's flags are found" || bad "parser flags: $flags"
 syn=$("$RS" nosuchcommand 2>&1 | awk '/^ *remote-session start / { on = 1; print; next } /^ *remote-session / { on = 0 } on' | tr '\n' ' ')
 if grep -qE -- '\[--mode( |\||\])' <<<"$syn" || ! grep -q -- '--mode P' <<<"$syn"; then bad "--mode shown as optional: $syn"; else ok "--mode is not shown as optional"; fi
@@ -113,11 +115,11 @@ grep -q '"license": "Apache-2.0"' "$here/.claude-plugin/plugin.json" && ok "plug
 
 echo "== the script names no model of its own"
 # read into a variable first: under pipefail, grep -q quitting early leaves sed a broken pipe, and the pipeline then fails
-named=$(sed 's/no Haiku//' "$RS" | grep -ni haiku || true)
+named=$(sed 's/no Haiku//' <<<"$all" | grep -ni haiku || true)
 [ -z "$named" ] && ok "no Haiku, or any model, as a default" || bad "the script still names Haiku: $(head -3 <<<"$named")"
 
 echo "== live.sh records its pass where start reads it"
-grep -q 'live-passed-version' "$here/tests/live.sh" && grep -q 'live-passed-version' "$here/bin/remote-session" && ok "both name the same record" || bad "live.sh or the script lacks live-passed-version"
+grep -q 'live-passed-version' "$here/tests/live.sh" && grep -q 'live-passed-version' <<<"$all" && ok "both name the same record" || bad "live.sh or the script lacks live-passed-version"
 grep -B1 -A4 'recorded: live.sh passed' "$here/tests/live.sh" >/dev/null && grep -q live-passed-version <<<"$(sed -n '/"\$fail" = 0 \]; then/,/^fi/p' "$here/tests/live.sh")" && ok "live.sh writes it only inside the no-failures branch" || bad "the record is not under the pass check"
 
 echo "== --title and --resume refusals, before any host"

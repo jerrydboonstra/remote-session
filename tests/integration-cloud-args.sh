@@ -32,7 +32,8 @@ git init -q -b probe-branch "$HOME/runs/probe" && git -C "$HOME/runs/probe" -c u
 git -C "$HOME/runs/probe" remote add origin https://github.com/example/example.git
 
 # the host-side script, exactly as bin/remote-session sends it over ssh
-remote=$(sed -n "/^read -r -d '' REMOTE <<'EOF'/,/^EOF\$/p" "$here/bin/remote-session" | sed '1d;$d')
+. "$here/tests/lib/host-body.sh"
+remote=$(rs_host_body "$here")
 # the first argument is the tmux socket name, empty for the default server (this test runs its own via TMUX_TMPDIR)
 run() { bash -s -- "" "$@" <<<"$remote"; }
 

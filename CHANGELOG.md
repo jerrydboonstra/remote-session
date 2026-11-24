@@ -1,5 +1,11 @@
 # remote-session changelog
 
+## 0.5.20 (2026-11-23)
+
+### Inside
+
+- The `remote-session` script is now a short entry script that loads its parts from `lib/`. Every command, flag, output and exit code is the same as in 0.5.19.
+
 ## 0.5.19 (2026-11-22)
 
 ### README
