@@ -99,7 +99,9 @@ remote-session screen "$name" --lines 40
 remote-session stop "$name"
 ```
 
-`--mode auto` lets the session work without stopping at each permission prompt. Pick the mode that fits how far you trust the job. Run `remote-session preflight --model sonnet` once before the first run: it checks the host and makes one small paid call to prove the model answers.
+A script run outside Claude Code does not have `remote-session` on its PATH. Call it by absolute path: run `command -v remote-session` in a Claude Code session, or use `bin/remote-session` in the plugin's folder under `~/.claude/plugins/cache`.
+
+`--mode auto` lets the session work without stopping at each permission prompt. Pick `default` when you want each permission prompt to wait for you. Run `remote-session preflight --model sonnet` once before the first run: it checks the host and makes one small paid call to prove the model answers.
 
 ## Worked example: Cat Herder
 
@@ -112,5 +114,3 @@ Cat Herder is an orchestrator, a program that runs a team of Claude Code session
 - It ends a session with `stop`.
 
 Because the launcher is one command with fixed exit codes, the orchestrator needs no knowledge of tmux, ssh or Claude Code's screens. Any other tool can do the same.
-
-<!-- Add a link to Cat Herder's repository here once it is public. -->

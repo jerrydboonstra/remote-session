@@ -8,6 +8,7 @@ permissions:
   contents: read
 jobs:
   tests:
+    if: github.repository == 'jerrydboonstra/remote-session'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

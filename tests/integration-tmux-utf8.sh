@@ -4,7 +4,7 @@
 # on this machine reads as missing and a hand-made pane reads as not Claude Code. This runs integration-host-fallback.sh and
 # integration-reload.sh, which cover both, under `env -i` with nothing but PATH and HOME (no locale at all), and again with
 # LC_ALL=C, which a bare-environment caller can set. It edits neither module. The four runs go side by
-# side, each in its own temp folder and tmux server. Exit 2 (a skip) without tmux: nothing below could run.
+# side, each in its own temp folder and tmux server. A failing module's output is kept in a new temp folder, named on its line. Exit 2 (a skip) without tmux: nothing below could run.
 # Runs offline. Usage: tests/integration-tmux-utf8.sh
 set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
@@ -27,7 +27,9 @@ for c in nolocale lcallc; do
     rc=$(cat "$t/$c.$m.rc" 2>/dev/null || echo missing)
     # a skip (2) means the module found no tmux, which the check above ruled out: that is a failure here
     if [ "$rc" = 0 ]; then ok "$m passes: $(grep -E 'passed,' "$t/$c.$m.out" | tail -1)"
-    else bad "$m exit $rc: $(grep -E 'passed,' "$t/$c.$m.out" | tail -1); first failures: $(grep -m2 'FAIL' "$t/$c.$m.out" | cut -c1-110 | paste -sd'|' -)"; fi
+    else   # the output is kept: $t goes when this script exits, and a failure that shows only under load can't be rerun for its text
+      kept=${kept:-$(mktemp -d "${TMPDIR:-/tmp}/rs-tmux-utf8-failed.XXXXXX")}; cp "$t/$c.$m.out" "$kept/"
+      bad "$m exit $rc: $(grep -E 'passed,' "$t/$c.$m.out" | tail -1); output kept in $kept/$c.$m.out; first failures: $(grep -m2 'FAIL' "$t/$c.$m.out" | cut -c1-400 | paste -sd'|' -)"; fi
   done
 done
 rs_summary

@@ -9,7 +9,7 @@
       "description": "Drive an interactive Claude Code session in tmux on another machine over ssh, and start claude.ai/code cloud sessions from it.",
       "source": "./",
       "category": "development",
-      "version": "0.5.20"
+      "version": "0.5.21"
     }
   ]
 }

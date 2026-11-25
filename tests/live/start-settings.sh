@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/live/start-settings.sh: a live run of `remote-session start --settings F --agent A` against a real Claude Code
-# session, in local mode on the host it runs on (a host with a logged-in claude: bash plugins/remote-session/tests/live/start-settings.sh). Not a module: it needs a logged-in claude,
+# session, in local mode on the host it runs on (a host with a logged-in claude: bash tests/live/start-settings.sh). Not a module: it needs a logged-in claude,
 # and it sits outside tests/*.sh, which make test and tools/test-parallel read. Starts a session with a settings file that
 # sets an env value and with --agent naming a throwaway agent whose instructions hold a codeword, then asks the session to
 # echo the env value and to give its codeword, and checks both come back; then stops it and removes what it made.

@@ -51,7 +51,7 @@ start)
   # oname: the <name> the caller gave, which workspace printed the folder for; --tmux-name replaces $1 just below
   oname=$1 tn=${11:-} sname=${12:-} ws=${13:-}
   [ -z "$tn" ] || { namecheck name "$1" 5; set -- "$tn" "${@:2}"; }
-  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off}
+  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-}
   # the merge below needs python3 on this host; found before anything is made
   [ -z "$csettings" ] || command -v python3 >/dev/null 2>&1 || fail "--settings needs python3 on this host to merge the caller's settings; nothing was started"
   if [ -n "$ws" ]; then
@@ -264,12 +264,14 @@ PY
     say "  remote control: ${rcline:-requested as $rcname (no banner line; check with screen)}"
   fi
   # Claude Code's screens and timings are what every check here reads, and they change between versions. tests/live.sh
-  # records the version it passed on; a version it hasn't passed on gets one line, and the start stands (it warns, never refuses)
+  # records the version it passed on; a version it hasn't passed on gets one warning, and the start stands (it warns, never refuses)
   # bounded where timeout exists, and the first line that holds a version, in case a profile prints a banner first
   tmo=""; command -v timeout >/dev/null 2>&1 && tmo="timeout 20"
   cv=$($tmo bash -lc 'claude --version' 2>/dev/null </dev/null | grep -m1 -E '[0-9]+\.[0-9]+\.[0-9]+') || cv=""
   if [ -n "$cv" ] && [ "$(cat "$STATE/live-passed-version" 2>/dev/null)" != "$cv" ]; then
-    say "  warning: tests/live.sh hasn't passed on this host's Claude Code ($cv); run: bash tests/live.sh on this host"
+    # live.sh is in the caller's plugin folder, not on the host, so the command names the host as the caller does
+    say "  warning: started anyway; tests/live.sh hasn't passed on this host's version, $cv"
+    say "  to check it, from the remote-session plugin folder on the calling machine ($callroot), run: REMOTE_SESSION_HOST=$(printf %q "$callhost") bash tests/live.sh"
   fi
   if [ -n "$prompt" ]; then QUEUED=""; paste_prompt "$prompt" retry; say "sent the prompt"; fi ;;
 cloud)

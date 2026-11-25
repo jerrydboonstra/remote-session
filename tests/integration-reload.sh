@@ -74,6 +74,9 @@ foreign() { local sock=$1 name=$2 st=$3; shift 3
 poll() { local i; for i in $(seq 1 150); do "$@" && return 0; sleep 0.1; done; return 1; }   # poll
 # pane <socket> <session>: what the pane shows (tmux -u: without a UTF-8 locale tmux writes ❯ as _)
 pane() { tmux -u ${1:+-L "$1"} capture-pane -p -t "=$2:" 2>/dev/null; }
+# idle1said: reload --all's line for idle1 and what its pane shows, on one line, for a failure to carry
+# (integration-reload fails on idle1 under load now and then, cause not yet known)
+idle1said() { printf '[%s] pane [%s]' "$(grep '^idle1' <<<"$out" || echo 'no idle1 line')" "$(pane "" rs-idle1 | grep -v '^[[:space:]]*$' | tail -6 | tr '\n' '|')"; }
 # drawn <socket> <session>: the fake claude has drawn its first screen (its prompt box)
 drawn() { pane "$1" "$2" | grep -q '❯'; }
 # shows <socket> <session> <text>: the pane shows that text
@@ -92,7 +95,7 @@ sent() { [ -f "$t/log-$1" ] || { echo 0; return; }; grep -c '^/reload-plugins$' 
 echo "== reload <name>: an idle session with an empty prompt"
 own idle1 idle; poll idles idle1 || bad "idle1 never read idle"
 out=$(rs reload idle1); rc=$?
-[ "$rc" = 0 ] && grep -q '^idle1: reloaded$' <<<"$out" && [ "$(sent idle1)" = 1 ] && ok "reloaded, and typed once" || bad "exit $rc: $out (sent $(sent idle1))"
+[ "$rc" = 0 ] && grep -q '^idle1: reloaded$' <<<"$out" && [ "$(sent idle1)" = 1 ] && ok "reloaded, and typed once" || bad "exit $rc: $out (sent $(sent idle1)) $(idle1said)"
 
 echo "== reload <name> will not type over a draft or into a dialog (mid-turn is the hand-busy pane below, read by its screen)"
 why() { case $1 in draft) echo "a draft is in the prompt" ;; *) echo "a dialog is open" ;; esac; }
@@ -123,7 +126,7 @@ for i in $(seq 1 60); do
 poll alldrawn "" hand-idle hand-busy hand-draft hand-version && poll shows "" hand-dialog "Esc to cancel" && poll alldrawn other other-idle || bad "a foreign session never drew its screen"
 out=$(rs reload --all); rc=$?
 echo "$out" | sed 's/^/    | /'
-grep -q '^idle1: reloaded$' <<<"$out" && ok "its own idle session is reloaded" || bad "idle1 line"
+grep -q '^idle1: reloaded$' <<<"$out" && ok "its own idle session is reloaded" || bad "idle1 line: $(idle1said)"
 grep -q '^hand-idle:[0-9.]*: reloaded$' <<<"$out" && [ "$(sent hand-idle)" = 1 ] && ok "a session it didn't start is reloaded, once" || bad "hand-idle: sent $(sent hand-idle)"
 grep -q '^hand-busy:[0-9.]*: skipped' <<<"$out" && [ "$(sent hand-busy)" = 0 ] && ok "a busy one it didn't start is skipped" || bad "hand-busy"
 grep -q '^hand-draft:[0-9.]*: skipped.*a draft is in the prompt' <<<"$out" && [ "$(sent hand-draft)" = 0 ] && ok "a draft it didn't start is left alone" || bad "hand-draft"
@@ -218,6 +221,7 @@ out=$(TZ=America/Los_Angeles rs reload --all --no-default --socket third); rc=$?
 grep -q '^\[third\] hand-day:[0-9.]*: reloaded$\|hand-day:[0-9.]* \[third\]: reloaded$' <<<"$out" && [ "$(sent hand-day)" = 1 ] && ok "a 10:00 AM done line in US Pacific time is idle, and reloaded" || bad "hand-day: sent $(sent hand-day): $out"
 grep -q 'hand-type.*someone typed during the reload' <<<"$out" && [ "$(sent hand-type)" = 0 ] && [ "$rc" = 5 ] && ok "a character typed after the paste: not sent, said, exit 5" || bad "hand-type: exit $rc, sent $(sent hand-type): $out"
 grep -q 'hand-type.*box=\[/reload-pluginsx\]' <<<"$out" && ok "the give-up line shows what the box held" || bad "hand-type: no box=[/reload-pluginsx] in: $out"
-[ "$took" -lt 5 ] && ok "the hand-typed give-up ends in about a second (the whole reload --all took ${took}s; the bar is 5s so load cannot flake it)" || bad "reload --all on the third server took ${took}s"
+# the bar is the paste wait's own cap (30s): a give-up that waited it out takes at least that, and load alone has taken 9s here
+[ "$took" -lt 30 ] && ok "the hand-typed give-up does not wait out the 30s cap (the whole reload --all took ${took}s)" || bad "reload --all on the third server took ${took}s"
 
 rs_summary

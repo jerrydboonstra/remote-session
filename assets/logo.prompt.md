@@ -9,9 +9,9 @@ Save it as ./try-3.png. Reply with the file path only.
 
 ---
 
-This is round 5's try-3, chosen by Jerry on 2026-11-19.
+This is the prompt that drew the current logo, on 2026-11-19.
 
-- try-3.png sha256: 79f7b853df884bd55a59add1ba2c8e2b6a704bcf1a113d46f82a39e1176c1e41 (1254x1254)
+- generated image sha256: 79f7b853df884bd55a59add1ba2c8e2b6a704bcf1a113d46f82a39e1176c1e41 (1254x1254)
 - resize: 1024 px wide with Pillow LANCZOS, saved as PNG with optimize=True
 - new logo.png sha256: 4d21c32f6e03cfbba078fda78f2efbbecabadd1ad2acbaed278f1d26186bd876
 
@@ -19,13 +19,13 @@ This is round 5's try-3, chosen by Jerry on 2026-11-19.
 
 ## logo-dark.png (dark-mode logo)
 
-logo-dark.png is logo.png shrunk to 80% (819 px, LANCZOS) and centred on a black 1024x1024 canvas, then faded with a radial mask: opaque out to r=410, a smoothstep fade to transparent by r=511. README.md shows it in dark mode through a `<picture>` source; light mode uses logo-light.png (below).
+logo-dark.png is logo.png shrunk to 80% (819 px, LANCZOS) and centred on a black 1024x1024 canvas, then faded with a radial mask: opaque out to r=410, a smoothstep fade to transparent by r=511. README.md shows it in GitHub's dark mode, through an image whose link ends `#gh-dark-mode-only`; light mode uses logo-light.png (below).
 
 - made: 2026-11-22, with Pillow 13.0.0 (no image generation); the output is byte-identical only with the same Pillow
 - input: logo.png sha256 4d21c32f6e03cfbba078fda78f2efbbecabadd1ad2acbaed278f1d26186bd876
 - logo-dark.png sha256: b9473d6e22c77e99606954b666aa8bc9edddc6549f4867dae539ec5334125112 (1024x1024 RGBA)
 
-The script is the block below: write it to a temporary file and run it from this folder with Pillow, `python3 /tmp/make_dark.py logo.png logo-dark.png`.
+The script is the block below: save it as make_dark.py and run it from this folder with Pillow, `python3 make_dark.py logo.png logo-dark.png`.
 
 ```python
 # Builds logo-dark.png from logo.png: the logo shrunk to 80%, centred on black, then a radial fade to transparent.
@@ -58,14 +58,14 @@ canvas.save(sys.argv[2], optimize=True)
 
 ## logo-light.png (light-mode logo)
 
-logo-light.png is the light-mode counterpart of logo-dark.png. Its source is round 6's try-3, chosen by Jerry on 2026-11-22: an image-model edit of logo.png that keeps the same glasses and puts them on a glossy white surface against a pure white background (the edit prompt asked for a slightly warm off-white frame with gentle grey shading on its edges, so the frame stands out from the white). try-3.png is not kept in this folder; to make it again, give logo.png to an image model with that edit request. The file used here has sha256 b8aa1e4023ab0e810f22cbee8284e01fc89f1570f7f2d95579f1f62269e1ad99.
+logo-light.png is the light-mode counterpart of logo-dark.png. Its source is an image-model edit made on 2026-11-22 of logo.png that keeps the same glasses and puts them on a glossy white surface against a pure white background (the edit prompt asked for a slightly warm off-white frame with gentle grey shading on its edges, so the frame stands out from the white). The edited picture (called try-3.png below) is not kept in this folder; to make it again, give logo.png to an image model with that edit request. The file used here has sha256 b8aa1e4023ab0e810f22cbee8284e01fc89f1570f7f2d95579f1f62269e1ad99.
 
-The picture is try-3 shrunk to 80% (819 px, LANCZOS) and centred on a white 1024x1024 canvas (white, because a black canvas would draw a grey ring on a white page). Every pixel whose R, G and B are all 250 or more is then set to pure white, so the faint edge of the picture's own background cannot show as a disc. Last comes the same radial fade as logo-dark.png: opaque out to r=410, a smoothstep fade to transparent by r=511. README.md shows it in light mode through a `<picture>` source.
+The picture is try-3 shrunk to 80% (819 px, LANCZOS) and centred on a white 1024x1024 canvas (white, because a black canvas would draw a grey ring on a white page). Every pixel whose R, G and B are all 250 or more is then set to pure white, so the faint edge of the picture's own background cannot show as a disc. Last comes the same radial fade as logo-dark.png: opaque out to r=410, a smoothstep fade to transparent by r=511. README.md shows it in GitHub's light mode, through an image whose link ends `#gh-light-mode-only`.
 
 - made: 2026-11-22, with Pillow 13.0.0 (no image generation in this step); the output is byte-identical only with the same Pillow
 - logo-light.png sha256: 3d65460eccfbbfb6cea742580aa1c2de8a15565b24b59e7dafc67728ff75dd1b (1024x1024 RGBA)
 
-The script is the block below: write it to a temporary file and run it from this folder with Pillow, `python3 /tmp/make_light.py try-3.png logo-light.png`.
+The script is the block below: save it as make_light.py and run it from this folder with Pillow, `python3 make_light.py try-3.png logo-light.png`.
 
 ```python
 # Builds logo-light.png from try-3.png: shrunk to 80% and centred on white, near-white lifted to pure white, then a radial fade to transparent.

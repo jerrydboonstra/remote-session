@@ -16,6 +16,8 @@ mkdir -p "$HOME/runs" "$HOME/.local/state/remote-session" "$t/bin"
 # the session's login shell (bash -l) must still find the fake claude
 echo "export PATH=$t/bin:\$PATH" > "$HOME/.bash_profile"
 rs_trust_stub
+# the fake claude's version counts as one live.sh passed on, so start adds no version warning to the output the checks below read
+echo "9.9.9 (fake)" > "$HOME/.local/state/remote-session/live-passed-version"
 
 rs_fake_ssh
 # a fake claude: as a session it records its arguments, logs the SessionStart event the hooks would and draws a prompt and a mode line

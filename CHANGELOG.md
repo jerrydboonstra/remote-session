@@ -1,5 +1,15 @@
 # remote-session changelog
 
+## 0.5.21 (2026-11-25)
+
+### Commands
+
+- When `start` meets a Claude Code version the live check hasn't covered, its warning now says the session did start, and gives the command, with its host and plugin folder, to run the live check.
+
+### Tests and docs
+
+- Tests and docs no longer name tools or paths the plugin doesn't ship, and `run-tests.sh` no longer warns about a missing guard.
+
 ## 0.5.20 (2026-11-23)
 
 ### Inside
@@ -12,7 +22,6 @@
 
 - The logo follows GitHub's own light or dark theme, not the device's: one image for each mode.
 - The CI badge reads "CI".
-- No release badge shows while the repository is private.
 
 ## 0.5.18 (2026-11-22)
 
@@ -64,13 +73,13 @@
 
 ## 0.5.14 (2026-11-19)
 
-- **Docs:** the README opens with CI and license badges and says what the tool saves you, and the changelog no longer points a reader at repos or dates they cannot see.
+- **Docs:** the README opens with CI and license badges and says what the tool saves you, and the changelog no longer points a reader at pages they cannot open.
 - **Docs:** the README installs by pasting one prompt into Claude Code, adds a Check your host step, brings the first run back inline, and shows a larger logo.
 - **Docs:** a new logo, six cats in 3D glasses, and a 1280 by 640 social preview picture made from it.
 
 ## 0.5.13 (2026-11-19)
 
-- **Tests:** `unit-run-tests.sh` picks its layout by where it sits and skips its guarded-mode checks, with one `skip:` line, when the plugin is its own repo, so `./run-tests.sh` passes in the exported tree.
+- **Tests:** `./run-tests.sh` passes when the plugin sits on its own, outside a larger repo.
 - **Docs:** the first-run walkthrough says where to type the commands and no longer relies on shell exports: it sets the host and socket in two files. The README count line and CONTRIBUTING's python3 line now match.
 
 ## 0.5.12 (2026-11-19)
@@ -80,8 +89,8 @@
 
 ## 0.5.11 (2026-11-18)
 
-- **`start --with-plugin` works again, as a deprecated alias** (0.5.10 made it exit 64), naming the plugin from `~/.config/remote-session/with-plugin` on the host, until the caller that still passes it stops.
-  - The file holds one line, `<name>@<marketplace>`. `start` merges it into the folder's `.claude/settings.local.json` as `enabledPlugins`, keeping every other key, and prints one deprecation line to stderr. It will be removed after the callers stop passing it.
+- **`start --with-plugin` works again, as a deprecated alias** (0.5.10 made it exit 64), naming the plugin from `~/.config/remote-session/with-plugin` on the host, until a later release removes it.
+  - The file holds one line, `<name>@<marketplace>`. `start` merges it into the folder's `.claude/settings.local.json` as `enabledPlugins`, keeping every other key, and prints one deprecation line to stderr. It will be removed in a later release.
   - With no file, a file that is not that one line, or a `settings.local.json` that is not a JSON object, it warns on stderr, changes nothing and starts as normal (exit 0). A refused start writes nothing.
 - **`reload` waits for a slow paste by what the box shows, not by the clock alone.** It used to give up `unconfirmed (someone typed during the reload ...)` after 50 polls (about 6 seconds unloaded) if `/reload-plugins` had not shown in the prompt box.
   - It now waits up to 30 seconds by the clock while the box is empty or holds part of the text, and rides out one frame of other text.
@@ -95,9 +104,9 @@
 - **Help:** `remote-session --help` (also `-h` and `help`) prints a short usage to stdout and exits 0; a bad argument still prints the full synopsis to stderr and exits 64.
 - **`start`:** `--with-plugin` is gone (it had warned since 0.4.16); a `start` given it exits 64. Name the plugin in the folder's `.claude/settings.local.json` instead.
 - **`preflight`:** works on a Mac host (the model check and the cloud send no longer need `timeout`), and fails with one line naming a missing `python3` or standard tool.
-- **Docs:** a contributing guide, a security note, issue forms, the logo, and a rewritten `SKILL.md` Setup in numbered steps; `tests/README.md` keeps dev-repo tooling in its last section.
+- **Docs:** a contributing guide, a security note, issue forms, the logo, and a rewritten `SKILL.md` Setup in numbered steps; `tests/README.md` explains how to run the tests.
 - **neckbeard:** the README links neckbeard's report for remote-session (read in part: the script is over neckbeard's file cap).
-- **Tests:** `run-tests.sh` runs every offline test and prints one line each; a test workflow runs it. `tests/unit-plain-words.sh` and `tests/unit-docs-shape.sh` keep the wording and the docs in shape.
+- **Tests:** `run-tests.sh` runs every offline test and prints one line each; a test workflow runs it. `tests/unit-docs-shape.sh` keeps the docs in shape.
 - **Wording:** the script, its docs, comments and tests no longer name the maker's own hosts, tools or session names; its header comment is shorter and opens with a section map.
 - **Fix:** `stop`, `send`, `idle` and `rc` now see Claude Code 2.1.327's "Esc to close" dialog (`/help`), so `stop` closes it and exits claude instead of killing it.
 

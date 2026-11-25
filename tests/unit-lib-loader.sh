@@ -22,7 +22,7 @@ printf '%s\n' 'echo "PROBE-1 sourced" >&2' > "$inst/lib/caller-1-probe.sh"
 printf '%s\n' 'echo "NOT-A-CALLER sourced" >&2' > "$inst/lib/host-0-probe.sh"
 
 echo "== the real tree has its lib/"
-[ -d "$src/lib" ] && ok "plugins/remote-session/lib/ exists" || bad "plugins/remote-session/lib/ is missing"
+[ -d "$src/lib" ] && ok "lib/ exists" || bad "lib/ is missing"
 [ -s "$src/lib/README.md" ] && ok "and it tracks a README.md" || bad "lib/README.md is missing or empty"
 
 echo "== the entry sources lib/caller-*.sh, in name order, and nothing else"

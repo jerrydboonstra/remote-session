@@ -11,18 +11,18 @@ are tmux sessions named `rs-<name>`, each running `claude` in a login shell, lau
 
 ```
 remote-session preflight [--model M] [--home DIR]
-remote-session start <name> <dir> --mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
+remote-session start <name> <dir> --mode P|--permission-mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
 remote-session send <name> <text> | -
 remote-session idle <name>        idle|busy|permission|exited|missing|typed|limit|dialog, exit 0|1|2|3|4|6|7|9
 remote-session clear <name> --older-than <seconds>   empty a draft left in the prompt box for that long; never waits (exit 6 while it is newer)
-remote-session rc <name> on|off [--title T]   switch Remote Control on a live session (idle, empty prompt only); <name> is the short name (t-vernon), not the tmux name (rs-t-vernon); exit 0 when already so, idle's words and codes otherwise (9 for a dialog), 5 with the reason when the screen doesn't confirm; an open menu is acted on; the rest is in sections/remote-control.md; --title (on only) names the session on claude.ai, default <host>-<name>
+remote-session rc <name> on|off [--title T]   switch Remote Control on a live session (idle, empty prompt only); <name> is the short name (review-1), not the tmux name (rs-review-1); exit 0 when already so, idle's words and codes otherwise (9 for a dialog), 5 with the reason when the screen doesn't confirm; an open menu is acted on; the rest is in sections/remote-control.md; --title (on only) names the session on claude.ai, default <host>-<name>
 remote-session rc <name> state   print on, off or unknown for a live session's Remote Control (exit 0, 1 or 2), read-only; a note after the word says when it came from the open menu or the record; missing (exit 4) when it isn't running
 remote-session approve <name> [--expect TEXT]   answer "1. Yes" to a prompt the owner said yes to; prints the dialog it approved
 remote-session deny <name>        answer it with Escape (no need to ask the owner); wait for idle before the next send
 remote-session screen <name> [--lines N] [--ghost]   --ghost adds a last line `ghost: <text>` when the prompt box holds dim text (a suggested prompt, or the dim placeholder, which looks the same)
 remote-session stop <name>
 remote-session list
-remote-session reload <name> | --all [--socket S]...   /reload-plugins to an idle session with an empty prompt; --all: every Claude Code pane on the host
+remote-session reload <name> | --all [--socket S]... [--no-default]   /reload-plugins to an idle session with an empty prompt; --all: every Claude Code pane on the host
 remote-session cloud <name> <dir> --model M [--clone URL] [--github URL] [--label TEXT] <prompt> | -
 remote-session workspace <name> <main>   where start --workspace provider-worktree would put <name>'s worktree; makes nothing
 remote-session clean <dir>        remove a worktree start --workspace made; refuses while its session runs, a process is in it, it has uncommitted or untracked files, or HEAD holds commits no remote branch has
@@ -126,7 +126,7 @@ It needs a full `claude auth login` on the host. Under token auth (`CLAUDE_CODE_
 
 ## Cloud sessions (claude.ai/code)
 
-Before starting or messaging a cloud session (`remote-session cloud`), read `sections/cloud.md`: what the folder needs, why a private repo cannot be cloned by the host, `--ref`, `--model`, `--label`, and how a cloud session reports back. The never-github list and a cloud name's refusals are there too.
+Before starting or messaging a cloud session (`remote-session cloud`), read `sections/cloud.md`: what the folder needs, why a private repo cannot be cloned by the host, `--clone`, `--github`, `--model`, `--label`, and how a cloud session reports back. The never-github list and a cloud name's refusals are there too.
 
 ## Checks
 

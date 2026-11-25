@@ -88,7 +88,7 @@ remote-session: run Claude Code sessions in tmux on another machine, or on claud
 
 Usage: remote-session <command> [arguments]
 
-  preflight [--model M]          check the host: tmux, claude, login, folder trust, the model
+  preflight [--model M] [--home D]  check the host: tmux, claude, login, folder trust, the model
   start <name> <dir> --mode P    start a session in <dir> (--mode is required)
   send <name> <text> | -         type a message into a session
   idle <name>                    print its state: idle, busy, permission, exited, missing, ...

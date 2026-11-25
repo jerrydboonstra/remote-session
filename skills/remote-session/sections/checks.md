@@ -7,6 +7,8 @@ send, busy, idle, permission, multi-line, stop from each state, the refusals, an
 catching a wrong model, a missing token and missing folder trust, plus approve, deny, a hand
 interrupt, the mode check and an unreachable host. Run it after changing the script, and whenever a host's Claude Code updates: a passing run records the host's `claude --version` in `~/.local/state/remote-session/live-passed-version`, and `start` prints one warning, never a refusal, when the host's version isn't the recorded one. `tests/cloud-live.sh` starts one real cloud session with `--clone` and `--github` and waits for its push to reach GitHub (set `REMOTE_SESSION_CLOUD_GITHUB` to a repo the Claude GitHub App is on). Run it after changing `cloud`.
 
+To run it against another host, from the remote-session plugin folder on the calling machine: `REMOTE_SESSION_HOST=<host> bash tests/live.sh`. `start`'s warning names that command with its host.
+
 Offline, with no host and no network:
 - `tests/unit-local-args.sh` (what the local side refuses before ssh, with `--model`, `--advisor`, `--title` and `--resume` among it, the synopsis against the parser, the approve wording, the capabilities list)
 - `tests/unit-tm-guard.sh` (the tmux door's refusals, lifted out of the script)
@@ -30,8 +32,8 @@ Offline too, with a fake claude and ssh in a throwaway tmux server:
 - `tests/unit-workspace-capabilities.sh` (the workspace setting and what `capabilities` prints)
 - `tests/functional-workspace.sh` (`workspace`, `clean` and `start --workspace provider-worktree` against a throwaway base clone)
 
-The scripts not named here (the rest of `tests/` but `live.sh` and `cloud-live.sh`) are offline too, and `make test PLUGIN=remote-session` runs them all. `tests/unit-stop-deny.sh` drives `stop`'s way out and `deny` against a scripted claude (tmux and the screen faked, no server), and `tests/unit-input-text.sh` reads the prompt box on crafted screens. `tests/unit-turn-ended.sh` and `tests/unit-input-text.sh` run here only, with no ssh; to check a host's screens, run them on that host.
+The scripts not named here (the rest of `tests/` but `live.sh` and `cloud-live.sh`) are offline too, and `bash run-tests.sh` runs them all. `tests/unit-stop-deny.sh` drives `stop`'s way out and `deny` against a scripted claude (tmux and the screen faked, no server), and `tests/unit-input-text.sh` reads the prompt box on crafted screens. `tests/unit-turn-ended.sh` and `tests/unit-input-text.sh` run here only, with no ssh; to check a host's screens, run them on that host.
 
-`tests/live.sh` runs on host `local`, and runs its sessions on a tmux server of its own unless `REMOTE_SESSION_TMUX_SOCKET` names one (`RS_LIVE_DEFAULT_SERVER=1` for the default server). A reviewer's own test does the same: never the default server or a caller's. Every offline test is named for its tier, `unit-`, `integration-` or `functional-`, and `tests/README.md` says what belongs in each: a unit test starts no tmux, ssh or claude, real or fake, and `tools/unit-guard` fails one that does. The unit tier runs first, and `tools/test-parallel --tier <tier>` runs one tier alone.
+`tests/live.sh` runs on host `local`, and runs its sessions on a tmux server of its own unless `REMOTE_SESSION_TMUX_SOCKET` names one (`RS_LIVE_DEFAULT_SERVER=1` for the default server). A reviewer's own test does the same: never the default server or a caller's. Every offline test is named for its tier, `unit-`, `integration-` or `functional-`, and `tests/README.md` says what belongs in each: a unit test starts no tmux, ssh or claude, real or fake, and the unit-tier check fails one that does. `bash run-tests.sh` runs the unit tier first.
 
 A new offline test sources `tests/lib/common.sh` for the setup the tests share (the ok and bad counters, the temp dir and its trap, the claude.json stub, the fake ssh and the closing summary) rather than copying it; its header lists each helper.

@@ -2,7 +2,7 @@
 
 Read this before using `rc <name> on|off|state`, or when it answers `dialog`, `unknown` or "was off".
 
-`rc` takes the short name `start` was given (`t-vernon`), not the tmux name (`rs-t-vernon`; that answers `missing`).
+`rc` takes the short name `start` was given (`review-1`), not the tmux name (`rs-review-1`; that answers `missing`).
 
 **Where the state comes from.** In this order: an open Remote Control menu (it proves Remote Control is on), then the newest state line on the screen (the banner's ` · /rc` ending, `/remote-control is active`, `Remote Control disconnected.`), then the record. A banner scrolls away in a long session, so the screen often says nothing.
 

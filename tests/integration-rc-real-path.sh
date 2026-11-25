@@ -11,7 +11,7 @@
 # record is "record off, really on", which no real path leaves behind.
 # Meant for a Linux host through a slot; it is skipped (exit 2) without tmux. Not for a Mac's own tmux server.
 # The script under test is ../bin/remote-session, or $RS_BIN, or an older one built from git: RS_OLD_SHA=<sha> takes
-# plugins/remote-session/bin/remote-session (and its plugin.json) at that commit into a temp tree. What the paid live run still has to
+# bin/remote-session (and its plugin.json) at that commit into a temp tree. What the paid live run still has to
 # check is only what no fake can: the real menu's bytes.
 # Usage: tests/integration-rc-real-path.sh   (RS_BIN=<path> or RS_OLD_SHA=<sha> to run an older script)
 set -uo pipefail
@@ -26,9 +26,9 @@ RS=${RS_BIN:-$here/bin/remote-session}
 if [ -z "${RS_BIN:-}" ] && [ -n "${RS_OLD_SHA:-}" ]; then
   # an older script, as the commit had it, with the plugin.json beside it (--version reads it)
   mkdir -p "$t/old/bin" "$t/old/.claude-plugin"
-  git -C "$here" show "$RS_OLD_SHA:plugins/remote-session/bin/remote-session" > "$t/old/bin/remote-session" 2>/dev/null \
+  git -C "$here" show "$RS_OLD_SHA:bin/remote-session" > "$t/old/bin/remote-session" 2>/dev/null \
     || { echo "RS_OLD_SHA $RS_OLD_SHA: can't read bin/remote-session from git"; exit 2; }
-  git -C "$here" show "$RS_OLD_SHA:plugins/remote-session/.claude-plugin/plugin.json" > "$t/old/.claude-plugin/plugin.json" 2>/dev/null || true
+  git -C "$here" show "$RS_OLD_SHA:.claude-plugin/plugin.json" > "$t/old/.claude-plugin/plugin.json" 2>/dev/null || true
   chmod +x "$t/old/bin/remote-session"; RS=$t/old/bin/remote-session
 fi
 [ -x "$RS" ] || { echo "no script to test at $RS"; exit 2; }

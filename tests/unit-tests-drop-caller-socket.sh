@@ -6,7 +6,7 @@
 # lib/common.sh is where every tmux-isolating test sets its own TMUX_TMPDIR, so it is also where the caller's REMOTE_SESSION_* settings,
 # RS_EVENTS and TMUX_PANE go. This sources common.sh with each of them set, isolates tmux and expects them gone; a value set after the call
 # survives; the no-export form leaves them; and a copy of the helper without the loop must leave them set (the bite). The names are
-# throwaway ones, never a live socket. The words below are assembled, since tools/unit-guard refuses a unit test that spells out a tmux
+# throwaway ones, never a live socket. The words below are assembled, since the unit-tier guard refuses a unit test that spells out a tmux
 # start. Offline; starts no tmux, ssh or claude.
 # Usage: tests/unit-tests-drop-caller-socket.sh
 set -uo pipefail

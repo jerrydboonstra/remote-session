@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/live/clear.sh: a live run of `remote-session clear` against a real Claude Code session, in local mode on the host it
-# runs on (a host with a logged-in claude: bash plugins/remote-session/tests/live/clear.sh). Not a module:
+# runs on (a host with a logged-in claude: bash tests/live/clear.sh). Not a module:
 # it needs a logged-in claude, and it sits outside tests/*.sh, which make test and tools/test-parallel read. Starts a
 # session, types a draft with tmux (no Enter), and checks: an empty box, typed, clear too new, clear after 5 seconds, a
 # changed draft restarting the clock, send still refusing over a draft. Waits a few seconds in all.

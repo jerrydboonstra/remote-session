@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/live/rc-menu.sh: a live run of idle and send against a real Claude Code session left in the /remote-control menu, in local
-# mode on the host it runs on (a host with a logged-in claude: bash plugins/remote-session/tests/live/rc-menu.sh).
+# mode on the host it runs on (a host with a logged-in claude: bash tests/live/rc-menu.sh).
 # Not a module: it needs a logged-in claude and a Remote Control login, and it sits outside tests/*.sh. Starts a session, switches
 # Remote Control on with `rc`, opens the menu with /remote-control, and checks: idle says dialog (exit 9), send is refused (exit 9)
 # and nothing is typed into the menu, and after Escape idle says idle. Waits a few seconds in all.

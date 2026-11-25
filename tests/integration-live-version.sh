@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# integration-live-version.sh: `remote-session start` warns, in one line, when the host's Claude Code is a version tests/live.sh has
+# integration-live-version.sh: `remote-session start` gives one warning, when the host's Claude Code is a version tests/live.sh has
 # not passed on (live.sh records the version in <state>/live-passed-version on a pass), and still starts. A fake claude
 # reports a version and a fake ssh runs the host-side script here, in a throwaway tmux server and HOME.
 # Runs offline. Usage: tests/integration-live-version.sh
@@ -27,10 +27,11 @@ chmod +x "$t/bin/ssh" "$t/bin/claude"
 rs() { "$here/bin/remote-session" "$@" 2>&1; }
 start() { rs start "$1" run --mode default --no-remote-control; }
 
-echo "== no record: one warning, naming the version and the command, and the start stands"
+echo "== no record: one warning, naming the version, saying the start stands and giving the command for this host"
 rm -f "$rec"; out=$(start norec); rc=$?
 [ "$rc" = 0 ] && grep -q 'started norec' <<<"$out" && ok "it starts" || bad "start: exit $rc: $out"
-[ "$(grep -c 'warning:' <<<"$out")" = 1 ] && grep -q '3.1.4 (Claude Code)' <<<"$out" && grep -qF 'run: bash tests/live.sh on this host' <<<"$out" && ok "one warning, with the version and the command" || bad "warning: $out"
+[ "$(grep -c 'warning:' <<<"$out")" = 1 ] && grep -qF "warning: started anyway; tests/live.sh hasn't passed on this host's version, 3.1.4 (Claude Code)" <<<"$out" && ok "one warning, saying it started and naming the version" || bad "warning: $out"
+grep -qF "from the remote-session plugin folder on the calling machine ($(cd -P "$here" && pwd)), run: REMOTE_SESSION_HOST=fake-host bash tests/live.sh" <<<"$out" && ok "the command names this host and where to run it" || bad "command: $out"
 rs stop norec >/dev/null
 
 echo "== a recorded version that matches: no warning"

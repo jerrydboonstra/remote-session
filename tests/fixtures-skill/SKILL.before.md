@@ -11,18 +11,18 @@ are tmux sessions named `rs-<name>`, each running `claude` in a login shell, lau
 
 ```
 remote-session preflight [--model M] [--home DIR]
-remote-session start <name> <dir> --mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
+remote-session start <name> <dir> --mode P|--permission-mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
 remote-session send <name> <text> | -
 remote-session idle <name>        idle|busy|permission|exited|missing|typed|limit|dialog, exit 0|1|2|3|4|6|7|9
 remote-session clear <name> --older-than <seconds>   empty a draft left in the prompt box for that long; never waits (exit 6 while it is newer)
-remote-session rc <name> on|off [--title T]   switch Remote Control on a live session (idle, empty prompt only); <name> is the short name (t-vernon), not the tmux name (rs-t-vernon); exit 0 when already so, idle's words and codes otherwise (9 for a dialog), 5 with the reason when the screen doesn't confirm; an open menu is acted on; the rest is in sections/remote-control.md; --title (on only) names the session on claude.ai, default <host>-<name>
+remote-session rc <name> on|off [--title T]   switch Remote Control on a live session (idle, empty prompt only); <name> is the short name (review-1), not the tmux name (rs-review-1); exit 0 when already so, idle's words and codes otherwise (9 for a dialog), 5 with the reason when the screen doesn't confirm; an open menu is acted on; the rest is in sections/remote-control.md; --title (on only) names the session on claude.ai, default <host>-<name>
 remote-session rc <name> state   print on, off or unknown for a live session's Remote Control (exit 0, 1 or 2), read-only; a note after the word says when it came from the open menu or the record; missing (exit 4) when it isn't running
 remote-session approve <name> [--expect TEXT]   answer "1. Yes" to a prompt the owner said yes to; prints the dialog it approved
 remote-session deny <name>        answer it with Escape (no need to ask the owner); wait for idle before the next send
 remote-session screen <name> [--lines N] [--ghost]   --ghost adds a last line `ghost: <text>` when the prompt box holds dim text (a suggested prompt, or the dim placeholder, which looks the same)
 remote-session stop <name>
 remote-session list
-remote-session reload <name> | --all [--socket S]...   /reload-plugins to an idle session with an empty prompt; --all: every Claude Code pane on the host
+remote-session reload <name> | --all [--socket S]... [--no-default]   /reload-plugins to an idle session with an empty prompt; --all: every Claude Code pane on the host
 remote-session cloud <name> <dir> --model M [--clone URL] [--github URL] [--label TEXT] <prompt> | -
 remote-session workspace <name> <main>   where start --workspace provider-worktree would put <name>'s worktree; makes nothing
 remote-session clean <dir>        remove a worktree start --workspace made; refuses while its session runs, a process is in it, it has uncommitted or untracked files, or HEAD holds commits no remote branch has
@@ -36,14 +36,14 @@ remote-session --version | version   the plugin's version, read from its manifes
 
 Do these once, in order. Steps 1 to 4 are needed; steps 5 and 6 are optional.
 
-1. **Know where it runs.** It works in Claude Code only: the plugin's top-level `bin/` keeps it out of claude.ai Chat and Cowork, which refuse a plugin that has one. Tested on Claude Code 2.1.325 (the newest screens the tests hold); older versions are untested.
+1. **Know where it runs.** It works in Claude Code only: the plugin's top-level `bin/` keeps it out of claude.ai Chat and Cowork, which refuse a plugin that has one. Tested on Claude Code 2.1.325 (the newest screens the tests hold); the README's samples come from 2.1.327; older versions are untested.
 2. **The calling machine** (the one that runs `remote-session`): bash 3.2 or newer (a Mac's stock bash works) and ssh, and python3 for `--settings`. With the host `local` it also needs tmux.
 3. **The host** (the machine the sessions run on): Linux with GNU coreutils, over ssh or as `local`; a Mac only as `local` (the machine you are on), not as an ssh host. It needs tmux, python3 and `claude` on a login shell's PATH, logged in with `claude auth login` (a claude.ai login; token auth works but has no Remote Control). `remote-session preflight` names whatever is missing. Name the host in one of two ways:
    - **An ssh destination** this machine reaches without a password prompt (`ssh -o BatchMode=yes <host> true` works). Put it in `~/.config/remote-session/host` (`$XDG_CONFIG_HOME/remote-session/host` when that is set), or set `REMOTE_SESSION_HOST`, which wins. With neither, every command that needs a host exits 64 and says so; `capabilities` and `--version` need none.
    - **Or `local`:** sessions run on this machine, with no ssh: the same commands, exit codes and state files. It works on Linux and on a Mac with tmux and python3. The folder whose trust is pre-accepted is `$REMOTE_SESSION_RUNS`, else `~/runs`; that setting is read in local mode only, since over ssh it never reaches the host.
 4. **Onboard Claude Code on the host, once.** As the host's account, run `mkdir -p ~/runs && cd ~/runs && claude`, finish the first-run screens, answer Yes to trusting the folder, and type `/exit`. Without this, a session stops at the onboarding or trust screen.
 5. **Run `remote-session preflight --model M`.** It checks tmux, python3, the standard tools it calls with no fallback (`awk sed grep tr cut head tail wc date seq sleep paste cat mkdir chmod mv rm env ps dirname basename`), `claude` on that PATH, the login, onboarding, folder trust, and that the model answers. That last check is a real model call, so it spends the plan. It works as `local` on a Mac, which has no `timeout`.
-6. **Start with `--mode default`** (Claude Code's normal mode: it asks before it uses a tool). `bypassPermissions` skips every permission prompt, so use it only when the owner asked for it.
+6. **Start with `--mode auto`** (the session works without stopping at each permission prompt). Pick `--mode default` (Claude Code's normal mode: it asks before it uses a tool) when you want each prompt to wait for you. `bypassPermissions` skips every permission prompt, so use it only when the owner asked for it.
 
 Three things that surprise people:
 
@@ -201,8 +201,8 @@ Offline too, with a fake claude and ssh in a throwaway tmux server:
 - `tests/unit-workspace-capabilities.sh` (the workspace setting and what `capabilities` prints)
 - `tests/functional-workspace.sh` (`workspace`, `clean` and `start --workspace provider-worktree` against a throwaway base clone)
 
-The scripts not named here (the rest of `tests/` but `live.sh` and `cloud-live.sh`) are offline too, and `make test PLUGIN=remote-session` runs them all. `tests/unit-stop-deny.sh` drives `stop`'s way out and `deny` against a scripted claude (tmux and the screen faked, no server), and `tests/unit-input-text.sh` reads the prompt box on crafted screens. `tests/unit-turn-ended.sh` and `tests/unit-input-text.sh` run here only, with no ssh; to check a host's screens, run them on that host.
+The scripts not named here (the rest of `tests/` but `live.sh` and `cloud-live.sh`) are offline too, and `bash run-tests.sh` runs them all. `tests/unit-stop-deny.sh` drives `stop`'s way out and `deny` against a scripted claude (tmux and the screen faked, no server), and `tests/unit-input-text.sh` reads the prompt box on crafted screens. `tests/unit-turn-ended.sh` and `tests/unit-input-text.sh` run here only, with no ssh; to check a host's screens, run them on that host.
 
-`tests/live.sh` runs on host `local`, and runs its sessions on a tmux server of its own unless `REMOTE_SESSION_TMUX_SOCKET` names one (`RS_LIVE_DEFAULT_SERVER=1` for the default server). A reviewer's own test does the same: never the default server or a caller's. Every offline test is named for its tier, `unit-`, `integration-` or `functional-`, and `tests/README.md` says what belongs in each: a unit test starts no tmux, ssh or claude, real or fake, and `tools/unit-guard` fails one that does. The unit tier runs first, and `tools/test-parallel --tier <tier>` runs one tier alone.
+`tests/live.sh` runs on host `local`, and runs its sessions on a tmux server of its own unless `REMOTE_SESSION_TMUX_SOCKET` names one (`RS_LIVE_DEFAULT_SERVER=1` for the default server). A reviewer's own test does the same: never the default server or a caller's. Every offline test is named for its tier, `unit-`, `integration-` or `functional-`, and `tests/README.md` says what belongs in each: a unit test starts no tmux, ssh or claude, real or fake, and the unit-tier check fails one that does. `bash run-tests.sh` runs the unit tier first.
 
 A new offline test sources `tests/lib/common.sh` for the setup the tests share (the ok and bad counters, the temp dir and its trap, the claude.json stub, the fake ssh and the closing summary) rather than copying it; its header lists each helper.

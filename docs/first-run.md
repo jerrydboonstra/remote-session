@@ -25,7 +25,7 @@ preflight on local
   ok    model haiku answers
 ```
 
-Start a session named `firstrun` in the folder `firstrun` (under `~/runs`), with a first message. `--mode` is required. It takes `auto`, `default`, `manual`, `acceptEdits`, `dontAsk`, `plan` or `bypassPermissions`. This run uses `auto`, a mode that lets the session work without stopping at each permission prompt. `start` fails when the model or account does not offer the mode you ask for; Haiku offers `auto`:
+Start a session named `firstrun` in the folder `firstrun` (under `~/runs`), with a first message. `--mode` is required. It takes `auto`, `default`, `manual`, `acceptEdits`, `dontAsk`, `plan` or `bypassPermissions`. This run uses `auto`, a mode that lets the session work without stopping at each permission prompt. Pick `default` when you want each permission prompt to wait for you. `start` fails when the model or account does not offer the mode you ask for; Haiku offers `auto`:
 
 ```
 $ remote-session start firstrun firstrun --mode auto --model haiku hello

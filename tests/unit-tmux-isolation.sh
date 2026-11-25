@@ -17,7 +17,7 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 rs_tmpdir
 unsets='^[[:space:]]*unset[^#]*\bTMUX\b'
-# the words below are assembled, since tools/unit-guard refuses a unit test that spells out a tmux start
+# the words below are assembled, since the unit-tier guard refuses a unit test that spells out a tmux start
 tm=tmux ns=new-""session
 starts="$tm new|$tm kill-server|rs_tmpdir $tm"
 # lacking <dir>: each tests/*.sh in <dir> (this file apart) that starts tmux without an unset TMUX in its first 20 lines

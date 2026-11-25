@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/live/rc-state.sh: a live run of `rc <name> state` against a real Claude Code session, in local mode on the host it runs on
-# (a host with a logged-in claude: bash plugins/remote-session/tests/live/rc-state.sh).
+# (a host with a logged-in claude: bash tests/live/rc-state.sh).
 # Not a module: it needs a logged-in claude and a Remote Control login, and it sits outside tests/*.sh. Starts a Haiku session under a
 # name unique to the run (a trap stops it on any exit), then runs and prints each command with its output and exit: rc on, state (on,
 # exit 0), rc off, state (off, exit 1), stop, and a last check that the session is gone (state says missing, exit 4).
