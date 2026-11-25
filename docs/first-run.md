@@ -2,7 +2,7 @@
 
 Run these commands in a Claude Code session that has the plugin enabled. Ask Claude to run them, or type each one after Claude Code's `!` prefix (`! remote-session idle firstrun`). A plain terminal does not have the command. Each command runs in a fresh shell, so an `export` would not reach the next one. This run keeps its settings in two files instead.
 
-This run uses the machine you are on as the host, so it needs no ssh. Sessions live on a tmux server of their own, apart from any tmux you use by hand. The output below comes from a real run. I trimmed host details from it: a log line, a warning, blank lines, the host's home folder and name, and the throwaway session name (I shortened it to `firstrun`).
+This run uses the machine you are on as the host, so it needs no ssh. Sessions live on a tmux server of their own, apart from any tmux you use by hand. The output below comes from a real run. I trimmed host details from it: a log line, a warning (the one described under the start step), blank lines, the host's home folder and name, and the throwaway session name (I shortened it to `firstrun`).
 
 Name the host and the tmux socket. The two files below replace any host and socket you set there before, so if either file exists, copy it aside first. A `REMOTE_SESSION_HOST` or `REMOTE_SESSION_TMUX_SOCKET` in your environment wins over the files.
 
@@ -18,6 +18,7 @@ Check the host first. If a line says FAIL, fix that first: "What you need" in th
 $ remote-session preflight --model haiku
 preflight on local
   ok    tmux 3.6
+  ok    python3
   ok    claude 2.1.327 (Claude Code)
   ok    logged in, claude.ai
   ok    onboarding done
@@ -32,6 +33,8 @@ $ remote-session start firstrun firstrun --mode auto --model haiku hello
 started firstrun in ~/runs/firstrun (haiku, ⏵⏵ auto mode on)
 sent the prompt
 ```
+
+On a host where `tests/live.sh` hasn't passed on that host's Claude Code version, `start` also prints a `started anyway` warning before `sent the prompt`. The session did start. Running the check it names is optional, and `tests/live.sh` makes paid calls.
 
 Ask whether it has finished. `idle` prints one word and sets the exit code to match (0 for idle, 1 for busy, other codes for the other states):
 

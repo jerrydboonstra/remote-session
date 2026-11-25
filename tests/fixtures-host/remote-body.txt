@@ -914,7 +914,7 @@ PY
   if [ -n "$cv" ] && [ "$(cat "$STATE/live-passed-version" 2>/dev/null)" != "$cv" ]; then
     # live.sh is in the caller's plugin folder, not on the host, so the command names the host as the caller does
     say "  warning: started anyway; tests/live.sh hasn't passed on this host's version, $cv"
-    say "  to check it, from the remote-session plugin folder on the calling machine ($callroot), run: REMOTE_SESSION_HOST=$(printf %q "$callhost") bash tests/live.sh"
+    say "  to check it (tests/live.sh makes paid calls), from the remote-session plugin folder on the calling machine ($callroot), run: REMOTE_SESSION_HOST=$(printf %q "$callhost") bash tests/live.sh"
   fi
   if [ -n "$prompt" ]; then QUEUED=""; paste_prompt "$prompt" retry; say "sent the prompt"; fi ;;
 cloud)

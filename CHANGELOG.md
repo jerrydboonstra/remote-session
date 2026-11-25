@@ -1,5 +1,18 @@
 # remote-session changelog
 
+## 0.5.22 (2026-11-25)
+
+### Commands
+
+- The recommended first start mode moved from `default` to `auto`, so a new session works without stopping at each permission prompt. Choose `default` to be asked.
+- The live-check warning now says that `tests/live.sh` makes paid calls.
+
+### Tests and docs
+
+- The first-run steps now explain the "started anyway" warning: the session did start, and the optional live check makes paid calls.
+- The preflight samples in the README and the first-run guide now show the `python3` line.
+- The README cleanup no longer fails when the tmux server has already exited.
+
 ## 0.5.21 (2026-11-25)
 
 ### Commands

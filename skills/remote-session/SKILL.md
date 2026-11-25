@@ -34,7 +34,7 @@ remote-session --version | version   the plugin's version, read from its manifes
 
 ## Setup
 
-Before the first use on a host, or when `preflight` fails, read `sections/setup.md`: the numbered one-time steps (what the calling machine and the host need, naming the host, onboarding Claude Code on it, the first `--mode default` start), the three things that surprise people, and the optional settings (a tmux socket, `never-github`). Start with `--mode default`; `bypassPermissions` skips every permission prompt, so use it only when the owner asked for it.
+Before the first use on a host, or when `preflight` fails, read `sections/setup.md`: the numbered one-time steps (what the calling machine and the host need, naming the host, onboarding Claude Code on it, the first `--mode auto` start), the three things that surprise people, and the optional settings (a tmux socket, `never-github`). Start with `--mode auto`; pick `--mode default` when you want each permission prompt to wait for you. `bypassPermissions` skips every permission prompt, so use it only when the owner asked for it.
 
 ## How to use it
 

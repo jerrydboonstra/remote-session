@@ -61,32 +61,8 @@ echo "$out" | grep -qE '^FAIL +integration with spaces\.sh' && ok "a spaced name
 echo "$out" | grep -qE '^FAIL +functional-plain\.sh' && ok "a non-unit test under a unit-* parent folder is run" || bad "non-unit test dropped under a unit-* parent: $out"
 [ "$rc" = 1 ] && ok "and the run exits 1" || bad "exit was $rc, wanted 1"
 
-# the helper names are built in pieces so this script holds no line the guard itself would read as a fake
-fn="rs_fake_""ssh"; sshbin="ss""h"
-g="$t/guarded"; mkdir -p "$g"
-printf '#!/usr/bin/env bash\n%s\nexit 0\n' "$fn" > "$g/unit-makes-fake.sh"
-printf '#!/usr/bin/env bash\n%s localhost true\nexit 0\n' "$sshbin" > "$g/unit-calls-ssh.sh"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$g/unit-clean.sh"
-plugin_root="$(cd "$(dirname "$0")/.." && pwd)"; top=$(cd "$plugin_root/../.." 2>/dev/null && pwd)
-if [ -n "$top" ] && [ "$top/plugins/$(basename "$plugin_root")" -ef "$plugin_root" ]; then
-echo "== the unit tier runs under the unit-tier guard"
-  out=$(bash "$runner" "$g" 2>&1); rc=$?
-  echo "$out" | grep -qE '^FAIL +unit-makes-fake\.sh' && ok "a unit test that makes a fake ssh prints FAIL" || bad "the fake-ssh unit test was not failed: $out"
-  echo "$out" | grep -q 'unit tier rule' && ok "the FAIL shows the guard's unit tier rule line" || bad "no unit tier rule line: $out"
-  echo "$out" | grep -qE '^FAIL +unit-calls-ssh\.sh' && ok "a unit test that runs ssh prints FAIL" || bad "the ssh-calling unit test was not failed: $out"
-  echo "$out" | grep -qE '^ok +unit-clean\.sh' && ok "a clean unit test still prints ok" || bad "the clean unit test did not print ok: $out"
-  [ "$rc" = 1 ] && ok "and the run exits 1" || bad "exit was $rc, wanted 1"
-else
-  echo "skip: guarded mode needs the plugin inside a larger repo that has the unit guard"
-fi
-echo "== with no guard folder two levels up (the plugin on its own) the unit tier runs on plain bash, and prints no warning line"
-alone="$t/alone/plugin"; mkdir -p "$alone" "$t/alone/tests"; cp "$runner" "$alone/run-tests.sh"
-# only the two that start nothing: with no guard the ssh-calling one would really run ssh
-cp "$g/unit-makes-fake.sh" "$g/unit-clean.sh" "$t/alone/tests/"
-out=$(bash "$alone/run-tests.sh" "$t/alone/tests" 2>&1); rc=$?
-echo "$out" | grep -qi 'not found' && bad "the run prints a 'not found' line: $out" || ok "it prints no 'not found' line"
-echo "$out" | grep -qi 'guard' && bad "the run mentions a guard: $out" || ok "and no line about a guard"
-echo "$out" | grep -qE '^ok +unit-makes-fake\.sh' && ok "the fake-ssh unit test runs on plain bash there" || bad "unguarded run did not pass the fake-ssh unit test: $out"
+echo "== the runner names no tools/ file, which a published copy lacks"
+grep -nE 'tools/|unit-guard' "$runner" >/dev/null && bad "run-tests.sh names a file under tools/: $(grep -nE 'tools/|unit-guard' "$runner" | cut -c1-80)" || ok "it names none"
 
 echo "== the call sites run it"
 root="$(cd "$(dirname "$0")/.." && pwd)"
