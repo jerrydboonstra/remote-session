@@ -1,6 +1,6 @@
 # 🔍 remote-session-dev
 
-`2026-11-25` · [jerrydboonstra/remote-session-dev](https://github.com/jerrydboonstra/remote-session-dev) 0.5.22 @ `befd94e + uncommitted changes` · made by neckbeard 2.0.3
+`2026-11-25` · [jerrydboonstra/remote-session-dev](https://github.com/jerrydboonstra/remote-session-dev) 0.5.23 @ `d93f57e + uncommitted changes` · made by neckbeard 2.0.3
 
 **Contents**
 
@@ -44,10 +44,10 @@ The colours follow written rules. Each is checked top to bottom, and the first m
 
 🟢 read in full · 🟡 partly read · 🔴 something unread
 
-<details><summary>🟢 <b>Injects</b> · 1 skill · ~4821 tokens on demand · ~579 chars of skill descriptions every session · hook text read in full</summary>
+<details><summary>🟢 <b>Injects</b> · 1 skill · ~4851 tokens on demand · ~579 chars of skill descriptions every session · hook text read in full</summary>
 
 - Skills:
-  - remote-session: description every session (579 chars); the file on demand (19287 bytes, ~4821 tokens)
+  - remote-session: description every session (579 chars); the file on demand (19405 bytes, ~4851 tokens)
 - Rule files: none
 - Hook-injected text: none
 
@@ -89,15 +89,15 @@ The colours follow written rules. Each is checked top to bottom, and the first m
 
 </details>
 
-<details><summary>🟢 <b>Source</b> · plugin · remote-session 0.5.22 from plugin.json · commit befd94e · no marketplace</summary>
+<details><summary>🟢 <b>Source</b> · plugin · remote-session 0.5.23 from plugin.json · commit d93f57e · no marketplace</summary>
 
 - Kind: plugin
 - Name: remote-session (from plugin.json)
-- Version: 0.5.22 (from plugin.json)
+- Version: 0.5.23 (from plugin.json)
 - plugin.json:
   - name and version, shown above
 - Marketplace: none
-- Commit: befd94e + uncommitted changes
+- Commit: d93f57e + uncommitted changes
 
 </details>
 
@@ -127,7 +127,7 @@ Load timing is how Claude Code loads skills, not measured here. Tokens are estim
 
 <details><summary><b>Scope and size of changes</b> · 2 · "This plugin is remote-session's one home; a caller carries …"</summary>
 
-- "This plugin is remote-session's one home; a caller carries no copy of its own." `skills/remote-session/SKILL.md:109`
+- "This plugin is remote-session's one home; a caller carries no copy of its own." `skills/remote-session/SKILL.md:110`
 - "It always ends off. \`rc on\` still trusts a record of on and says "already on" without sending anything." `skills/remote-session/sections/remote-control.md:13`
 
 </details>
@@ -135,11 +135,11 @@ Load timing is how Claude Code loads skills, not measured here. Tokens are estim
 <details><summary><b>Tests</b> · 14 · "**`typed` (exit 6) is an idle session whose prompt box hold…"</summary>
 
 - "**\`typed\` (exit 6) is an idle session whose prompt box holds a draft.** \`idle\` says \`typed\` in place of \`idle\` when the box holds text this launcher did not send (the owner's half-written message; di…" `skills/remote-session/SKILL.md:63`
-- "**\`send\` refuses (exit 5) when the prompt box already holds text,** since a paste would join the owner's draft and the Enter would send both. The message says a draft is there and how long it is, not…" `skills/remote-session/SKILL.md:83`
-- "**Interrupts fire no hook** (Esc, Ctrl-C, a prompt denied by hand or by \`deny\`, which logs a \`Denied\` event). When the last event is a busy or \`Denied\` one at least 5 seconds old, or a permission one…" `skills/remote-session/SKILL.md:95`
-- "**\`start\` passes \`--remote-control\` only when you pass \`--remote-control\`** (since 0.4.6; before it was the other way round, and every probe and test session sent the owner a "ready" notice). \`--no-r…" `skills/remote-session/SKILL.md:121`
-- "A session another session drives, a measured run and every probe or test session leave it off." `skills/remote-session/SKILL.md:123`
-- "**Anyone writing tests or reviewing code: never point the script or a test at a host's real tmux server.** Before writing or running tests, or reviewing a change to the script, read \`sections/checks.…" `skills/remote-session/SKILL.md:133`
+- "**\`send\` refuses (exit 5) when the prompt box already holds text,** since a paste would join the owner's draft and the Enter would send both. The message says a draft is there and how long it is, not…" `skills/remote-session/SKILL.md:84`
+- "**Interrupts fire no hook** (Esc, Ctrl-C, a prompt denied by hand or by \`deny\`, which logs a \`Denied\` event). When the last event is a busy or \`Denied\` one at least 5 seconds old, or a permission one…" `skills/remote-session/SKILL.md:96`
+- "**\`start\` passes \`--remote-control\` only when you pass \`--remote-control\`** (since 0.4.6; before it was the other way round, and every probe and test session sent the owner a "ready" notice). \`--no-r…" `skills/remote-session/SKILL.md:122`
+- "A session another session drives, a measured run and every probe or test session leave it off." `skills/remote-session/SKILL.md:124`
+- "**Anyone writing tests or reviewing code: never point the script or a test at a host's real tmux server.** Before writing or running tests, or reviewing a change to the script, read \`sections/checks.…" `skills/remote-session/SKILL.md:134`
 - "**Anyone writing tests or reviewing code: never point the script or a test at a host's real tmux server.** Run the offline tests (each integration and functional test makes a throwaway server under i…" `skills/remote-session/sections/checks.md:3`
 - "To run it against another host, from the remote-session plugin folder on the calling machine: \`REMOTE_SESSION_HOST=&lt;host> bash tests/live.sh\`. \`start\`'s warning names that command with its host." `skills/remote-session/sections/checks.md:10`
 - "\`tests/integration-idle-limit.sh\` (\`limit\`, exit 7)" `skills/remote-session/sections/checks.md:25`
@@ -151,10 +151,9 @@ Load timing is how Claude Code loads skills, not measured here. Tokens are estim
 
 </details>
 
-<details><summary><b>Code style and comments</b> · 4 · "**`--title T` names the session in Remote Control** (it app…"</summary>
+<details><summary><b>Code style and comments</b> · 3 · "**`--title T` names the session in Remote Control** (it app…"</summary>
 
 - "**\`--title T\` names the session in Remote Control** (it applies with \`--remote-control\`; one nonempty line; an empty or multi-line one is exit 64). Without it the name is \`&lt;host>-&lt;name>\`. A launcher …" `skills/remote-session/SKILL.md:50`
-- "**Slash commands** (\`/clear\`, \`/help\`) run locally and fire no prompt event, so \`send\` returns after a second with \`sent (a slash command …)\`; read the result with \`screen\`. \`send\` refuses while a di…" `skills/remote-session/SKILL.md:79`
 - "**An open menu is acted on, not refused.** \`rc off\` moves the pointer to \`Disconnect this session\` and presses Enter, and succeeds only on the disconnected line; \`rc on\` presses Escape and says it is…" `skills/remote-session/sections/remote-control.md:11`
 - "One line per session: \`reloaded\`, \`skipped (...; retry later)\`, \`not Claude Code\`, or \`unconfirmed\` (typed once, never again: read it with \`screen\`). \`reload &lt;name>\` exits 0 reloaded, 1 skipped, 5 un…" `skills/remote-session/sections/session-details.md:4`
 
@@ -162,7 +161,7 @@ Load timing is how Claude Code loads skills, not measured here. Tokens are estim
 
 <details><summary><b>Commits and git</b> · 3 · "Name the launcher only in `.git/config` or an environment v…"</summary>
 
-- "Name the launcher only in \`.git/config\` or an environment variable, never in a committed file." `skills/remote-session/SKILL.md:116`
+- "Name the launcher only in \`.git/config\` or an environment variable, never in a committed file." `skills/remote-session/SKILL.md:117`
 - "**\`send\` works by name** (\`claude -p … --cloud &lt;id>\`, no tmux) and returns once the message is sent. **No reply comes back.** A session reports by pushing to git (a branch or a shared file), so tell …" `skills/remote-session/sections/cloud.md:11`
 - "\`clean &lt;dir>\` removes it with \`git worktree remove\` (never \`--force\`), and prints \`kept &lt;dir>: &lt;why>\` and exits 5 while its session runs, a process is in it, it has uncommitted or untracked files, or…" `skills/remote-session/sections/start-options.md:10`
 
@@ -174,9 +173,10 @@ Load timing is how Claude Code loads skills, not measured here. Tokens are estim
 
 </details>
 
-<details><summary><b>Reviews and audits</b> · 3 · "**`--allow RULE` grants one permission rule to that session…"</summary>
+<details><summary><b>Reviews and audits</b> · 4 · "**`--allow RULE` grants one permission rule to that session…"</summary>
 
 - "**\`--allow RULE\` grants one permission rule to that session only**, such as \`--allow 'Bash(make test)'\`, and repeats. It goes in the session's own settings file as \`permissions.allow\`, so nothing in …" `skills/remote-session/SKILL.md:49`
+- "**Slash commands** (\`/clear\`, \`/help\`) run locally and fire no prompt event, so \`send\` returns after a second with \`sent (a slash command …)\`; read the result with \`screen\`. \`send\` refuses while a di…" `skills/remote-session/SKILL.md:79`
 - "A reviewer's own test does the same: never the default server or a caller's." `skills/remote-session/sections/checks.md:37`
 - "\`rc\` takes the short name \`start\` was given (\`review-1\`), not the tmux name (\`rs-review-1\`; that answers \`missing\`)." `skills/remote-session/sections/remote-control.md:5`
 
@@ -189,7 +189,7 @@ Load timing is how Claude Code loads skills, not measured here. Tokens are estim
 - "**No default model.** \`start\` and \`preflight\` use \`--model\`, else \`$REMOTE_SESSION_MODEL\`; with neither they pass no \`--model\` to claude, so the session runs on the default a session started by hand …" `skills/remote-session/SKILL.md:53`
 - "**Less common start options are in \`sections/start-options.md\`; read it before using \`--settings\`, \`--agent\`, \`--advisor\`, \`--tmux-name\`, \`--session-name\` or \`--workspace provider-worktree\` (and \`cle…" `skills/remote-session/SKILL.md:54`
 - "**\`limit\` (exit 7) is a session stopped at its usage limit.** A turn cut off by a limit fires no hook and draws no done line, so this one is read from the screen: the last line above the prompt box i…" `skills/remote-session/SKILL.md:64`
-- "Before starting or messaging a cloud session (\`remote-session cloud\`), read \`sections/cloud.md\`: what the folder needs, why a private repo cannot be cloned by the host, \`--clone\`, \`--github\`, \`--mode…" `skills/remote-session/SKILL.md:129`
+- "Before starting or messaging a cloud session (\`remote-session cloud\`), read \`sections/cloud.md\`: what the folder needs, why a private repo cannot be cloned by the host, \`--clone\`, \`--github\`, \`--mode…" `skills/remote-session/SKILL.md:130`
 - "\`tests/live.sh\` in the plugin runs every command live on Haiku unless \`REMOTE_SESSION_MODEL\` names another (about a minute, cents): start, send, busy, idle, permission, multi-line, stop from each sta…" `skills/remote-session/sections/checks.md:5`
 - "\`tests/integration-start-model.sh\` (no default model)" `skills/remote-session/sections/checks.md:19`
 - "**\`--model\` is required** (\`claude -n &lt;label> --model M --ref &lt;branch> --cloud\`): an alias such as \`opus\` or \`sonnet\`, or a model id such as \`claude-opus-5-5\`. There's no default, so a session never …" `skills/remote-session/sections/cloud.md:13`
@@ -203,9 +203,9 @@ Load timing is how Claude Code loads skills, not measured here. Tokens are estim
 <details><summary><b>Replies and reporting</b> · 8 · "**Messages go in as one bracketed paste,** so a multi-line …"</summary>
 
 - "**Messages go in as one bracketed paste,** so a multi-line message is one message. \`send\` returns once the prompt event fires, so an \`idle\` straight after is truthful. Sent while the session is busy,…" `skills/remote-session/SKILL.md:72`
-- "**A text that is itself a prefix of a slash command is completed by Claude Code's menu.** \`send\` pastes the text and presses Enter, and for a bare \`/hel\` the menu picks \`/help\` on that Enter, so the …" `skills/remote-session/SKILL.md:82`
-- "**\`send\` refuses when the session is at a permission prompt,** because a paste and Enter there would answer the dialog. Read it with \`screen\`, then \`approve\` or \`deny\`. **Approve only what the owner …" `skills/remote-session/SKILL.md:84`
-- "**\`stop\`** cancels a dialog or interrupts a turn, and interrupts again, up to three times in all, when a message queued during the turn starts a new one. It clears the prompt box, sends \`/exit\`, answ…" `skills/remote-session/SKILL.md:101`
+- "**A text that is itself a prefix of a slash command is completed by Claude Code's menu.** \`send\` pastes the text and presses Enter, and for a bare \`/hel\` the menu picks \`/help\` on that Enter, so the …" `skills/remote-session/SKILL.md:83`
+- "**\`send\` refuses when the session is at a permission prompt,** because a paste and Enter there would answer the dialog. Read it with \`screen\`, then \`approve\` or \`deny\`. **Approve only what the owner …" `skills/remote-session/SKILL.md:85`
+- "**\`stop\`** cancels a dialog or interrupts a turn, and interrupts again, up to three times in all, when a message queued during the turn starts a new one. It clears the prompt box, sends \`/exit\`, answ…" `skills/remote-session/SKILL.md:102`
 - "Read this before using \`rc &lt;name> on|off|state\`, or when it answers \`dialog\`, \`unknown\` or "was off"." `skills/remote-session/sections/remote-control.md:3`
 - "**\`clear &lt;name> --older-than &lt;seconds>\` empties a stale draft, and never waits.** remote-session notes, when \`idle\` or \`clear\` reads the box, when it first saw this exact draft (a hash and a time in …" `skills/remote-session/sections/session-details.md:5`
 - "**Onboard Claude Code on the host, once.** As the host's account, run \`mkdir -p runs && cd runs && claude\`, finish the first-run screens, answer Yes to trusting the folder, and type \`/exit\`. Without …" `skills/remote-session/sections/setup.md:10`
@@ -218,8 +218,8 @@ Load timing is how Claude Code loads skills, not measured here. Tokens are estim
 - "Before the first use on a host, or when \`preflight\` fails, read \`sections/setup.md\`: the numbered one-time steps (what the calling machine and the host need, naming the host, onboarding Claude Code o…" `skills/remote-session/SKILL.md:37`
 - "**\`&lt;dir>\` is relative to \`runs\` on the host, or absolute: inside \`runs\` or anywhere below the host account's home folder** (a caller's own worktree, such as \`proj/&lt;repo>-worktrees/&lt;name>\`). \`start\` a…" `skills/remote-session/SKILL.md:42`
 - "**State comes from hooks, not the screen.** \`start\` passes the session a settings file (its own, by \`--settings\`; nothing global changes) whose hooks append each event to \`remote-session/&lt;name>.event…" `skills/remote-session/SKILL.md:57`
-- "A caller finds it as a launcher on PATH (\`remote-session\`: the plugin's \`bin/\` is on PATH while it is enabled) and passes \`--title\` to \`start\`." `skills/remote-session/SKILL.md:109`
-- "It can also name the script by absolute path." `skills/remote-session/SKILL.md:111`
+- "A caller finds it as a launcher on PATH (\`remote-session\`: the plugin's \`bin/\` is on PATH while it is enabled) and passes \`--title\` to \`start\`." `skills/remote-session/SKILL.md:110`
+- "It can also name the script by absolute path." `skills/remote-session/SKILL.md:112`
 - "**The record** is \`remote-session/&lt;name>.rc\`: \`start --remote-control\` writes \`on\`, every \`rc on\` or \`rc off\` that succeeds writes its result, and \`stop\` and a plain \`start\` remove it. \`rc state\` pri…" `skills/remote-session/sections/remote-control.md:9`
 - "**A switch made by hand is not in the record.** After one, once its screen line has scrolled away, the record can be wrong. \`rc off\` is not fooled, since it never trusts the record. \`rc on\`, or any s…" `skills/remote-session/sections/remote-control.md:15`
 - "**\`start\` writes the host's \`.claude.json\`** to accept folder trust for the start folder; a concurrent write to that file by another process can be lost." `skills/remote-session/sections/setup.md:16`
@@ -232,8 +232,8 @@ Load timing is how Claude Code loads skills, not measured here. Tokens are estim
 
 - "**\`start\` restarts claude once when it shows \`✔ Update installed · Restart to apply\`** on its first screen, before the prompt is sent, so the session runs the installed version: \`/exit\`, up to 10 s f…" `skills/remote-session/SKILL.md:51`
 - "**\`--resume ID\` starts the session on an earlier conversation** (\`claude --resume ID\`), with everything a fresh start sets up: the plain editor, prompt suggestions off, the send-confirm hooks, \`DISAB…" `skills/remote-session/SKILL.md:52`
-- "The interface is the command lines above, and the exit codes are the contract: \`idle\` exits 0 idle, 1 busy, 2 permission, 3 exited, 4 missing, 6 typed, 7 limit, 9 dialog (\`send\` and \`rc\` exit 9 too, …" `skills/remote-session/SKILL.md:112`
-- "With it on, the session is named \`--title\`, else \`&lt;host>-&lt;session>\`, so it is findable on claude.ai, and \`start\` prints the banner's remote-control line: watch for \`/rc connecting…\` becoming \`/remote…" `skills/remote-session/SKILL.md:121`
+- "The interface is the command lines above, and the exit codes are the contract: \`idle\` exits 0 idle, 1 busy, 2 permission, 3 exited, 4 missing, 6 typed, 7 limit, 9 dialog (\`send\` and \`rc\` exit 9 too, …" `skills/remote-session/SKILL.md:113`
+- "With it on, the session is named \`--title\`, else \`&lt;host>-&lt;session>\`, so it is findable on claude.ai, and \`start\` prints the banner's remote-control line: watch for \`/rc connecting…\` becoming \`/remote…" `skills/remote-session/SKILL.md:122`
 - "Run it after changing the script, and whenever a host's Claude Code updates: a passing run records the host's \`claude --version\` in \`live-passed-version\`, and \`start\` prints one warning, never a refu…" `skills/remote-session/sections/checks.md:8`
 - "Offline, with no host and no network:" `skills/remote-session/sections/checks.md:12`
 - "\`tests/unit-local-args.sh\` (what the local side refuses before ssh, with \`--model\`, \`--advisor\`, \`--title\` and \`--resume\` among it, the synopsis against the parser, the approve wording, the capabilit…" `skills/remote-session/sections/checks.md:13`
@@ -260,7 +260,7 @@ Load timing is how Claude Code loads skills, not measured here. Tokens are estim
 <details><summary><b>Safety and permissions</b> · 2 · "Sessions are tmux sessions named `rs-&lt;name&gt;`, each running …"</summary>
 
 - "Sessions are tmux sessions named \`rs-&lt;name>\`, each running \`claude\` in a login shell, launched with \`DISABLE_AUTOUPDATER=1\`. (A login shell is no longer what supplies auth: every shell gets that from…" `skills/remote-session/SKILL.md:9`
-- "**To wait for a session,** poll \`idle\` no faster than every 30 to 60 seconds; \`permission\` means it's waiting on someone, and \`limit\` that it's waiting on its usage limit to reset." `skills/remote-session/SKILL.md:93`
+- "**To wait for a session,** poll \`idle\` no faster than every 30 to 60 seconds; \`permission\` means it's waiting on someone, and \`limit\` that it's waiting on its usage limit to reset." `skills/remote-session/SKILL.md:94`
 
 </details>
 
@@ -270,9 +270,9 @@ Load timing is how Claude Code loads skills, not measured here. Tokens are estim
 - "\`&lt;name>\` is the session name alone: the one \`start\` was given, or its \`--tmux-name N\`, which later commands use instead." `skills/remote-session/SKILL.md:33`
 - "**\`rc\`'s menu, record and "was off" cases are in \`sections/remote-control.md\`; read it before using \`rc off\` on a session whose banner may have scrolled away.**" `skills/remote-session/SKILL.md:55`
 - "**\`reload\`, \`clear\` and \`screen\`'s dim-text handling are in \`sections/session-details.md\`; read it before using \`reload\`, \`reload --all\` or \`clear\`, or when \`screen\` or \`idle\` shows a draft or ghost …" `skills/remote-session/SKILL.md:56`
-- "It needs a full \`claude auth login\` on the host." `skills/remote-session/SKILL.md:125`
-- "Under token auth (\`CLAUDE_CODE_OAUTH_TOKEN\`) the banner says \`/rc failed\` and \`/usage\` shows no limit bars. \`/usage\` needs more than 5 seconds to render before a \`screen\` catches it." `skills/remote-session/SKILL.md:125`
-- "The never-github list and a cloud name's refusals are there too." `skills/remote-session/SKILL.md:129`
+- "It needs a full \`claude auth login\` on the host." `skills/remote-session/SKILL.md:126`
+- "Under token auth (\`CLAUDE_CODE_OAUTH_TOKEN\`) the banner says \`/rc failed\` and \`/usage\` shows no limit bars. \`/usage\` needs more than 5 seconds to render before a \`screen\` catches it." `skills/remote-session/SKILL.md:126`
+- "The never-github list and a cloud name's refusals are there too." `skills/remote-session/SKILL.md:130`
 - "Run it after changing \`cloud\`." `skills/remote-session/sections/checks.md:8`
 - "The host only launches it." `skills/remote-session/sections/cloud.md:3`
 - "**\`idle\`, \`approve\`, \`deny\` and \`screen\` refuse a cloud name** (exit 5): there's no API for them. \`stop\` only forgets the record. The session keeps running until it's archived on claude.ai. Cloud mac…" `skills/remote-session/sections/cloud.md:12`

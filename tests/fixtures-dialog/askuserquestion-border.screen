@@ -1,0 +1,26 @@
+
+ ▐▛███▛█   Claude Code v2.1.317
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   ~/runs/rs-cap-work
+
+⚠ A startup notice, as Claude Code draws one · /memory to free up context
+
+❯ /model
+  ⎿  Kept model as Haiku 5.5
+
+❯ Use the AskUserQuestion tool once: ask me which colour I prefer, with the two options Red and Blue. Then wait for my answer.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Colour
+
+Which colour do you prefer?
+
+❯ 1. Red
+     Choose red.
+  2. Blue
+     Choose blue.
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

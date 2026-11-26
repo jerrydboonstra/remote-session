@@ -19,7 +19,7 @@ rs_trust_stub
 # the pane's program must read as "claude" (a script would read as bash): the fake runs under a copy of bash named claude
 # (see rs_claude_copy). It logs SessionStart, draws a box whose text depends on the folder (drafted and sticky: a draft;
 # others: none), and on Ctrl-C redraws the box empty and logs it to cleared.<dir>, except sticky, which ignores Ctrl-C.
-# It stays up until stopped.
+# It quits on /exit, logging SessionEnd, so a stop doesn't sit out its wait for claude to leave; only deaf ignores /exit.
 rs_claude_copy bashcopy "$t/real/claude"
 rs_fake_claude "$t/bin/claude" "$t/real/claude" "$t/fake-claude.sh"
 export CLEARED_DIR=$t
@@ -41,7 +41,10 @@ while :; do
     echo "$(date +%s) Permission" >> "$RS_EVENTS"
     printf '\033[2J\033[H%s\n%s\n%s\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel\n' "$b" "$box" "$b"
   fi
-  sleep 0.2   # hold: the fake claude stays up until the test stops it
+  # hold: reads what is typed, so the fake stays up until a line ends in /exit
+  if [ "$d" = deaf ]; then sleep 0.2
+  elif read -r -t 0.2 line && [[ $line == */exit ]]; then echo "$(date +%s) SessionEnd" >> "$RS_EVENTS"; exit
+  fi
 done
 EOS
 rs() { out=$("$here/remote-session" "$@" 2>&1); rc=$?; }
@@ -85,7 +88,8 @@ rs clear drafted --older-than 5
 [ "$rc" = 0 ] && [ "$out" = "nothing to clear" ] && ok "an empty box: nothing to clear, exit 0" || bad "empty: exit $rc: $out"
 
 echo "== idle notes a draft's first sight, and an empty box forgets it"
-rs stop drafted >/dev/null
+rs stop drafted
+[ "$rc" = 0 ] && [ "$out" = "stopped drafted (claude exited)" ] && ok "stop: the fake claude quits on /exit, so stop does not sit out its wait" || bad "stop: exit $rc: $out"
 rs start drafted drafted --mode default --no-remote-control
 rs idle drafted
 [ "$rc" = 6 ] && [ "$out" = typed ] && [ -f "$st/drafted.draft" ] && ok "idle says typed and records the first sight" || bad "idle: exit $rc: $out"
@@ -201,5 +205,15 @@ rs start sticky sticky --mode default --no-remote-control
 rs clear sticky --older-than 0
 [ "$rc" = 5 ] && grep -q 'still in the prompt box' <<<"$out" && ! grep -q 'cleared' <<<"$out" && ! grep -q 'half typed' <<<"$out" && ok "exit 5, no 'cleared', the draft not printed" || bad "sticky: exit $rc: $out"
 rs stop sticky >/dev/null
+
+echo "== stop kills a deaf claude, one that ignores /exit"
+rs start deaf deaf --mode default --no-remote-control
+[ "$rc" = 0 ] && ok "start" || bad "start: exit $rc: $out"
+# the cap: an idle stop waits 120 polls of 0.25 s plus each poll's own screen reads, about 40 s, and up to 50 s on a loaded
+# host; a Mac without coreutils has no timeout, so the elapsed time is checked too
+cut=$(command -v timeout || command -v gtimeout || true) began=$SECONDS
+out=$(${cut:+"$cut" 90} "$here/remote-session" stop deaf 2>&1); rc=$?
+took=$((SECONDS - began))
+[ "$rc" = 0 ] && [ "$took" -le 90 ] && [ "$out" = "stopped deaf (claude didn't exit; killed)" ] && ! tmux has-session -t "=rs-deaf" 2>/dev/null && ok "stop ends it by killing the session, within 90s" || bad "deaf stop: exit $rc after ${took}s: $out"
 
 rs_summary

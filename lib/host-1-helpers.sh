@@ -190,12 +190,13 @@ input_text() {
           for (i = b[n-1] + 1; i < b[n]; i++) { s = l[i]; sub(/^([ \t]|\302\240)*(>|❯)?([ \t]|\302\240)*/, "", s); if (s != "") print s } }'
 }
 # dialog_open: any dialog (/help, a menu, a permission prompt) that Escape would close. A dialog replaces the prompt box,
-# so its hint, "Esc to cancel" or "Esc to close", is the last non-blank line of the pane; the same words quoted in the transcript
+# so its hint, "Esc to cancel" or "Esc to close", is the last non-blank line of the pane, a border line aside (a later Claude Code draws one under the
+# hint, and the dialog's own lines between the last two borders then read as a draft); the same words quoted in the transcript
 # above the prompt box are not a dialog. /remote-control's menu is one too: its hint is "Esc to continue" (or "Esc to close", 2.1.327), which rc_menu_open reads
 # debt: the last-non-blank-line placement was read from Claude Code 2.1.317 screens ("Esc to cancel") and 2.1.327's /help ("Esc to close"), tests/fixtures-dialog; upgrade: remote-session-state-redesign
 # tests/live.sh keeps its own copy of the footer words (it can't call dialog_open); tests/unit-dialog-footers.sh fails when they differ
-# (LC_ALL=C and \302\240: a line of only the no-break space Claude pads some hosts' empty prompt with counts as blank)
-dialog_open() { pane | LC_ALL=C awk '{ t = $0; gsub(/\302\240/, "", t) } t ~ /[^ \t]/ { l = $0 } END { exit l ~ /Esc to (cancel|close)/ ? 0 : 1 }' || rc_menu_open; }
+# (LC_ALL=C and \302\240: a line of only the no-break space Claude pads some hosts' empty prompt with counts as blank, and so does a line of only ─)
+dialog_open() { pane | LC_ALL=C awk '{ t = $0; gsub(/\302\240|─/, "", t) } t ~ /[^ \t]/ { l = $0 } END { exit l ~ /Esc to (cancel|close)/ ? 0 : 1 }' || rc_menu_open; }
 # idle_or_dialog: the word for a finished turn: idle, or dialog when one is open on top of it
 idle_or_dialog() { if dialog_open; then echo dialog; else echo idle; fi; }
 at_prompt() { local p; p=$(pane); grep -qE '1\. Yes' <<<"$p" && grep -q 'Esc to cancel' <<<"$p"; }

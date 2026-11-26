@@ -4,7 +4,9 @@
 # replaces the prompt box and ends the pane with its "Esc to cancel" line, so the words higher up, in the transcript, never
 # count. The four screens in fixtures-dialog/ were captured from a real Claude Code (2.1.317) on a Linux host: /help, the /model menu,
 # an AskUserQuestion prompt and a Bash permission prompt. help-2.1.327.screen is help.screen with the footer line Claude Code 2.1.327's
-# /help printed in a live run ("←/→ to switch · Esc to close"): a dialog ends in "Esc to cancel" or "Esc to close". The functions run here for real, in a fresh bash, with tmux,
+# /help printed in a live run ("←/→ to switch · Esc to close"): a dialog ends in "Esc to cancel" or "Esc to close". askuserquestion-border.screen and
+# rc-menu-continue-border.screen are those captures with the border line a later Claude Code draws under the hint (made here, not captured: the first one
+# gives the 74 bytes a live send reported as a draft). The functions run here for real, in a fresh bash, with tmux,
 # the screen and sleep faked as shell functions, so no tmux server or Claude session is used.
 # Usage: tests/unit-dialog-state.sh
 set -uo pipefail
@@ -66,7 +68,15 @@ check "askuserquestion, a PreToolUse older than 5 s" "$(state_of "$FX/askuserque
 printf '❯ do it\n  ✻ Worked for 2s · done 11:59 PM\n\n%s\n Some menu\n%s\n  Esc to cancel\n\302\240\n' "$B" "$B" > "$t/nbsp-menu.screen"
 check "a menu followed by a no-break-space-only line" "$(state_of "$t/nbsp-menu.screen" Stop)" dialog
 
+echo "== a border line under the dialog's hint does not hide the dialog"
+check "askuserquestion with a border under its hint, last event Stop" "$(state_of "$FX/askuserquestion-border.screen" Stop)" dialog
+check "the same, last event SessionStart" "$(state_of "$FX/askuserquestion-border.screen" SessionStart)" dialog
+check "the /remote-control menu with a border under its hint" "$(state_of "$FX/rc-menu-continue-border.screen" Stop)" dialog
+
 echo "== a dialog is read only where Claude Code draws one"
+# the words above a prompt box that has nothing under it: skipping the box's border must not reach past the box
+printf '❯ what does it say\n⏺ The dialog ends with "Esc to cancel", so look for those words.\n  ✻ Worked for 2s · done 11:59 PM\n\n%s\n❯ \n%s\n' "$B" "$B" > "$t/quoted-bare.screen"
+check "Esc to cancel quoted above a prompt box with no line under it" "$(state_of "$t/quoted-bare.screen" Stop)" idle
 check "Esc to cancel quoted in the transcript above the prompt box, last event Stop" "$(state_of "$t/quoted.screen" Stop)" idle
 check "the same, no hook log" "$(state_of "$t/quoted.screen" none)" idle
 check "an idle screen" "$(state_of "$t/idle.screen" Stop)" idle
@@ -88,6 +98,7 @@ EOF
 }
 check "rc_menu_open on the menu, Continue selected" "$(menu_open "$FX/rc-menu-continue.screen")" open
 check "rc_menu_open on the menu, Disconnect selected" "$(menu_open "$FX/rc-menu-disconnect.screen")" open
+check "rc_menu_open on the menu with a border under its hint" "$(menu_open "$FX/rc-menu-continue-border.screen")" open
 check "rc_menu_open on the menu's words quoted above the prompt box" "$(menu_open "$t/quoted-menu.screen")" closed
 check "rc_menu_open on an idle screen" "$(menu_open "$t/idle.screen")" closed
 # the hint alone, without the menu's own line, is not the menu

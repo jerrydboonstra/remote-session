@@ -1,5 +1,11 @@
 # remote-session changelog
 
+## 0.5.23 (2026-11-26)
+
+### Commands
+
+- `send` and `idle` now see a dialog that has a border line under its hint, so `send` reports the open dialog instead of a draft you never typed.
+
 ## 0.5.22 (2026-11-25)
 
 ### Commands

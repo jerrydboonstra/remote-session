@@ -22,6 +22,7 @@ rs_fake_claude "$t/bin/claude" <<EOS
 #!/usr/bin/env bash
 case "\${1:-}" in --version) echo "9.9.9 (fake)"; exit ;; auth) echo '{"loggedIn": true, "authMethod": "fake"}'; exit ;; -p) echo OK; exit ;; esac
 echo "\$(date +%s) SessionStart" >> "\$RS_EVENTS"
+if [ "\$(basename "\$PWD")" = askborder ]; then cat "$here/../tests/fixtures-dialog/askuserquestion-border.screen"; exec "$t/cat/claude" > "$t/got.askborder"; fi
 if [ "\$(basename "\$PWD")" = rcmenu ]; then cat "$here/../tests/fixtures-dialog/rc-menu-continue.screen"; exec "$t/cat/claude" > "$t/got.rcmenu"; fi
 b=\$(printf '─%.0s' \$(seq 1 40)); case "\$(basename "\$PWD")" in drafted) box="❯ half typed words" ;; utf8) box="❯ café ✓" ;; queued) box="❯ Press up to edit queued messages" ;; stranded|mismatch) box="❯ Reply with the word NOPE." ;; pasted) box="❯ [Pasted text #1 +3 lines]" ;; *) box="❯ " ;; esac
 printf '%s\n%s\n%s\n  ⏸ manual mode on\n' "\$b" "\$box" "\$b"
@@ -97,6 +98,20 @@ rs start empty clean --mode default --no-remote-control
 rs idle empty
 [ "$rc" = 0 ] && [ "$out" = idle ] && ok "idle says idle (exit 0) with nothing in the box" || bad "empty idle: exit $rc: $out"
 rs stop empty >/dev/null
+
+echo "== a dialog with a border line under its hint is a dialog, not a draft: the lines between the last two borders are the dialog's own"
+rs start askborder askborder --mode default --no-remote-control
+[ "$rc" = 0 ] && ok "start" || bad "start askborder: exit $rc: $out"
+rs idle askborder
+[ "$rc" = 9 ] && [ "$out" = dialog ] && ok "idle says dialog (exit 9)" || bad "askborder idle: exit $rc: $out"
+rs send askborder "Reply with the word NOPE."
+[ "$rc" = 9 ] && grep -q 'has a dialog open' <<<"$out" && ok "send is refused as a dialog (exit 9), not as a draft" || bad "askborder send: exit $rc: $out"
+busy askborder   # the live case: the dialog opens mid-turn, so the last event is a tool's
+rs send askborder "Reply with the word NOPE."
+[ "$rc" = 9 ] && grep -q 'has a dialog open' <<<"$out" && ok "a send mid-turn is refused as a dialog too" || bad "busy askborder send: exit $rc: $out"
+sleep 1   # hold: a refused send must reach nothing; there is no state to poll for
+[ ! -s "$t/got.askborder" ] && ok "nothing reached the session" || bad "the session read: $(cat "$t/got.askborder")"
+rs stop askborder >/dev/null
 
 echo "== the Remote Control menu (its hint is Esc to continue) is a dialog: idle says so, send refuses, stop closes it first"
 rs start rcmenu rcmenu --mode default --no-remote-control

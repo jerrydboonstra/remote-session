@@ -96,12 +96,18 @@ EOF
 [ "${out##*$'\n'}" = EXITED ] && ok "a message left in the box is cleared before /exit ($(keys))" || bad "a message in the box: $out ($(keys))"
 scenario busy 0 0 PreToolUse
 # a tmux that records keys and never lets claude exit; kept in a variable, since Apple's bash 3.2 can't parse a
-# case's ;; inside $(... <<'EOF')
-deaf_tm='tm() { case $1 in send-keys) echo "${@: -1}" >> "$F.keys" ;; display) echo claude ;; has-session) return 0 ;; esac; }'
+# case's ;; inside $(... <<'EOF'). It reads load-buffer's stdin as tmux does: a fake that exits first can break put's pipe
+deaf_tm='tm() { case $1 in send-keys) echo "${@: -1}" >> "$F.keys" ;; load-buffer) cat > /dev/null ;; display) echo claude ;; has-session) return 0 ;; esac; }'
 out=$(run <<<"$deaf_tm
 end_claude && echo EXITED || echo STUCK")
 [ "${out##*$'\n'}" = STUCK ] && [ "$(grep -c C-c "$t/fake.keys")" = 3 ] && ok "a claude that ignores everything: three interrupts, then it gives up (stop kills)" \
   || bad "an unresponsive claude: $out ($(keys))"
+
+# more text than a pipe holds, so a fake that exits without reading it breaks put's pipe every time, not only under load
+out=$(run <<<"$deaf_tm
+put \"\$(printf '%200000s' x)\" && echo TOOK" 2>&1)
+[ "${out##*$'\n'}" = TOOK ] && ok "the unresponsive claude's fake tmux reads the text put pipes to it" \
+  || bad "an unresponsive claude's fake: put's pipe broke: $out"
 
 echo "== deny: deny_prompt"
 scenario permission 0 0 Permission
