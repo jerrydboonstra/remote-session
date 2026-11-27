@@ -6,7 +6,8 @@
 # an AskUserQuestion prompt and a Bash permission prompt. help-2.1.327.screen is help.screen with the footer line Claude Code 2.1.327's
 # /help printed in a live run ("←/→ to switch · Esc to close"): a dialog ends in "Esc to cancel" or "Esc to close". askuserquestion-border.screen and
 # rc-menu-continue-border.screen are those captures with the border line a later Claude Code draws under the hint (made here, not captured: the first one
-# gives the 74 bytes a live send reported as a draft). The functions run here for real, in a fresh bash, with tmux,
+# gives the 74 bytes a live send reported as a draft). askuserquestion-titled-border.screen is a saved AskUserQuestion pane, its text and title
+# replaced, whose border under the hint carries the session title. The functions run here for real, in a fresh bash, with tmux,
 # the screen and sleep faked as shell functions, so no tmux server or Claude session is used.
 # Usage: tests/unit-dialog-state.sh
 set -uo pipefail
@@ -17,10 +18,10 @@ RS=$ROOT/bin/remote-session
 htext=$(rs_host_text "$ROOT")
 ctext=$(rs_caller_text "$ROOT")   # idle's exit list is in the caller's command branches
 FX=$(cd "$(dirname "$0")" && pwd)/fixtures-dialog
-fns=$(for f in last_event last_time at_prompt dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog screen_state claude_name state code; do
+fns=$(for f in last_event last_time at_prompt pane_footer dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog screen_state claude_name state code; do
   awk -v f="$f" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
     on { print; if ($0 ~ /^}/) on = 0 }' <<<"$htext"; done)
-[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 15 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
+[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 16 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 B=$(printf '─%.0s' $(seq 1 40))
 # screens that are not captures, built from the same shapes the other unit tests use
@@ -73,6 +74,30 @@ check "askuserquestion with a border under its hint, last event Stop" "$(state_o
 check "the same, last event SessionStart" "$(state_of "$FX/askuserquestion-border.screen" SessionStart)" dialog
 check "the /remote-control menu with a border under its hint" "$(state_of "$FX/rc-menu-continue-border.screen" Stop)" dialog
 
+echo "== a border that carries the session's title does not hide the dialog either"
+check "askuserquestion with a titled border under its hint, last event Stop" "$(state_of "$FX/askuserquestion-titled-border.screen" Stop)" dialog
+check "the same, last event SessionStart" "$(state_of "$FX/askuserquestion-titled-border.screen" SessionStart)" dialog
+# the same pane with a space-only line between the hint and the titled border, and with a title that reaches the right edge
+awk '/Esc to cancel/ { print; print "   "; next } { print }' "$FX/askuserquestion-titled-border.screen" > "$t/titled-gap.screen"
+check "a space-only line between the hint and the titled border" "$(state_of "$t/titled-gap.screen" Stop)" dialog
+sed '$ s/ ─$//' "$FX/askuserquestion-titled-border.screen" > "$t/titled-edge.screen"
+check "a title that reaches the right edge" "$(state_of "$t/titled-edge.screen" Stop)" dialog
+# the /remote-control menu with a titled border
+cp "$FX/rc-menu-continue.screen" "$t/rc-titled.screen"; printf '%s a title ─\n' "$B" >> "$t/rc-titled.screen"
+check "the /remote-control menu with a titled border under its hint" "$(state_of "$t/rc-titled.screen" Stop)" dialog
+# a line that starts with ─ and has a second run of ─ after other text is not a title line: it counts as the pane's footer, so no dialog
+cp "$FX/askuserquestion.screen" "$t/two-runs.screen"; printf '── one ── two\n' >> "$t/two-runs.screen"
+check "two text runs between borders are not one title" "$(state_of "$t/two-runs.screen" Stop)" idle
+
+echo "== a draft in a box whose border carries a title is a draft"
+printf '❯ do it\n  ✻ Worked for 2s · done 11:59 PM\n\n%s\n❯ half typed words\n%s a title ─\n  ⏸ manual mode on\n' "$B" "$B" > "$t/titled-draft.screen"
+check "a draft above a titled border with a status line under it" "$(state_of "$t/titled-draft.screen" Stop)" idle
+sed '$d' "$t/titled-draft.screen" > "$t/titled-draft-bare.screen"
+check "a draft above a titled border with nothing under it" "$(state_of "$t/titled-draft-bare.screen" Stop)" idle
+# the hint's words quoted in the transcript, above a draft in a titled box: still no dialog
+printf '❯ what does it say\n⏺ The dialog ends with "Esc to cancel".\n\n%s\n❯ half typed words\n%s a title ─\n  ⏸ manual mode on\n' "$B" "$B" > "$t/titled-quoted.screen"
+check "Esc to cancel quoted above a draft in a titled box" "$(state_of "$t/titled-quoted.screen" Stop)" idle
+
 echo "== a dialog is read only where Claude Code draws one"
 # the words above a prompt box that has nothing under it: skipping the box's border must not reach past the box
 printf '❯ what does it say\n⏺ The dialog ends with "Esc to cancel", so look for those words.\n  ✻ Worked for 2s · done 11:59 PM\n\n%s\n❯ \n%s\n' "$B" "$B" > "$t/quoted-bare.screen"
@@ -117,6 +142,16 @@ for w in idle busy permission exited typed limit dialog nonsense; do echo "\$w=\
 EOF
 )
 check "state codes" "$codes" "idle=0 busy=1 permission=2 exited=3 typed=6 limit=7 dialog=9 nonsense=4 "
+
+echo "== guard: the pane's footer is read in one place, pane_footer"
+# footer_copies <host text>: the lines outside pane_footer that rewrite ─ in a line (gsub), as the old footer awk and pane_footer's do to drop
+# border lines. debt: a copy written another way (sub, a regex match on ─) passes; upgrade: the footer from a status mod (rs-status-mod)
+footer_copies() { awk '/^pane_footer\(\) \{/ { on = 1 } !on { print } on && /^}/ { on = 0 }' <<<"$1" | grep -cE 'gsub\(/[^/]*─' ; }
+check "no second copy of the footer read in lib/host-*.sh" "$(footer_copies "$htext")" 0
+check "the guard bites on the old dialog_open line put back" "$(footer_copies "$htext
+old() { pane | LC_ALL=C awk '{ t = \$0; gsub(/\302\240|─/, \"\", t) }'; }")" 1
+check "the guard bites on a copy of pane_footer's own awk" "$(footer_copies "$htext
+copy() { pane | LC_ALL=C awk '{ t = \$0; gsub(/─/, \"x\", t) }'; }")" 1
 
 echo "== guard: every state word has its own code, in code() and in idle's exit list"
 # the words state() and screen_state() can print, and the two the idle command adds (missing, typed)

@@ -1,5 +1,11 @@
 # remote-session changelog
 
+## 0.5.24 (2026-11-26)
+
+### Commands
+
+- `send` and `idle` now also see a dialog whose border line under its hint carries the session's title (a session started with `--title`), so `send` reports the open dialog instead of a draft you never typed.
+
 ## 0.5.23 (2026-11-26)
 
 ### Commands

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # unit-dialog-footers.sh: the footer words that mark a dialog are one list in two places, and the two must agree. the host files'
-# dialog_open reads a dialog by the "Esc to ..." hint on the pane's last line; tests/live.sh can't call dialog_open, so it keeps its own
+# dialog_open reads a dialog by the "Esc to ..." hint on the pane's footer line (pane_footer); tests/live.sh can't call dialog_open, so it keeps its own
 # copy in every grep that looks for a dialog's footer. Claude Code changed the footer once ("Esc to cancel", then 2.1.327's
 # "Esc to close"), and a live.sh that waited for the old words failed a run. This reads the alternation after "Esc to" on dialog_open's
 # line and on every "Esc to" pattern in live.sh, and fails when one differs or when either side yields none (so a rename can't pass

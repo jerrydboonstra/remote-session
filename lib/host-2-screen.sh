@@ -118,10 +118,9 @@ rc_state() {
 # rc_disconnected_line: the screen has the "⎿  Remote Control disconnected." line (no-break spaces read as spaces, as in rc_state)
 rc_disconnected_line() { pane | LC_ALL=C awk '{ gsub(/\302\240/, " ") } /^  ⎿  Remote Control disconnected\./ { f = 1 } END { exit f ? 0 : 1 }'; }
 # rc_menu_open: /remote-control's menu is on the screen (Disconnect this session, Show QR code, Continue; it ends "Esc to continue"
-# or, as 2.1.327 draws it, "Esc to close"). Like dialog_open it reads where Claude Code draws it: the pane's last non-blank line, a border line aside, says "Esc to continue" or "Esc to close"
+# or, as 2.1.327 draws it, "Esc to close"). Like dialog_open it reads where Claude Code draws it: the pane's footer (pane_footer) says "Esc to continue" or "Esc to close"
 # and the pane shows "Disconnect this session", so the menu's words quoted in the transcript above the prompt box do not count
-# (LC_ALL=C and \302\240: a line of only the no-break space counts as blank, and so does a line of only ─)
-rc_menu_open() { pane | LC_ALL=C awk '{ t = $0; gsub(/\302\240|─/, "", t) } t ~ /[^ \t]/ { l = $0 } /Disconnect this session/ { d = 1 } END { exit (d && l ~ /Esc to (continue|close)/) ? 0 : 1 }'; }
+rc_menu_open() { local p; p=$(pane); grep -q 'Disconnect this session' <<<"$p" && pane_footer <<<"$p" | grep -qE 'Esc to (continue|close)'; }
 # rc_selected: the menu line the pointer is on, without the pointer ("Continue", "Disconnect this session"), or nothing
 rc_selected() {
   pane | LC_ALL=C awk '/^ +❯ (Disconnect this session|Show QR code|Continue)/ { sub(/^ +❯ /, ""); sub(/ {2,}.*$/, ""); print; exit }'
