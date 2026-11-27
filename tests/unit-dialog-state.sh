@@ -135,6 +135,49 @@ check "a turn running" "$(state_of "$t/busy.screen" UserPromptSubmit "$(date +%s
 check "a real permission prompt" "$(state_of "$FX/permission.screen" Permission)" permission
 check "a real permission prompt, no hook log" "$(state_of "$FX/permission.screen" none)" permission
 
+echo "== approve reads the permission dialog's text, with or without a border under it"
+# the two border screens are permission.screen with that border added (made here, not captured)
+approve_branch=$(sed -n '/^approve)$/,/;;$/p' <<<"$htext")
+[ -n "$approve_branch" ] || { echo "couldn't read the approve branch from $ROOT/lib"; exit 2; }
+# approve_on <screen> <expect>: runs approve's own branch with the screen and the keys faked; sets out, rc and keys
+approve_on() {
+  rm -f "$t/keys"; : > "$t/x.events"
+  out=$(bash -s 2>&1 <<EOF
+set -uo pipefail
+S=rs-x EV=$t/x.events
+$fns
+sess() { :; }; no_cloud() { :; }; say() { echo "\$*"; }; fail() { echo "\$*"; exit 5; }; sleep() { :; }
+state() { echo permission; }
+pane() { cat "$1"; }
+tm() { echo "\$*" >> "$t/keys"; }
+# the dialog closes once the key is sent
+at_prompt() { [ ! -e "$t/keys" ]; }
+set -- x "$2"
+case approve in
+$approve_branch
+esac
+EOF
+); rc=$?; keys=$(cat "$t/keys" 2>/dev/null)
+}
+for s in permission permission-border permission-titled-border; do
+  approve_on "$FX/$s.screen" "touch capfile"
+  [ "$rc" = 0 ] && grep -q '^approved:' <<<"$out" && grep -q 'Bash command' <<<"$out" && grep -q 'touch capfile && ls -l capfile' <<<"$out" && grep -q 'Enter' <<<"$keys" \
+    && ok "$s: approve --expect finds the dialog's text and presses Enter" || bad "$s: exit $rc, keys [$keys]: $out"
+  grep -qE 'Crunched|startup notice|Esc to cancel' <<<"$out" && bad "$s: the printed dialog holds more than the dialog: $out" || ok "$s: the printed dialog holds neither the transcript nor the hint"
+  approve_on "$FX/$s.screen" "rm -rf"
+  [ "$rc" = 5 ] && grep -q "doesn't mention 'rm -rf'" <<<"$out" && [ -z "$keys" ] && ok "$s: a text that is not there is refused, nothing pressed" || bad "$s, rm -rf: exit $rc, keys [$keys]: $out"
+  approve_on "$FX/$s.screen" "startup notice"
+  [ "$rc" = 5 ] && [ -z "$keys" ] && ok "$s: words only in the transcript above are refused" || bad "$s, transcript words: exit $rc, keys [$keys]: $out"
+done
+# the highlight moved to option 2, with a border under the dialog: the dialog's text is found, and nothing is pressed
+sed -e 's/❯ 1\. Yes/  1. Yes/' -e 's/^   2\. Yes/ ❯ 2. Yes/' "$FX/permission-border.screen" > "$t/on-two.screen"
+approve_on "$t/on-two.screen" "touch capfile"
+[ "$rc" = 5 ] && grep -q "highlight isn't on" <<<"$out" && [ -z "$keys" ] && ok "highlight on option 2 under a border: refused, nothing pressed" || bad "highlight on 2: exit $rc, keys [$keys]: $out"
+# a second "1. Yes" line under the options, in the same block, does not widen the text approve checks
+{ cat "$FX/permission.screen"; printf 'words below the options\n  1. Yes\n'; } > "$t/second-yes.screen"
+approve_on "$t/second-yes.screen" "words below the options"
+[ "$rc" = 5 ] && [ -z "$keys" ] && ok "only the text above the first 1. Yes counts" || bad "second 1. Yes: exit $rc, keys [$keys]: $out"
+
 echo "== codes"
 codes=$(bash -s <<EOF
 $fns

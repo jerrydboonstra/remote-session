@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # unit-local-args.sh: what the local side refuses before any ssh, what its usage and header say, and two checks of
-# the script's text (it names no default model, and it reads the record live.sh writes). No host, no
+# the script's text (it names no model but preflight's Haiku, and it reads the record live.sh writes). No host, no
 # tmux, no network: the host is a name that never resolves, and every check here is one the script must
 # answer without reaching it. Usage: tests/unit-local-args.sh
 set -uo pipefail
@@ -113,10 +113,11 @@ echo "== the plugin is Apache-2.0: no other licence came over with another proje
 grep -q '"license": "Apache-2.0"' "$here/.claude-plugin/plugin.json" && ok "plugin.json says Apache-2.0" || bad "plugin.json licence"
 ! grep -rniE 'Mozilla Public|MPL-2' "$here" --exclude=unit-local-args.sh && ok "no MPL notice in the plugin" || bad "an MPL notice is in the plugin"
 
-echo "== the script names no model of its own"
-# read into a variable first: under pipefail, grep -q quitting early leaves sed a broken pipe, and the pipeline then fails
-named=$(sed 's/no Haiku//' <<<"$all" | grep -ni haiku || true)
-[ -z "$named" ] && ok "no Haiku, or any model, as a default" || bad "the script still names Haiku: $(head -3 <<<"$named")"
+echo "== the script's one model of its own is preflight's Haiku"
+# read into a variable first: under pipefail, grep -q quitting early leaves a broken pipe, and the pipeline then fails
+named=$(grep -vE '^[[:space:]]*#' <<<"$all" | grep -i haiku | grep -vE '^ *(login, folder trust, the model \(one paid call, Haiku\)|model=\$\{model:-haiku\})$' || true)
+[ -z "$named" ] && ok "no other line of code names Haiku, so start picks no model" || bad "the script names Haiku elsewhere: $(head -3 <<<"$named")"
+[ "$(grep -c 'model=${model:-haiku}' <<<"$all")" = 1 ] && ok "preflight's default is set in one place" || bad "preflight's Haiku default is not set exactly once"
 
 echo "== live.sh records its pass where start reads it"
 grep -q 'live-passed-version' "$here/tests/live.sh" && grep -q 'live-passed-version' <<<"$all" && ok "both name the same record" || bad "live.sh or the script lacks live-passed-version"

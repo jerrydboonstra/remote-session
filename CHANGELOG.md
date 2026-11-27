@@ -1,5 +1,18 @@
 # remote-session changelog
 
+## 0.5.25 (2026-11-27)
+
+### Commands
+
+- `approve --expect` now reads a permission prompt's text even when Claude Code draws a border under it, instead of refusing.
+- `preflight` now checks on Haiku when no model is named, instead of the host's default model. Every preflight makes one small paid call; `--model` or `REMOTE_SESSION_MODEL` still chooses it.
+- Its model line now reads `model haiku answers`, not `model default answers`. An account with no Haiku access now fails that line; name a model it has with `--model`.
+
+### Tests and docs
+
+- The README's light-mode logo is now described as on a white surface, not a black one.
+- The published repo's CI now runs on pull requests only, not again when a release reaches main.
+
 ## 0.5.24 (2026-11-26)
 
 ### Commands

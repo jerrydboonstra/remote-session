@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # integration-start-model.sh: with no --model and no REMOTE_SESSION_MODEL, `remote-session start` passes
-# no --model to claude, so a session runs on the default a session started by hand on that host gets, and preflight
-# checks that default. A fake claude records its arguments in a throwaway tmux server (TMUX_TMPDIR, its own HOME) and
+# no --model to claude, so a session runs on the default a session started by hand on that host gets; preflight
+# instead asks Haiku unless a model is named. A fake claude records its arguments in a throwaway tmux server (TMUX_TMPDIR, its own HOME) and
 # a fake ssh runs the host-side script here, so no real host, session or network is touched.
 # Runs offline. Usage: tests/integration-start-model.sh
 set -uo pipefail
@@ -51,10 +51,13 @@ out=$(REMOTE_SESSION_MODEL=opus rs start flagmodel run --mode default --no-remot
 [ "$rc" = 0 ] && grep -qx sonnet "$t/args" && ! grep -qx opus "$t/args" && ok "--model sonnet wins" || bad "start: exit $rc: $out; args: $(args)"
 rs stop flagmodel >/dev/null; rm -f "$t/args"
 
-echo "== preflight checks the model the session will use"
-out=$(rs preflight); rc=$?
-[ "$rc" = 0 ] && grep -q 'model default answers' <<<"$out" && ! grep -q -- '--model' "$t/print-args" && ok "no model named: the default is asked, with no --model" || bad "preflight: exit $rc: $out; args: $(tr '\n' ' ' < "$t/print-args")"
-out=$(rs preflight --model opus); rc=$?
-[ "$rc" = 0 ] && grep -q 'model opus answers' <<<"$out" && grep -qx opus "$t/print-args" && ok "a named model is asked as named" || bad "preflight --model: exit $rc: $out"
+echo "== preflight with no model named asks Haiku, not the host's default model"
+rm -f "$t/print-args"; out=$(rs preflight); rc=$?
+[ "$rc" = 0 ] && grep -q 'ok    model haiku answers' <<<"$out" && grep -qx -- '--model' "$t/print-args" && grep -qx haiku "$t/print-args" && ok "no model named: preflight passes --model haiku" || bad "preflight: exit $rc: $out; args: $(tr '\n' ' ' < "$t/print-args")"
+echo "== a named model still wins in preflight"
+rm -f "$t/print-args"; out=$(rs preflight --model sonnet); rc=$?
+[ "$rc" = 0 ] && grep -q 'model sonnet answers' <<<"$out" && grep -qx sonnet "$t/print-args" && ! grep -qx haiku "$t/print-args" && ok "--model sonnet is asked as named" || bad "preflight --model: exit $rc: $out; args: $(tr '\n' ' ' < "$t/print-args")"
+rm -f "$t/print-args"; out=$(REMOTE_SESSION_MODEL=sonnet rs preflight); rc=$?
+[ "$rc" = 0 ] && grep -q 'model sonnet answers' <<<"$out" && grep -qx sonnet "$t/print-args" && ! grep -qx haiku "$t/print-args" && ok "REMOTE_SESSION_MODEL=sonnet is asked as named" || bad "preflight with the environment's model: exit $rc: $out; args: $(tr '\n' ' ' < "$t/print-args")"
 
 rs_summary

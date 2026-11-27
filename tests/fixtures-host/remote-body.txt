@@ -690,11 +690,12 @@ PY
     *) [[ $j == onboarded* ]] && ok "onboarding done" || no "onboarding not done: the TUI will stop at the login-method screen"
        [[ $j == *" trusted" ]] && ok "folder trust accepted for $tr" || no "no folder trust for $tr: every start stops at a trust prompt" ;;
   esac
-  # the model the session will actually use: the one named, else claude's own default (no --model)
-  mflag=""; [ -z "$model" ] || mflag=" --model $(printf %q "$model")"
+  # the one named, else Haiku: every preflight makes one small paid call, so with nothing named it takes the cheapest
+  # model, not claude's own default (which start still uses)
+  model=${model:-haiku}
   # bounded where timeout exists on the login shell's PATH (a stock Mac has none), checked there, as the version check at start does
-  r=$(lsh "cd /tmp && tmo=''; command -v timeout >/dev/null 2>&1 && tmo='timeout 120'; DISABLE_AUTOUPDATER=1 \$tmo $(printf %q "$cb") -p$mflag 'Reply with the single word OK' </dev/null")
-  if grep -qw OK <<<"$r"; then ok "model ${model:-default} answers"; else no "model ${model:-default}: $(head -c 300 <<<"$r" | tr '\n' ' ')"; fi
+  r=$(lsh "cd /tmp && tmo=''; command -v timeout >/dev/null 2>&1 && tmo='timeout 120'; DISABLE_AUTOUPDATER=1 \$tmo $(printf %q "$cb") -p --model $(printf %q "$model") 'Reply with the single word OK' </dev/null")
+  if grep -qw OK <<<"$r"; then ok "model $model answers"; else no "model $model: $(head -c 300 <<<"$r" | tr '\n' ' ')"; fi
   [ "$bad" = 0 ] || exit 5; exit 0 ;;
 start)
   # --tmux-name N: the session is N itself, with no rs- prefix, and N is its name for every later command; a marker file
@@ -1087,9 +1088,12 @@ rc)
   rc_switch "$2" "$3" ;;
 approve)
   sess "$1"; no_cloud "$1" approve; expect=$2; [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
-  # the dialog: the lines after the last border, down to the options
-  dlg=$(pane | awk '/^────────/ { n = 0; delete d; next } { d[++n] = $0 }
-    END { for (i = 1; i <= n && d[i] !~ /^ *❯? *1\. Yes/; i++) if (d[i] !~ /^[[:space:]]*$/) print d[i] }')
+  # the dialog: the lines after a border, down to the first "1. Yes" under it, from the last border that has one. The text
+  # is taken at that line, so a border drawn under the dialog (as one is under AskUserQuestion's) does not drop it
+  dlg=$(pane | awk '/^────────/ { n = 0; delete d; taken = 0; next }
+    !taken && /^ *(❯ *)?1\. Yes/ { taken = 1; out = ""; for (i = 1; i <= n; i++) if (d[i] !~ /^[[:space:]]*$/) out = out d[i] "\n" }
+    { d[++n] = $0 }
+    END { printf "%s", out }')
   [ -z "$expect" ] || grep -qF -- "$expect" <<<"$dlg" || fail "the dialog doesn't mention '$expect':
 $dlg"
   # Enter picks the highlighted option, so only when the highlight is on "1. Yes"

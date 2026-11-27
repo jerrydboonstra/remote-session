@@ -101,7 +101,7 @@ remote-session stop "$name"
 
 A script run outside Claude Code does not have `remote-session` on its PATH. Call it by absolute path: run `command -v remote-session` in a Claude Code session, or use `bin/remote-session` in the plugin's folder under `~/.claude/plugins/cache`.
 
-`--mode auto` lets the session work without stopping at each permission prompt. Pick `default` when you want each permission prompt to wait for you. Run `remote-session preflight --model sonnet` once before the first run: it checks the host and makes one small paid call to prove the model answers.
+`--mode auto` lets the session work without stopping at each permission prompt. Pick `default` when you want each permission prompt to wait for you. Run `remote-session preflight --model sonnet` once before the first run: it checks the host and that the model answers. Every `preflight` makes one small paid call for that, on Haiku unless a model is named.
 
 ## Worked example: Cat Herder
 

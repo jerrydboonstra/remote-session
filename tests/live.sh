@@ -9,7 +9,7 @@
 # Usage: tests/live.sh
 set -uo pipefail
 RS=$(cd "$(dirname "$0")/.." && pwd)/bin/remote-session
-# the script has no default model, so this test names its cheap one (a session on the host's default could cost more)
+# start has no default model, so this test names its cheap one (a session on the host's default could cost more)
 export REMOTE_SESSION_MODEL=${REMOTE_SESSION_MODEL:-haiku}
 HOST=${REMOTE_SESSION_HOST:-$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/remote-session/host" 2>/dev/null)}
 [ -n "$HOST" ] || { echo "no host: set REMOTE_SESSION_HOST or ~/.config/remote-session/host"; exit 2; }

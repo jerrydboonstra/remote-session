@@ -42,7 +42,7 @@ mkbin notimeout timeout gtimeout
 for c in tmux python3 claude; do [ -x "$t/notimeout/$c" ] || [ -L "$t/notimeout/$c" ] || bad "setup: $c missing from the test's PATH"; done
 PATH=$t/notimeout command -v timeout >/dev/null 2>&1 && bad "setup: timeout is still on the test's PATH"
 rs notimeout preflight
-[ "$rc" = 0 ] && grep -q "ok    model default answers" <<<"$out" && ok "preflight passes: the model check runs without timeout" || bad "preflight without timeout: exit $rc: $out"
+[ "$rc" = 0 ] && grep -q "ok    model haiku answers" <<<"$out" && ok "preflight passes: the model check runs without timeout" || bad "preflight without timeout: exit $rc: $out"
 
 echo "== a cloud send without timeout"
 echo "sess_fake https://claude.ai/code/session_fake $home" > "$home/.local/state/remote-session/probe.cloud"

@@ -11,6 +11,7 @@
 #   4. the caller's side, the rest of it, in lib/caller-*.sh (sourced in name order by the loader at the end of this file): namecheck, remote(), text_arg, here_first(), then one `case $cmd in` branch per command
 #
 #   remote-session preflight [--model M] [--home DIR]
+#                     every preflight makes one small paid call, on Haiku unless --model or REMOTE_SESSION_MODEL names a model
 #   remote-session start <name> <dir> --mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
 #                     --workspace provider-worktree: <dir> is <main>, a repo URL or a base clone's path, and the session runs in a worktree of its base clone
 #                     --mode is required; --permission-mode is its other name;
@@ -55,7 +56,7 @@
 #   runs        $REMOTE_SESSION_RUNS, local mode only: the folder whose trust is pre-accepted, in place of $HOME/runs
 #   tmux-socket $REMOTE_SESSION_TMUX_SOCKET, else the file `tmux-socket`: the tmux server's socket name (tmux -L) the sessions
 #               run on, over ssh as well as locally; unset, tmux's default server
-#   model       $REMOTE_SESSION_MODEL; unset, start and preflight pass no --model (cloud still requires one)
+#   model       $REMOTE_SESSION_MODEL; unset, start passes no --model and preflight asks Haiku (cloud requires one)
 #   workspace   $REMOTE_SESSION_WORKSPACE, else the file `workspace`: provider-worktree makes `capabilities` also print workspace
 #               and provider-worktree. It only changes what capabilities says; workspace, clean and start --workspace work without it
 #   bases       the file `bases`, read on the host: one absolute git checkout per line (# starts a comment). start <name> <main>
@@ -88,7 +89,8 @@ remote-session: run Claude Code sessions in tmux on another machine, or on claud
 
 Usage: remote-session <command> [arguments]
 
-  preflight [--model M] [--home D]  check the host: tmux, claude, login, folder trust, the model
+  preflight [--model M] [--home D]  check the host: tmux, python3, standard tools, claude,
+                                    login, folder trust, the model (one paid call, Haiku)
   start <name> <dir> --mode P    start a session in <dir> (--mode is required)
   send <name> <text> | -         type a message into a session
   idle <name>                    print its state: idle, busy, permission, exited, missing, ...

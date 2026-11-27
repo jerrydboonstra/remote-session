@@ -1,8 +1,8 @@
-<img src="assets/logo-light.png#gh-light-mode-only" alt="A pair of white 3D glasses with see-through red and blue gel lenses, on a glossy black surface with a soft reflection." width="280"><img src="assets/logo-dark.png#gh-dark-mode-only" alt="A pair of white 3D glasses with see-through red and blue gel lenses, on a glossy black surface with a soft reflection." width="280">
+<img src="assets/logo-light.png#gh-light-mode-only" alt="A pair of white 3D glasses with see-through red and blue gel lenses, on a glossy white surface with a soft reflection." width="280"><img src="assets/logo-dark.png#gh-dark-mode-only" alt="A pair of white 3D glasses with see-through red and blue gel lenses, on a glossy black surface with a soft reflection." width="280">
 
 # remote-session
 
-[![CI](https://github.com/jerrydboonstra/remote-session/actions/workflows/tests.yml/badge.svg)](https://github.com/jerrydboonstra/remote-session/actions/workflows/tests.yml) [![license: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![release](https://img.shields.io/github/v/release/jerrydboonstra/remote-session)](https://github.com/jerrydboonstra/remote-session/releases) [![neckbeard: 0.5.24 · read in full](https://img.shields.io/badge/neckbeard-0.5.24%20%C2%B7%20read%20in%20full-brightgreen?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPG1hc2sgaWQ9Im0iPjxyZWN0IHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik02LjYgOC4yIDEwLjkgOS42IDEwLjYgMTAuNiA2LjMgOS4yWiBNMTcuNCA4LjIgMTMuMSA5LjYgMTMuNCAxMC42IDE3LjcgOS4yWiIgZmlsbD0iIzAwMCIvPjxyZWN0IHg9IjgiIHk9IjExLjEiIHdpZHRoPSIyLjIiIGhlaWdodD0iMS4xIiBmaWxsPSIjMDAwIi8%2BPHJlY3QgeD0iMTMuOCIgeT0iMTEuMSIgd2lkdGg9IjIuMiIgaGVpZ2h0PSIxLjEiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNOS44IDE2LjIgQzExIDE1LjQgMTMgMTUuNCAxNC4yIDE2LjIgTDEzLjkgMTYuOSBDMTIuOCAxNi4zIDExLjIgMTYuMyAxMC4xIDE2LjlaIiBmaWxsPSIjMDAwIi8%2BPC9tYXNrPjxnIG1hc2s9InVybCgjbSkiIGZpbGw9IiNmZmYiPjxjaXJjbGUgY3g9IjciIGN5PSI3LjIiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEwLjMiIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEzLjciIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjE3IiBjeT0iNy4yIiByPSIzLjQiLz48ZWxsaXBzZSBjeD0iMTIiIGN5PSIxMC41IiByeD0iNi44IiByeT0iNi44Ii8%2BPHBhdGggZD0iTTQuNiAxMS41IEM0LjIgMTYgNS44IDE5LjYgOC4yIDIxLjQgTDkuNiAyMyAxMSAyMiAxMiAyMy42IDEzIDIyIDE0LjQgMjMgMTUuOCAyMS40IEMxOC4yIDE5LjYgMTkuOCAxNiAxOS40IDExLjUgWiIvPjwvZz48L3N2Zz4%3D)](docs/neckbeard-report.md)
+[![CI](https://github.com/jerrydboonstra/remote-session/actions/workflows/tests.yml/badge.svg)](https://github.com/jerrydboonstra/remote-session/actions/workflows/tests.yml) [![license: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![release](https://img.shields.io/github/v/release/jerrydboonstra/remote-session)](https://github.com/jerrydboonstra/remote-session/releases) [![neckbeard: 0.5.25 · read in full](https://img.shields.io/badge/neckbeard-0.5.25%20%C2%B7%20read%20in%20full-brightgreen?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPG1hc2sgaWQ9Im0iPjxyZWN0IHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik02LjYgOC4yIDEwLjkgOS42IDEwLjYgMTAuNiA2LjMgOS4yWiBNMTcuNCA4LjIgMTMuMSA5LjYgMTMuNCAxMC42IDE3LjcgOS4yWiIgZmlsbD0iIzAwMCIvPjxyZWN0IHg9IjgiIHk9IjExLjEiIHdpZHRoPSIyLjIiIGhlaWdodD0iMS4xIiBmaWxsPSIjMDAwIi8%2BPHJlY3QgeD0iMTMuOCIgeT0iMTEuMSIgd2lkdGg9IjIuMiIgaGVpZ2h0PSIxLjEiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNOS44IDE2LjIgQzExIDE1LjQgMTMgMTUuNCAxNC4yIDE2LjIgTDEzLjkgMTYuOSBDMTIuOCAxNi4zIDExLjIgMTYuMyAxMC4xIDE2LjlaIiBmaWxsPSIjMDAwIi8%2BPC9tYXNrPjxnIG1hc2s9InVybCgjbSkiIGZpbGw9IiNmZmYiPjxjaXJjbGUgY3g9IjciIGN5PSI3LjIiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEwLjMiIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEzLjciIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjE3IiBjeT0iNy4yIiByPSIzLjQiLz48ZWxsaXBzZSBjeD0iMTIiIGN5PSIxMC41IiByeD0iNi44IiByeT0iNi44Ii8%2BPHBhdGggZD0iTTQuNiAxMS41IEM0LjIgMTYgNS44IDE5LjYgOC4yIDIxLjQgTDkuNiAyMyAxMSAyMiAxMiAyMy42IDEzIDIyIDE0LjQgMjMgMTUuOCAyMS40IEMxOC4yIDE5LjYgMTkuOCAxNiAxOS40IDExLjUgWiIvPjwvZz48L3N2Zz4%3D)](docs/neckbeard-report.md)
 
 **remote-session lets one Claude Code session start, message, watch and stop another on a second machine, over ssh.** The other session runs in tmux, so a long job keeps going while your laptop sleeps.
 
@@ -14,7 +14,7 @@ What changed in each release: [CHANGELOG.md](CHANGELOG.md)
 
 You could script it by hand. remote-session adds the parts that are tedious to get right:
 
-- **A permission mode you choose, and a check before you spend:** `start` needs `--mode`, so nothing picks one for you, and `preflight` checks the host before a run that costs money.
+- **A permission mode you choose, and a check before you spend:** `start` needs `--mode`, so nothing picks one for you, and `preflight` checks the host before a run that costs money (with one small paid call of its own, on Haiku unless you name a model).
 - **Knowing when a session is done:** `idle` reads the session and prints one word (`idle`, `busy`, `permission` and more), with an exit code for each, so a script can wait on it.
 - **One contract:** `start`, `send` and `stop` take the same arguments and give the same exit codes on any host.
 - **Tests that run offline:** the test suite drives a fake `claude`, so it needs no network and makes no paid call.
@@ -23,7 +23,7 @@ You could script it by hand. remote-session adds the parts that are tedious to g
 
 Paste this into Claude Code (in the terminal, or in the Code tab of the Claude desktop app):
 
-> Install the plugin remote-session from the marketplace jerrydboonstra/remote-session: run `claude plugin marketplace add jerrydboonstra/remote-session`, then `claude plugin install remote-session@remote-session`. Then tell me to type /reload-plugins. After that, run `REMOTE_SESSION_HOST=local remote-session preflight` (or the same with the host I mean to use) and tell me in plain words what is missing and how to fix each item.
+> Install the plugin remote-session from the marketplace jerrydboonstra/remote-session: run `claude plugin marketplace add jerrydboonstra/remote-session`, then `claude plugin install remote-session@remote-session`. Then tell me to type /reload-plugins. After that, run `REMOTE_SESSION_HOST=local remote-session preflight` (or the same with the host I mean to use) (it makes one small paid model call, on Haiku) and tell me in plain words what is missing and how to fix each item.
 
 Or run these two lines in a shell:
 
@@ -63,7 +63,7 @@ To run sessions on the machine you are on, with no ssh, write `local` in that fi
 
 ## Check your host
 
-`preflight` checks tmux, `python3`, `claude`, the login, onboarding and folder trust. With `--model` it also checks that the model answers, which makes one small paid call. Run it before a first run, and before any run that costs something:
+`preflight` checks tmux, `python3`, the standard tools, `claude`, the login, onboarding, folder trust and that a model answers. Every `preflight` makes one small paid call for that last check, on Haiku unless `--model` or `REMOTE_SESSION_MODEL` names another. If the account has no Haiku, that line fails: name a model it has. Run it before a first run, and before any run that costs something:
 
 ```
 $ remote-session preflight --model haiku
@@ -168,7 +168,7 @@ An agent can call every command in this plugin. Five ways people use it:
 
 `remote-session help` lists every command. The ones you will use most:
 
-- `preflight` checks the host before a run that costs something.
+- `preflight` checks the host before a run that costs something, and makes one small paid call itself, on Haiku unless you name a model.
 - `start` begins a session. `--mode` is required, so nothing picks a permission mode for you.
 - `send` gives a running session a message, and `idle` says whether it has finished.
 - `screen` shows what the session shows, `approve` and `deny` answer a permission prompt, and `stop` ends it.
@@ -210,7 +210,7 @@ flowchart LR
 
 ## Safety
 
-- `start` and `preflight` use Claude Code's own default model unless you pass `--model` or set `REMOTE_SESSION_MODEL`. `cloud` refuses to start without `--model`.
+- Every `preflight` makes one small paid call, on Haiku unless `--model` or `REMOTE_SESSION_MODEL` names another. `start` uses Claude Code's own default model unless you pass `--model` or set `REMOTE_SESSION_MODEL`. `cloud` refuses to start without `--model`.
 - Remote Control stays off unless you pass `--remote-control`.
 - `start` writes the host's `~/.claude.json` to accept folder trust for the start folder, and each session's records (events, state) live under `~/.local/state/remote-session` on the host.
 - `approve` answers "Yes" to a permission prompt, so use it only for a prompt you have read and agreed to.

@@ -58,6 +58,27 @@ echo "== the README logo follows GitHub's own theme"
 r=$here/README.md
 grep -q 'logo-light.png#gh-light-mode-only' "$r" && grep -q 'logo-dark.png#gh-dark-mode-only' "$r" && ok "the logo has a light and a dark image shown by GitHub's theme" || bad "README logo lacks the gh-light-mode-only and gh-dark-mode-only images"
 grep -q 'prefers-color-scheme' "$r" && bad "README logo still follows the device's colour scheme" || ok "and none follows the device's colour scheme"
+# each logo's alt text is about its own picture: the light one sits on white, the dark one on black
+alts() { grep -rhoE '<img [^>]*'"$1"'[^>]*>' "$here/README.md" "$here/docs"; }
+l=$(alts logo-light.png); d=$(alts logo-dark.png)
+[[ $l == *'alt="'*'glossy white surface'* && $l != *black* ]] && ok "the light logo's alt describes the white picture" || bad "the light logo's alt does not describe the white picture"
+[[ $d == *'alt="'*'glossy black surface'* ]] && ok "the dark logo's alt describes the black picture" || bad "the dark logo's alt does not describe the black picture"
 grep -q 'img.shields.io/github/v/release/jerrydboonstra/remote-session' "$r" && ok "and the latest-release badge sits after the license badge" || bad "README lacks the latest-release badge"
+
+echo "== what preflight costs: every place that says so says the same"
+sk=$here/skills/remote-session
+for f in README.md docs/first-run.md docs/integrating.md bin/remote-session skills/remote-session/SKILL.md skills/remote-session/sections/setup.md; do
+  grep -qiE 'every `?preflight`? makes one small paid call.*haiku' "$here/$f" && ok "$f: every preflight makes one small paid call, on Haiku unless named" || bad "$f does not say every preflight makes one small paid call, on Haiku"
+done
+# README holds the claim in more than one place, so the section a reader checks the host from is read on its own
+sec=$(awk '/^## Check your host/ {on=1; next} /^## / {on=0} on' "$here/README.md")
+grep -qiE 'every `preflight` makes one small paid call.*haiku' <<<"$sec" && ok "README's Check your host says it" || bad "README's Check your host does not say every preflight makes one small paid call, on Haiku"
+hit=$(grep -nE 'With `--model` it also checks|`--model haiku` makes one small paid|`start` and `preflight` use|start and preflight pass no --model' "$here/README.md" "$here"/docs/first-run.md "$here"/docs/integrating.md "$RS" "$sk/SKILL.md" "$sk"/sections/*.md | cut -c1-120)
+[ -z "$hit" ] && ok "none says only a named model costs, or that preflight passes none" || bad "old wording: $hit"
+echo "== the two lists of preflight's checks name python3 and the standard tools"
+help=$("$RS" --help | sed -n '/^  preflight /,/^  start /p')
+grep -q 'python3' <<<"$help" && grep -q 'standard tools' <<<"$help" && ok "--help's preflight entry names them" || bad "--help's preflight entry: $help"
+line=$(grep '^- \*\*Preflight before any run' "$sk/SKILL.md")
+grep -q 'python3' <<<"$line" && grep -q 'standard tools' <<<"$line" && ok "SKILL.md's preflight line names them" || bad "SKILL.md's preflight line: $line"
 
 rs_summary
