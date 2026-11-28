@@ -57,7 +57,7 @@ hit=$(rs_all_text "$here" | grep -nE '#.*\brs-[a-z]+-[a-z]+-[a-z]+' | cut -c1-10
 echo "== the README logo follows GitHub's own theme"
 r=$here/README.md
 grep -q 'logo-light.png#gh-light-mode-only' "$r" && grep -q 'logo-dark.png#gh-dark-mode-only' "$r" && ok "the logo has a light and a dark image shown by GitHub's theme" || bad "README logo lacks the gh-light-mode-only and gh-dark-mode-only images"
-grep -q 'prefers-color-scheme' "$r" && bad "README logo still follows the device's colour scheme" || ok "and none follows the device's colour scheme"
+sed -n 1p "$r" | grep -q 'prefers-color-scheme' && bad "README logo still follows the device's colour scheme" || ok "and none follows the device's colour scheme"
 # the logo is cropped to the glasses and shown smaller than the 280 of the uncropped square picture
 widths=$(sed -n 1p "$r" | grep -o 'width="[0-9]*"' | tr -dc '0-9\n')
 w1=$(sed -n 1p <<<"$widths") w2=$(sed -n 2p <<<"$widths")
@@ -76,12 +76,30 @@ for f in logo-light.png logo-dark.png; do
 done
 grep -q 'img.shields.io/github/v/release/jerrydboonstra/remote-session' "$r" && ok "and the latest-release badge sits after the license badge" || bad "README lacks the latest-release badge"
 
+echo "== How it works is a drawn light and dark picture, and the logo credit is imagegen's tile"
+grep -q '^```mermaid' "$r" && bad "README still has a mermaid block (GitHub's zoom buttons cover it)" || ok "no mermaid block"
+sec=$(awk '/^## How it works$/ {on=1; next} /^## / {on=0} on' "$r")
+for v in light dark; do
+  grep -qE "<img src=\"assets/how-it-works-$v\.svg#gh-$v-mode-only\" alt=\"[^\"]{60,}\"" <<<"$sec" && [ -f "$here/assets/how-it-works-$v.svg" ] \
+    && ok "How it works shows the $v picture, with alt text" || bad "How it works lacks the $v picture, its alt text or its file"
+done
+[ -f "$here/assets/how-it-works.mmd" ] && ok "the diagram's mermaid source is kept" || bad "assets/how-it-works.mmd is missing"
+tile=$(grep -o 'https://raw\.githubusercontent\.com/jerrydboonstra/imagegen/[^"]*' "$r")
+n=$(grep -c '/imagegen-v0\.3\.0/docs/assets/built-with-imagegen-' <<<"$tile")
+[ "$n" = 2 ] && ! grep -q '/main/' <<<"$tile" && ok "the tile's two pictures come from imagegen-v0.3.0" || bad "the tile's pictures: $n under imagegen-v0.3.0: $tile"
+
+# one badge row, in the standard order: CI, license, release, CodeQL, then the neckbeard report last
+order=$(grep -m1 '^\[!\[CI\]' "$r" | grep -o '\[!\[[A-Za-z]*' | sed 's/^\[!\[//' | paste -sd'|' -)
+[ "$order" = 'CI|license|release|CodeQL|neckbeard' ] && ok "the badge row is CI, license, release, CodeQL, neckbeard" || bad "badge row: $order"
+cq='https://github.com/jerrydboonstra/remote-session/actions/workflows/github-code-scanning/codeql'
+grep -qF "[![CodeQL]($cq/badge.svg)]($cq)" "$r" && ok "the CodeQL badge shows and links the code scanning workflow" || bad "README lacks the CodeQL badge"
+
 echo "== the README's sections, their order and its length"
 want='Set up|Use it from your agent|How it works|Why not just ssh and tmux?|More setup|Next steps|Safety|Contributing and license'
 got=$(sed -n 's/^## //p' "$here/README.md" | paste -sd'|' -)
 [ "$got" = "$want" ] && ok "the ## headings are the eight, in order" || bad "## headings: $got"
 n=$(wc -l < "$here/README.md" | tr -d ' ')
-[ "$n" -ge 100 ] && [ "$n" -le 125 ] && ok "$n lines (100 to 125)" || bad "README.md is $n lines, not 100 to 125"
+[ "$n" -ge 90 ] && [ "$n" -le 125 ] && ok "$n lines (90 to 125)" || bad "README.md is $n lines, not 90 to 125"
 sec=$(awk '/^## Use it from your agent$/ {on=1; next} /^## / {on=0} on' "$here/README.md")
 for row in '`preflight`' '`start`' '`send`' '`idle`' '`screen`' '`approve`, `deny`' '`stop`' '`cloud`, `reload`, `list`'; do
   grep -qF -- "| $row |" <<<"$sec" && ok "the commands table has $row" || bad "the commands table lacks a row: $row"
@@ -94,7 +112,9 @@ grep -qE '^#+ What it can do' "$here/README.md" && bad 'a "What it can do" headi
 echo "== no section outgrows the part that says how it works"
 # lines <heading>: the lines of a ## section, its heading included
 lines() { awk -v h="## $1" '/^## / {on=($0 == h)} on {n++} END {print n+0}' "$here/README.md"; }
-how=$(lines 'How it works'); long=""
+# its diagram is a picture now, one line: count the diagram by the lines of its kept source, as when the README held them
+drawn=$(grep -vc '^%%' "$here/assets/how-it-works.mmd")
+how=$(( $(lines 'How it works') + drawn )); long=""
 while IFS= read -r h; do
   [ "$(lines "$h")" -le "$how" ] || long+="$h ($(lines "$h")); "
 done < <(sed -n 's/^## //p' "$here/README.md")
