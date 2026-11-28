@@ -1,5 +1,12 @@
 # remote-session changelog
 
+## 0.5.27 (2026-11-28)
+
+### Docs
+
+- The plugin and marketplace manifests name the author Jerry D. Boonstra.
+- The README logo is cropped to the glasses and shown a little smaller, without the reflection; on a dark page its black background is now see-through, and its alt text no longer mentions a reflection.
+
 ## 0.5.26 (2026-11-27)
 
 ### Commands

@@ -2,14 +2,14 @@
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "remote-session",
   "description": "Drive an interactive Claude Code session in tmux on another machine over ssh, and start claude.ai/code cloud sessions from it.",
-  "owner": { "name": "Jerry Boonstra", "url": "https://github.com/jerrydboonstra" },
+  "owner": { "name": "Jerry D. Boonstra", "url": "https://github.com/jerrydboonstra" },
   "plugins": [
     {
       "name": "remote-session",
       "description": "Drive an interactive Claude Code session in tmux on another machine over ssh, and start claude.ai/code cloud sessions from it.",
       "source": "./",
       "category": "development",
-      "version": "0.5.26"
+      "version": "0.5.27"
     }
   ]
 }

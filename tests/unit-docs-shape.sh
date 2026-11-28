@@ -58,11 +58,22 @@ echo "== the README logo follows GitHub's own theme"
 r=$here/README.md
 grep -q 'logo-light.png#gh-light-mode-only' "$r" && grep -q 'logo-dark.png#gh-dark-mode-only' "$r" && ok "the logo has a light and a dark image shown by GitHub's theme" || bad "README logo lacks the gh-light-mode-only and gh-dark-mode-only images"
 grep -q 'prefers-color-scheme' "$r" && bad "README logo still follows the device's colour scheme" || ok "and none follows the device's colour scheme"
-# each logo's alt text is about its own picture: the light one sits on white, the dark one on black
+# the logo is cropped to the glasses and shown smaller than the 280 of the uncropped square picture
+widths=$(sed -n 1p "$r" | grep -o 'width="[0-9]*"' | tr -dc '0-9\n')
+w1=$(sed -n 1p <<<"$widths") w2=$(sed -n 2p <<<"$widths")
+[ -n "$w1" ] && [ "$w1" = "$w2" ] && [ "$w1" -lt 280 ] && ok "both logo images are $w1 wide (under 280)" || bad "logo widths are not equal and under 280: $(tr '\n' ' ' <<<"$widths")"
+# a PNG's width and height are the first two fields of its IHDR chunk; the uncropped canvas was square
+for f in logo-light.png logo-dark.png; do
+  size=$(python3 -c 'import struct, sys; print("%d %d" % struct.unpack(">II", open(sys.argv[1], "rb").read(24)[16:]))' "$here/assets/$f")
+  read -r pw ph <<<"$size"
+  [ -n "$pw" ] && [ "$pw" != "$ph" ] && ok "$f is cropped (${pw}x$ph)" || bad "$f is still the square canvas: $size"
+done
+# each logo's alt text names the glasses and nothing the crop removed (no surface, no reflection)
 alts() { grep -rhoE '<img [^>]*'"$1"'[^>]*>' "$here/README.md" "$here/docs"; }
-l=$(alts logo-light.png); d=$(alts logo-dark.png)
-[[ $l == *'alt="'*'glossy white surface'* && $l != *black* ]] && ok "the light logo's alt describes the white picture" || bad "the light logo's alt does not describe the white picture"
-[[ $d == *'alt="'*'glossy black surface'* ]] && ok "the dark logo's alt describes the black picture" || bad "the dark logo's alt does not describe the black picture"
+for f in logo-light.png logo-dark.png; do
+  a=$(alts "$f")
+  [[ $a == *'alt="A pair of white 3D glasses with see-through red and blue gel lenses."'* && $a != *reflection* && $a != *surface* ]] && ok "$f's alt describes the glasses alone" || bad "$f's alt is not the glasses alone"
+done
 grep -q 'img.shields.io/github/v/release/jerrydboonstra/remote-session' "$r" && ok "and the latest-release badge sits after the license badge" || bad "README lacks the latest-release badge"
 
 echo "== the README's sections, their order and its length"

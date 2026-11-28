@@ -1,4 +1,4 @@
-<img src="assets/logo-light.png#gh-light-mode-only" alt="A pair of white 3D glasses with see-through red and blue gel lenses, on a glossy white surface with a soft reflection." width="280"><img src="assets/logo-dark.png#gh-dark-mode-only" alt="A pair of white 3D glasses with see-through red and blue gel lenses, on a glossy black surface with a soft reflection." width="280">
+<img src="assets/logo-light.png#gh-light-mode-only" alt="A pair of white 3D glasses with see-through red and blue gel lenses." width="240"><img src="assets/logo-dark.png#gh-dark-mode-only" alt="A pair of white 3D glasses with see-through red and blue gel lenses." width="240">
 
 # remote-session
 
