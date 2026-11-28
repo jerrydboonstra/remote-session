@@ -26,8 +26,8 @@ tm() { case ${1:-} in
 GONE="remote-session: start folder is gone"
 cd_or_gone() { printf 'cd %q || { echo "%s"; %sexec sleep 600; }; ' "$1" "$GONE" "${2:-}"; }
 scrub='unset $(env | awk -F= '"'"'/^(CLAUDECODE|CLAUDE_[A-Za-z0-9_]*|ANTHROPIC_[A-Za-z0-9_]*|REMOTE_SESSION_(HOST|RUNS))=/ {print $1} END {print "RS_SCRUB_NONE"}'"'"'); '
-# the folder whose trust is pre-accepted: $HOME/runs, or REMOTE_SESSION_RUNS in local mode, where this script runs in
-# the caller's own environment (over ssh the variable never reaches the host, so a remote host keeps $HOME/runs)
+# the runs folder, whose trust is pre-accepted: REMOTE_SESSION_RUNS where this script sees it (local mode, where it runs in
+# the caller's own environment; over ssh the variable never reaches the host), else the host's runs file (runs_folder), else $HOME/runs
 RUNS=${REMOTE_SESSION_RUNS:-$HOME/runs}
 # every session's records; start_dir_ok refuses it, anything below it and anything above it, so no session runs there
 STATE=$HOME/.local/state/remote-session
@@ -83,6 +83,60 @@ start_dir_ok() {
 }
 # the host's own config folder: remote() passes no $CONF, so the host works it out the way the client does (the same folder in local mode)
 RCF=${XDG_CONFIG_HOME:-$HOME/.config}/remote-session
+# runs_folder: sets RUNS from $RCF/runs when REMOTE_SESSION_RUNS is unset and the file is there. Only preflight, start and
+# cloud call it, before they use RUNS or make anything, so a bad file strands no running session. A bad file fails,
+# never falls back to $HOME/runs: claude trusts every folder under the runs folder, so what it may name is narrow.
+runs_folder() {
+  local f=$RCF/runs l p="" n=0 c rc
+  [ -z "${REMOTE_SESSION_RUNS:-}" ] || return 0
+  [ -e "$f" ] || [ -L "$f" ] || return 0
+  [ -f "$f" ] && [ -r "$f" ] || fail "runs file $f: can't be read as a file"
+  while IFS= read -r l || [ -n "$l" ]; do
+    l=${l#"${l%%[![:space:]]*}"}; l=${l%"${l##*[![:space:]]}"}
+    case $l in ""|"#"*) continue ;; esac
+    p=$l n=$((n + 1))
+  done < "$f"
+  [ "$n" != 0 ] || fail "runs file $f: names no path"
+  [ "$n" = 1 ] || fail "runs file $f: names more than one path"
+  case $p in
+    "~/"*) p=$HOME/${p#??} ;;
+    /*) ;;
+    *) fail "runs file $f: $p is not an absolute path (start it with / or ~/)" ;;
+  esac
+  [ -d "$p" ] || fail "runs file $f: $p is not an existing folder"
+  c=$(canon "$p")
+  # folders are compared as files, not as text: a Mac's disk ignores letter case, so ~/.SSH is ~/.ssh
+  rc=$(python3 - "$c" "$HOME" "$STATE" "$HOME/.claude" "$HOME/.ssh" "$RCF" <<'PY'
+import os, sys
+c, home, kept = sys.argv[1], sys.argv[2], sys.argv[3:]
+def same(a, b):
+    try: return os.path.samefile(a, b)
+    except OSError: return a == b
+def up(p):
+    while True:
+        yield p
+        if os.path.dirname(p) == p: return
+        p = os.path.dirname(p)
+def verdict():
+    if same(c, "/"): return "root"
+    if same(c, home): return "home"
+    for d in map(os.path.realpath, kept):
+        if any(same(a, d) for a in up(c)) or any(same(a, c) for a in up(d)): return "kept " + d
+    s = os.stat(c)
+    return "owner" if s.st_uid != os.geteuid() else "write" if s.st_mode & 0o022 else "ok"
+print(verdict())
+PY
+  )
+  case $rc in
+    ok) RUNS=$c ;;
+    root) fail "runs file $f: $p is the filesystem root" ;;
+    home) fail "runs file $f: $p is the home folder; trust there would cover every folder under it" ;;
+    "kept "*) fail "runs file $f: $p may not be, hold or sit in ${rc#kept }" ;;
+    owner) fail "runs file $f: $p is not owned by this account" ;;
+    write) fail "runs file $f: $p is group- or world-writable (chmod go-w it)" ;;
+    *) fail "runs file $f: couldn't check $p (is python3 there?)" ;;
+  esac
+}
 # urlkey <url-or-path>: its last two path parts, without .git or a trailing slash, so scp-style, https, ssh:// and alias forms of one repo match
 urlkey() { local u=${1%/} r; u=${u%.git}; u=${u%/}; u=${u//://}; r=${u%/*}; echo "${r##*/}/${u##*/}"; }
 # bases: the checkouts listed in $RCF/bases, one per line, canonical, comments and blanks dropped
@@ -652,6 +706,9 @@ reload_pane() {
 case $cmd in
 preflight)
   model=$1 home=${2:-$HOME} bad=0
+  # another account keeps <home>/runs, so only this one's runs file is read; this account's home spelled another way
+  # (a trailing slash, a link) is still this account, or preflight would check a folder start never uses
+  own=""; [ "$(canon "$home")" != "$(canon "$HOME")" ] || { own=1; runs_folder; }
   ok() { echo "  ok    $*"; }
   no() { echo "  FAIL  $*"; bad=1; }
   command -v tmux >/dev/null && ok "tmux $(tmux -V | cut -d' ' -f2)" || no "tmux missing"
@@ -672,7 +729,7 @@ preflight)
     *) no "not logged in: run \`claude auth login\` as this account" ;;
   esac
   # the folder starts run in: $RUNS for this account, <home>/runs for another; trust on it or any folder above it counts
-  tr=$home/runs; [ "$home" = "$HOME" ] && tr=$RUNS
+  tr=$home/runs; [ -n "$own" ] && tr=$RUNS
   j=skip; command -v python3 >/dev/null 2>&1 && j=$(python3 - "$home" "$tr" <<'PY' 2>&1
 import json, os, sys
 h, r = sys.argv[1], sys.argv[2]
@@ -703,6 +760,7 @@ start)
   # oname: the <name> the caller gave, which workspace printed the folder for; --tmux-name replaces $1 just below
   oname=$1 tn=${11:-} sname=${12:-} ws=${13:-}
   [ -z "$tn" ] || { namecheck name "$1" 5; set -- "$tn" "${@:2}"; }
+  runs_folder
   sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-}
   # the merge below needs python3 on this host; found before anything is made
   [ -z "$csettings" ] || command -v python3 >/dev/null 2>&1 || fail "--settings needs python3 on this host to merge the caller's settings; nothing was started"
@@ -930,6 +988,7 @@ cloud)
   sess "$1"; dir=$2 prompt=$3 clone=$4 github=$5 label=${6:-$1} never=${7:-} model=${8:-}
   # always named by the caller: a cloud session must never run on the account's default model
   [ -n "$model" ] || fail "cloud needs a model (--model); there is no default"
+  runs_folder
   case $dir in /*) d=$dir ;; *) d=$RUNS/$dir ;; esac
   d=$(canon "$d")
   [[ $d == "$RUNS"/* ]] || fail "$d is outside $RUNS"
@@ -1089,15 +1148,23 @@ rc)
 approve)
   sess "$1"; no_cloud "$1" approve; expect=$2; [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
   # the dialog: the lines after a border, down to the first "1. Yes" under it, from the last border that has one. The text
-  # is taken at that line, so a border drawn under the dialog (as one is under AskUserQuestion's) does not drop it
-  dlg=$(pane | awk '/^────────/ { n = 0; delete d; taken = 0; next }
-    !taken && /^ *(❯ *)?1\. Yes/ { taken = 1; out = ""; for (i = 1; i <= n; i++) if (d[i] !~ /^[[:space:]]*$/) out = out d[i] "\n" }
+  # is taken at that line, so a border drawn under the dialog (as one is under AskUserQuestion's) does not drop it.
+  # Its highlight is read from the same block, down to the next border or the pane's end, in the same capture: the block
+  # must hold one "❯" option line, on "1. Yes". A "❯ 1. Yes" higher up (quoted, or an earlier dialog's) is not this one's.
+  # A later block with a "❯" option and no "1. Yes" (a question) takes the answer back.
+  # The first line awk prints is that answer (1 or 0), the rest is the dialog's text
+  dlg=$(pane | awk 'function shut() { if (taken) { out = text; ok = (marks == 1 && yes == 1) } else if (marks) ok = 0; n = 0; delete d; taken = 0; marks = 0; yes = 0 }
+    /^────────/ { shut(); next }
+    /^ *❯ *[0-9]+\./ { marks++ }
+    /^ *❯ *1\. Yes/ { yes++ }
+    !taken && /^ *(❯ *)?1\. Yes/ { taken = 1; text = ""; for (i = 1; i <= n; i++) if (d[i] !~ /^[[:space:]]*$/) text = text d[i] "\n" }
     { d[++n] = $0 }
-    END { printf "%s", out }')
+    END { shut(); print ok + 0; printf "%s", out }')
+  on_yes=${dlg%%$'\n'*}; dlg=${dlg#"$on_yes"}; dlg=${dlg#$'\n'}
   [ -z "$expect" ] || grep -qF -- "$expect" <<<"$dlg" || fail "the dialog doesn't mention '$expect':
 $dlg"
   # Enter picks the highlighted option, so only when the highlight is on "1. Yes"
-  pane | grep -qE '❯ 1\. Yes' || fail "the highlight isn't on '1. Yes'; read it with screen"
+  [ "$on_yes" = 1 ] || fail "the highlight isn't on '1. Yes'; read it with screen"
   tm send-keys -t "=$S:" Enter
   # the dialog closing is the answer; the tool's own event may come much later
   for i in $(seq 1 40); do sleep 0.25; at_prompt || { echo "$(date +%s) Approved" >> "$EV"; say "approved:"; sed 's/^/  /' <<<"$dlg"; exit 0; }; done

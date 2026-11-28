@@ -12,7 +12,7 @@ echo local > ~/.config/remote-session/host
 echo firstrun > ~/.config/remote-session/tmux-socket
 ```
 
-Check the host first. If a line says FAIL, fix that first: "What you need" in the README says how. Every `preflight` makes one small paid call, on Haiku unless `--model` or `REMOTE_SESSION_MODEL` names another.
+Check the host first. If a line says FAIL, fix that first: [Point it at a host and check it](setup.md#point-it-at-a-host-and-check-it) says how. Every `preflight` makes one small paid call, on Haiku unless `--model` or `REMOTE_SESSION_MODEL` names another.
 
 ```
 $ remote-session preflight --model haiku
@@ -26,7 +26,7 @@ preflight on local
   ok    model haiku answers
 ```
 
-Start a session named `firstrun` in the folder `firstrun` (under `~/runs`), with a first message. `--mode` is required. It takes `auto`, `default`, `manual`, `acceptEdits`, `dontAsk`, `plan` or `bypassPermissions`. This run uses `auto`, a mode that lets the session work without stopping at each permission prompt. Pick `default` when you want each permission prompt to wait for you. `start` fails when the model or account does not offer the mode you ask for; Haiku offers `auto`:
+Start a session named `firstrun` in the folder `firstrun` (under `~/runs`, the runs folder, or under the folder the host's `runs` file names instead: see [The runs folder](setup.md#the-runs-folder)), with a first message. `--mode` is required. It takes `auto`, `default`, `manual`, `acceptEdits`, `dontAsk`, `plan` or `bypassPermissions`. This run uses `auto`, a mode that lets the session work without stopping at each permission prompt. Pick `default` when you want each permission prompt to wait for you. `start` fails when the model or account does not offer the mode you ask for; Haiku offers `auto`:
 
 ```
 $ remote-session start firstrun firstrun --mode auto --model haiku hello
@@ -36,7 +36,7 @@ sent the prompt
 
 On a host where `tests/live.sh` hasn't passed on that host's Claude Code version, `start` also prints a `started anyway` warning before `sent the prompt`. The session did start. Running the check it names is optional, and `tests/live.sh` makes paid calls.
 
-Ask whether it has finished. `idle` prints one word and sets the exit code to match (0 for idle, 1 for busy, other codes for the other states):
+Ask whether it has finished. `idle` prints one word and sets the exit code to match (0 for idle, 1 for busy, other codes for the other states). While Claude works it prints `busy`, so a script polls it; [integrating.md](integrating.md) has the loop:
 
 ```
 $ remote-session idle firstrun
@@ -75,10 +75,11 @@ $ remote-session stop firstrun
 stopped firstrun (claude exited)
 ```
 
-Clean up. `stop` ended the session. What is left is the `~/runs/firstrun` folder and the settings files. The tmux server on the `firstrun` socket exits with its last session; if it is still up, `tmux -L firstrun kill-server` ends it.
+Clean up. `stop` ended the session. What is left is the `~/runs/firstrun` folder (in the folder the host's `runs` file names, if it names one) and the settings files. The tmux server on the `firstrun` socket exits with its last session; if it is still up, `tmux -L firstrun kill-server` ends it.
 
 ```bash
 rm -r ~/runs/firstrun
+tmux -L firstrun kill-server 2>/dev/null || true
 rm ~/.config/remote-session/host ~/.config/remote-session/tmux-socket
 ```
 

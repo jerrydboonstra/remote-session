@@ -1,0 +1,42 @@
+# Setting up remote-session
+
+This page has the steps by hand, and what the host needs.
+
+## Install from a shell
+
+The quickest way is to paste the prompt under [Set up in the README](../README.md#set-up).
+
+Or run these two lines in a shell, then type `/reload-plugins` in Claude Code:
+
+```bash
+claude plugin marketplace add jerrydboonstra/remote-session
+claude plugin install remote-session@remote-session
+```
+
+**Where the command works:** while the plugin is enabled, `remote-session` is on the PATH of the commands Claude Code runs. A plain terminal does not have it: ask Claude to run it, or type it after a `!`. It works in Claude Code only: claude.ai chat and Cowork refuse a plugin with a `bin/` folder.
+
+## What the host needs
+
+**remote-session runs over ssh: you need an ssh login to the host that asks for no password.** `ssh -o BatchMode=yes <host> true` must work. (To run sessions on the machine you are on, use the host `local` and skip ssh.)
+
+- **Host system:** Linux with GNU coreutils (or, when the host is the machine you are on, a Mac).
+- **Host tools:** `tmux`, `python3` and `claude` on the PATH of a login shell.
+- **Host login:** `claude` logged in with `claude auth login` (a claude.ai login). Token login works but has no Remote Control.
+- **Your machine:** `bash` 3.2 or newer (a Mac's stock bash works) and `ssh`. With the host `local` it also needs `tmux` and `python3`, and `start --settings` needs `python3` on both machines.
+- **No Mac over ssh:** remote-session does not support a Mac as an ssh host. It does not check for one, so `preflight` can pass and a command can still fail on a Mac's missing GNU tools. A Mac can run sessions on itself (host `local`).
+
+## The runs folder
+
+- **Host runs folder:** onboarding finished, and the folder's [trust check](https://code.claude.com/docs/en/security) accepted ahead of time. The folder is `~/runs`, or the folder named in the host's `~/.config/remote-session/runs` file (one absolute path); in local mode `$REMOTE_SESSION_RUNS` wins. As that account, run `mkdir -p ~/runs && cd ~/runs && claude` once (if you named a folder, put it in place of `~/runs` in both places), finish the first-run screens, answer Yes to trusting the folder, and type `/exit`.
+
+## Point it at a host and check it
+
+**Point it at a host, then check it.** The host is `user@host`, or a name from your `~/.ssh/config`, kept in `~/.config/remote-session/host`. To run sessions on the machine you are on, with no ssh, write `local` there instead. `REMOTE_SESSION_HOST` in the environment wins over the file.
+
+```bash
+mkdir -p ~/.config/remote-session
+echo my-host > ~/.config/remote-session/host
+remote-session preflight --model haiku
+```
+
+`preflight` checks tmux, `python3`, the standard tools, `claude`, the login, onboarding, folder trust and that a model answers. Every `preflight` makes one small paid call for that last check, on Haiku unless `--model` or `REMOTE_SESSION_MODEL` names another. If the account has no Haiku, that line fails: name a model it has. Run it before a first run, and before any run that costs something. If a line says FAIL, fix that first.

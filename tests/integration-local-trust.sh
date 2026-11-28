@@ -94,5 +94,110 @@ rs start dflt d --mode default --no-remote-control
 rs stop dflt
 
 
+export XDG_CONFIG_HOME=$t/xdg
+rf=$XDG_CONFIG_HOME/remote-session/runs
+mkdir -p "$XDG_CONFIG_HOME/remote-session"
+mk() { mkdir -p "$@" && chmod go-w "$@"; }
+trusted() { python3 -c 'import json, sys
+d = json.load(open(sys.argv[1])); d["projects"].setdefault(sys.argv[2], {})["hasTrustDialogAccepted"] = True
+json.dump(d, open(sys.argv[1], "w"))' "$HOME/.claude.json" "$1"; }
+
+echo "== a bad runs file"
+mk "$HOME/myruns" "$HOME/.claude/sub" "$HOME/.ssh/sub" "$XDG_CONFIG_HOME/remote-session/sub" "$HOME/.local/state/remote-session/x" "$HOME/two" "$HOME/gw" "$HOME/ww"
+chmod g+w "$HOME/gw"; chmod o+w "$HOME/ww"
+ln -s "$HOME" "$t/homelink"; ln -s "$HOME/.ssh" "$HOME/sshlink"; ln -s / "$t/rootlink"
+: > "$HOME/afile"
+# refused <label> <reason> <file text> [command]...: preflight, start and any further command exit 5 naming the file and
+# the reason, and nothing is started
+refused() {
+  local label=$1 why=$2 c
+  printf '%b' "$3" > "$rf"
+  rm -f "$t/args"
+  for c in "preflight" "start bad d --mode default --no-remote-control" "${@:4}"; do
+    # shellcheck disable=SC2086
+    rs $c
+    [ "$rc" = 5 ] && grep -qF "remote-session: runs file $rf: " <<<"$out" && grep -qF -- "$why" <<<"$out" \
+      || { bad "$label: ${c%% *}: exit $rc: $out"; rs stop bad; return; }
+  done
+  [ ! -e "$t/args" ] && ! tmux has-session -t =rs-bad 2>/dev/null && ok "$label: refused (5), nothing started" || bad "$label: something started"
+}
+refused "two paths" "more than one path" "$HOME/myruns\n$HOME/two\n" \
+  "start bad $HOME/proj/abs --mode default --no-remote-control" "cloud badc rel --model haiku hello"
+refused "only comments" "names no path" "# nothing\n\n"
+refused "a relative path" "not an absolute path" "myruns\n"
+refused "~ alone" "not an absolute path" "~\n"
+refused "~user" "not an absolute path" "~nobody/runs\n"
+refused "a missing folder" "not an existing folder" "$HOME/none\n"
+refused "a plain file" "not an existing folder" "$HOME/afile\n"
+refused "/" "is the filesystem root" "/\n"
+refused "a link to /" "is the filesystem root" "$t/rootlink\n"
+refused "the home folder" "is the home folder" "$HOME\n"
+refused "~/" "is the home folder" "~/\n"
+refused "a link to home" "is the home folder" "$t/homelink\n"
+for d in .local/state/remote-session .local/state/remote-session/x .local/state .claude .claude/sub .ssh .ssh/sub; do
+  refused "~/$d" "may not be, hold or sit in" "~/$d\n"
+done
+refused "a link to ~/.ssh" "may not be, hold or sit in" "$HOME/sshlink\n"
+for d in "$XDG_CONFIG_HOME/remote-session" "$XDG_CONFIG_HOME/remote-session/sub" "$XDG_CONFIG_HOME"; do
+  refused "the config folder: ${d#"$t"/}" "may not be, hold or sit in" "$d\n"
+done
+ln -s "$HOME/.local/state/remote-session" "$HOME/statelink"; ln -s "$XDG_CONFIG_HOME/remote-session" "$HOME/rcflink"
+for d in statelink rcflink; do refused "a link: $d" "may not be, hold or sit in" "$HOME/$d\n"; done
+if [ -d "$HOME/.SSH" ]; then   # a disk that ignores letter case, as a Mac's does by default
+  mk "$HOME/.local"
+  for d in .SSH .Claude/sub .LOCAL; do refused "another letter case: $d" "may not be, hold or sit in" "$HOME/$d\n"; done
+else echo "  skip  another letter case: this disk tells cases apart"; fi
+refused "a folder above home" "may not be, hold or sit in" "$t\n"
+refused "group-writable" "group- or world-writable" "$HOME/gw\n"
+refused "world-writable" "group- or world-writable" "$HOME/ww\n"
+if [ "$(id -u)" = 0 ]; then echo "  skip  another account's folder: root owns /usr"
+else refused "another account's folder" "not owned by this account" "/usr\n"; fi
+rm -f "$rf"; mkdir "$rf"
+rs preflight
+[ "$rc" = 5 ] && grep -qF "remote-session: runs file $rf: " <<<"$out" && ok "a runs file that can't be read is refused" || bad "unreadable runs file: exit $rc: $out"
+rmdir "$rf"
+
+echo "== a bad runs file strands no running session"
+rs start live d --mode default --no-remote-control
+[ "$rc" = 0 ] || bad "start before the bad file: exit $rc: $out"
+printf 'relative\n' > "$rf"
+rs idle live
+! grep -q 'runs file' <<<"$out" && [ "$rc" != 5 ] && ok "idle works" || bad "idle with a bad file: exit $rc: $out"
+rs list
+[ "$rc" = 0 ] && ! grep -q 'runs file' <<<"$out" && ok "list works" || bad "list with a bad file: exit $rc: $out"
+rs stop live
+[ "$rc" = 0 ] && ! tmux has-session -t =rs-live 2>/dev/null && ok "stop works" || bad "stop with a bad file: exit $rc: $out"
+mk "$t/otherhome"; echo '{"hasCompletedOnboarding": true}' > "$t/otherhome/.claude.json"
+rs preflight --home "$t/otherhome"
+! grep -q 'runs file' <<<"$out" && grep -qF "$t/otherhome/runs" <<<"$out" && ok "another account's preflight keeps <home>/runs and reads no runs file" || bad "other home: exit $rc: $out"
+rm -f "$rf"
+
+echo "== the host's runs file"
+mk "$HOME/myruns" "$t/else where #1"
+trusted "$HOME/myruns"
+printf '# where sessions run\n\n  ~/myruns  \r\n' > "$rf"
+rs preflight
+grep -q "ok    folder trust accepted for $HOME/myruns$" <<<"$out" && ok "preflight checks trust on the folder the file names (~/, comments, blanks, CR)" || bad "runs file preflight: exit $rc: $out"
+rs preflight --home "$HOME/"
+grep -q "ok    folder trust accepted for $HOME/myruns$" <<<"$out" && ok "--home naming this account another way reads the file too" || bad "own home, trailing slash: exit $rc: $out"
+rs start rf1 d --mode default --no-remote-control
+[ "$rc" = 0 ] && [ "$(head -1 "$t/args")" = "$HOME/myruns/d" ] && ok "start resolves a relative dir under it" || bad "runs file start: exit $rc: $out"
+rs stop rf1
+rs cloud rfc rel --model haiku hello
+[ "$rc" = 5 ] && grep -q "$HOME/myruns/rel is not a git checkout" <<<"$out" && ok "and so does cloud" || bad "runs file cloud: exit $rc: $out"
+printf '%s\n' "$t/else where #1" > "$rf"
+rs preflight
+[ "$rc" != 0 ] && grep -q "FAIL  no folder trust for $t/else where #1:" <<<"$out" && ok "an absolute path outside home, with spaces and a #, is one path" || bad "runs file absolute: exit $rc: $out"
+rm -f "$t/args"; REMOTE_SESSION_RUNS=$t/work rs start rf2 envwins --mode default --no-remote-control
+[ "$rc" = 0 ] && [ "$(head -1 "$t/args")" = "$t/work/envwins" ] && ok "\$REMOTE_SESSION_RUNS wins over the file" || bad "env over file: exit $rc: $out"
+rs stop rf2
+printf '/no/such/folder\n' > "$rf"
+REMOTE_SESSION_RUNS=$t/work rs preflight
+grep -q "ok    folder trust accepted for $t/work$" <<<"$out" && ok "with the variable set, a bad file is not read" || bad "env with bad file: exit $rc: $out"
+rm -f "$rf"
+rs preflight
+grep -q "folder trust accepted for $HOME/runs$\|no folder trust for $HOME/runs:" <<<"$out" && ok "no file: \$HOME/runs" || bad "no file: exit $rc: $out"
+rm -f "$rf"
+
 [ ! -e "$t/ssh-called" ] && ok "nothing called ssh" || bad "ssh was called: $(cat "$t/ssh-called")"
 rs_summary

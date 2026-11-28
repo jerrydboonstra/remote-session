@@ -1,5 +1,18 @@
 # remote-session changelog
 
+## 0.5.26 (2026-11-27)
+
+### Commands
+
+- `approve` now reads the highlighted answer from the open dialog only, so a "1. Yes" quoted earlier on the screen no longer makes it press Enter. When a later question has its own highlight, that one counts.
+- A host can name its runs folder in `~/.config/remote-session/runs` (one absolute path); without it, sessions still start in `~/runs`.
+
+### Docs
+
+- The README is shorter and in a new order: what it is, the setup prompt, how to use it, then how it works. The rest of setup moves to docs/setup.md, the by-hand steps to docs/by-hand.md.
+- What remote-session leaves on your machines, and how to remove each piece, is now in docs/cleanup.md. The README's Safety section is a few lines that link to it.
+- The neckbeard report now counts only the files a release ships, and links docs/cleanup.md for what they write.
+
 ## 0.5.25 (2026-11-27)
 
 ### Commands

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # unit-docs-shape.sh: the plugin's own docs and help keep the shape a stranger needs. --help is a short usage on stdout; the
 # CHANGELOG has no line over 300 characters and names no repo-layout path; tests/README.md names no dev-only tooling; the skill's Setup (sections/setup.md) is numbered steps that carry the host's needs, the caller's needs, the one-time
-# onboarding, the safe first --mode, the minimum version and the three warnings; the manifest names rc and clear; the script
-# opens with a section map and names no queue item in a comment. Reads files and runs --help (no host, no tmux, no ssh).
+# onboarding, the safe first --mode, the minimum version and the three warnings; the README's Set up is the prompt, with the rest of setup in docs/setup.md; the manifest names rc and clear; the script
+# opens with a section map and names no queue item in a comment; the README's Safety is short and no README section is longer than How it works; docs/cleanup.md (what it leaves) is linked from the README and the neckbeard report. Reads files and runs --help (no host, no tmux, no ssh).
 # Usage: tests/unit-docs-shape.sh
 set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
@@ -65,20 +65,111 @@ l=$(alts logo-light.png); d=$(alts logo-dark.png)
 [[ $d == *'alt="'*'glossy black surface'* ]] && ok "the dark logo's alt describes the black picture" || bad "the dark logo's alt does not describe the black picture"
 grep -q 'img.shields.io/github/v/release/jerrydboonstra/remote-session' "$r" && ok "and the latest-release badge sits after the license badge" || bad "README lacks the latest-release badge"
 
+echo "== the README's sections, their order and its length"
+want='Set up|Use it from your agent|How it works|Why not just ssh and tmux?|More setup|Next steps|Safety|Contributing and license'
+got=$(sed -n 's/^## //p' "$here/README.md" | paste -sd'|' -)
+[ "$got" = "$want" ] && ok "the ## headings are the eight, in order" || bad "## headings: $got"
+n=$(wc -l < "$here/README.md" | tr -d ' ')
+[ "$n" -ge 100 ] && [ "$n" -le 125 ] && ok "$n lines (100 to 125)" || bad "README.md is $n lines, not 100 to 125"
+sec=$(awk '/^## Use it from your agent$/ {on=1; next} /^## / {on=0} on' "$here/README.md")
+for row in '`preflight`' '`start`' '`send`' '`idle`' '`screen`' '`approve`, `deny`' '`stop`' '`cloud`, `reload`, `list`'; do
+  grep -qF -- "| $row |" <<<"$sec" && ok "the commands table has $row" || bad "the commands table lacks a row: $row"
+done
+for l in skills/remote-session/SKILL.md docs/integrating.md; do
+  grep -qF -- "]($l)" <<<"$sec" && ok "Use it from your agent links $l" || bad "Use it from your agent does not link $l"
+done
+grep -qE '^#+ What it can do' "$here/README.md" && bad 'a "What it can do" heading remains' || ok 'no "What it can do" heading'
+
+echo "== no section outgrows the part that says how it works"
+# lines <heading>: the lines of a ## section, its heading included
+lines() { awk -v h="## $1" '/^## / {on=($0 == h)} on {n++} END {print n+0}' "$here/README.md"; }
+how=$(lines 'How it works'); long=""
+while IFS= read -r h; do
+  [ "$(lines "$h")" -le "$how" ] || long+="$h ($(lines "$h")); "
+done < <(sed -n 's/^## //p' "$here/README.md")
+[ "$how" -gt 0 ] && [ -z "$long" ] && ok "none is longer than How it works ($how lines)" || bad "longer than How it works ($how lines): $long"
+n=$(lines Safety)
+[ "$n" -ge 1 ] && [ "$n" -le 8 ] && ok "Safety is $n lines (8 or fewer)" || bad "Safety is $n lines, not 8 or fewer"
+
+echo "== Set up in the README is the prompt and one short paragraph; the rest is in docs/setup.md, which More setup links"
+sec=$(awk '/^## Set up$/ {on=1; next} /^## / {on=0} on' "$here/README.md")
+n=$(wc -l <<<"$sec" | tr -d ' ')
+[ "$n" -lt 10 ] && ok "Set up is $n lines (under 10)" || bad "Set up is $n lines, not under 10"
+grep -q '^> Install the plugin remote-session from the marketplace' <<<"$sec" && ok "Set up holds the prompt to paste" || bad "Set up lacks the prompt to paste"
+grep -qF '](#more-setup)' <<<"$sec" && ok "Set up points at More setup" || bad "Set up does not link More setup"
+grep -q '^```' <<<"$sec" && bad "Set up holds a command block" || ok "and no command block"
+page=$here/docs/setup.md
+got=$(sed -n 's/^## //p' "$page" 2>/dev/null | paste -sd'|' -)
+[ "$got" = 'Install from a shell|What the host needs|The runs folder|Point it at a host and check it' ] && ok "docs/setup.md has its four parts, in order" || bad "docs/setup.md parts: $got"
+sec=$(awk '/^## More setup$/ {on=1; next} /^## / {on=0} on' "$here/README.md")
+for a in install-from-a-shell what-the-host-needs the-runs-folder point-it-at-a-host-and-check-it; do
+  grep -qF "](docs/setup.md#$a)" <<<"$sec" && ok "More setup links #$a" || bad "More setup does not link docs/setup.md#$a"
+done
+for w in 'claude plugin marketplace add jerrydboonstra/remote-session' '/reload-plugins' 'Where the command works' 'ssh -o BatchMode=yes <host> true' 'GNU coreutils' 'claude auth login' 'No Mac over ssh' 'REMOTE_SESSION_RUNS' 'echo my-host > ~/.config/remote-session/host' 'remote-session preflight --model haiku' 'folder trust'; do
+  grep -qF -- "$w" "$page" 2>/dev/null && ok "docs/setup.md has: $w" || bad "docs/setup.md lacks: $w"
+done
+# a link to a part of docs/setup.md names a heading that is there
+slugs=$(sed -n 's/^## //p' "$page" 2>/dev/null | tr 'A-Z ' 'a-z-')
+gone=$(grep -ohE '\]\((docs/)?setup\.md#[a-z0-9-]+\)' "$here/README.md" "$here"/docs/*.md | sed -e 's/.*#//' -e 's/)$//' | while IFS= read -r a; do
+  grep -qx -- "$a" <<<"$slugs" || printf '%s ' "$a"
+done)
+[ -z "$gone" ] && ok "every link to a part of docs/setup.md has its heading" || bad "no such part in docs/setup.md: $gone"
+# docs/setup.md may point back at the README's Set up, for the prompt that stayed there
+hit=$(grep -n 'README\.md#set-up' "$here"/docs/first-run.md "$here"/docs/by-hand.md "$here"/docs/integrating.md | cut -c1-100)
+[ -z "$hit" ] && ok "no page sends a reader to the README's Set up for what moved" || bad "still points at the README's Set up: $hit"
+
+# GitHub's anchor for a heading: lower case, punctuation dropped, spaces to dashes
+anchors=$(sed -n 's/^##* //p' "$here/README.md" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9 \n_-' | tr ' ' '-')
+gone=$( { grep -ohE '\]\(#[a-z0-9_-]+\)' "$here/README.md"; grep -ohE '\]\(\.\./README\.md#[a-z0-9_-]+\)' "$here"/docs/*.md; } | sed -e 's/.*#//' -e 's/)$//' | while IFS= read -r a; do
+  grep -qx -- "$a" <<<"$anchors" || printf '%s ' "$a"
+done)
+[ -z "$gone" ] && ok "every link to a part of the README has its heading" || bad "no such part in the README: $gone"
+
+echo "== every relative link in the README and the pages it hands off to has its target"
+for f in README.md docs/setup.md docs/cleanup.md docs/first-run.md docs/by-hand.md docs/integrating.md lib/README.md; do
+  [ -f "$here/$f" ] || { bad "$f is missing"; continue; }
+  gone=$(grep -oE '\]\([^) ]+\)' "$here/$f" | sed -e 's/^](//' -e 's/)$//' -e 's/#.*//' | while IFS= read -r l; do
+    case $l in (''|http://*|https://*|mailto:*) continue ;; esac
+    [ -e "$here/$(dirname "$f")/$l" ] || printf '%s ' "$l"
+  done)
+  [ -z "$gone" ] && ok "$f: every relative link resolves" || bad "$f links to missing: $gone"
+done
+
 echo "== what preflight costs: every place that says so says the same"
 sk=$here/skills/remote-session
-for f in README.md docs/first-run.md docs/integrating.md bin/remote-session skills/remote-session/SKILL.md skills/remote-session/sections/setup.md; do
+for f in README.md docs/setup.md docs/first-run.md docs/integrating.md bin/remote-session skills/remote-session/SKILL.md skills/remote-session/sections/setup.md; do
   grep -qiE 'every `?preflight`? makes one small paid call.*haiku' "$here/$f" && ok "$f: every preflight makes one small paid call, on Haiku unless named" || bad "$f does not say every preflight makes one small paid call, on Haiku"
 done
-# README holds the claim in more than one place, so the section a reader checks the host from is read on its own
-sec=$(awk '/^## Check your host/ {on=1; next} /^## / {on=0} on' "$here/README.md")
-grep -qiE 'every `preflight` makes one small paid call.*haiku' <<<"$sec" && ok "README's Check your host says it" || bad "README's Check your host does not say every preflight makes one small paid call, on Haiku"
-hit=$(grep -nE 'With `--model` it also checks|`--model haiku` makes one small paid|`start` and `preflight` use|start and preflight pass no --model' "$here/README.md" "$here"/docs/first-run.md "$here"/docs/integrating.md "$RS" "$sk/SKILL.md" "$sk"/sections/*.md | cut -c1-120)
+# setup.md names preflight in more than one place, so the part a reader checks the host from is read on its own
+sec=$(awk '/^## Point it at a host and check it$/ {on=1; next} /^## / {on=0} on' "$here/docs/setup.md")
+grep -qiE 'every `preflight` makes one small paid call.*haiku' <<<"$sec" && ok "setup.md's check part says it" || bad "setup.md's check part does not say every preflight makes one small paid call, on Haiku"
+hit=$(grep -nE 'With `--model` it also checks|`--model haiku` makes one small paid|`start` and `preflight` use|start and preflight pass no --model' "$here/README.md" "$here"/docs/setup.md "$here"/docs/first-run.md "$here"/docs/integrating.md "$RS" "$sk/SKILL.md" "$sk"/sections/*.md | cut -c1-120)
 [ -z "$hit" ] && ok "none says only a named model costs, or that preflight passes none" || bad "old wording: $hit"
 echo "== the two lists of preflight's checks name python3 and the standard tools"
 help=$("$RS" --help | sed -n '/^  preflight /,/^  start /p')
 grep -q 'python3' <<<"$help" && grep -q 'standard tools' <<<"$help" && ok "--help's preflight entry names them" || bad "--help's preflight entry: $help"
 line=$(grep '^- \*\*Preflight before any run' "$sk/SKILL.md")
 grep -q 'python3' <<<"$line" && grep -q 'standard tools' <<<"$line" && ok "SKILL.md's preflight line names them" || bad "SKILL.md's preflight line: $line"
+
+echo "== the runs file: the usage text and the skill name it, the order, and another account's <home>/runs"
+usage=$(sed -n '/^# Configuration/,/^set -euo/p' "$RS")
+for w in 'REMOTE_SESSION_RUNS' 'file `runs`' 'else $HOME/runs' '<home>/runs'; do
+  grep -qF -- "$w" <<<"$usage" && ok "usage's Configuration has: $w" || bad "usage's Configuration lacks: $w"
+done
+for f in SKILL.md sections/setup.md sections/cloud.md; do
+  grep -qF 'host'"'"'s `runs` file' "$here/skills/remote-session/$f" && ok "$f names the host's runs file" || bad "$f does not name the host's runs file"
+done
+for w in 'REMOTE_SESSION_RUNS' 'else `~/runs`' '<home>/runs'; do
+  grep -qF -- "$w" "$sf" && ok "setup.md has: $w" || bad "setup.md lacks: $w"
+done
+
+echo "== the page on what it leaves is linked from the README and the neckbeard report"
+r=$here/README.md c=$here/docs/cleanup.md n=$here/docs/neckbeard-report.md
+grep -qx '# What remote-session leaves on your machines, and how to remove it' "$c" 2>/dev/null && ok "docs/cleanup.md has its title" || bad "docs/cleanup.md is missing or its title differs"
+sec=$(awk '/^## Safety$/ {on=1; next} /^## / {on=0} on' "$r")
+grep -qF '[What it leaves and how to remove it](docs/cleanup.md)' <<<"$sec" && ok "README's Safety links it" || bad "README's Safety does not link docs/cleanup.md"
+grep -qF '](neckbeard-report.md#what-it-adds)' "$c" 2>/dev/null && ok "it links the report's list" || bad "docs/cleanup.md does not link the report's list"
+grep -qx '## What it adds' "$n" && ok "the report has that heading" || bad "the report has no What it adds heading"
+grep -qF '[What it leaves and how to remove it](cleanup.md)' "$n" && ok "the report links the page" || bad "the report does not link docs/cleanup.md"
 
 rs_summary

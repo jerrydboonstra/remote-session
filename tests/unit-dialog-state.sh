@@ -178,6 +178,34 @@ approve_on "$t/on-two.screen" "touch capfile"
 approve_on "$t/second-yes.screen" "words below the options"
 [ "$rc" = 5 ] && [ -z "$keys" ] && ok "only the text above the first 1. Yes counts" || bad "second 1. Yes: exit $rc, keys [$keys]: $out"
 
+# the highlight is read from the live dialog's own block: a "❯ 1. Yes" quoted in the transcript, or left by an earlier dialog,
+# does not stand for it (permission-quoted-yes.screen: made here, not captured; the live dialog's highlight is on "2. No")
+refused_highlight() { # <what> <screen>
+  approve_on "$2" "touch capfile"
+  [ "$rc" = 5 ] && grep -q "highlight isn't on" <<<"$out" && [ -z "$keys" ] && ok "$1: refused, nothing pressed" || bad "$1: exit $rc, keys [$keys]: $out"
+}
+approved() { # <what> <screen>
+  approve_on "$2" "touch capfile"
+  [ "$rc" = 0 ] && grep -q '^approved:' <<<"$out" && grep -q 'Enter' <<<"$keys" && ok "$1: approved" || bad "$1: exit $rc, keys [$keys]: $out"
+}
+refused_highlight "a quoted ❯ 1. Yes above a dialog highlighted on 2. No" "$FX/permission-quoted-yes.screen"
+sed 's/^ ❯ 2\. No/   2. No/' "$FX/permission-quoted-yes.screen" > "$t/no-mark.screen"
+refused_highlight "no highlighted option in the dialog, a ❯ 1. Yes above it" "$t/no-mark.screen"
+sed 's/^   2\. Yes/ ❯ 2. Yes/' "$FX/permission.screen" > "$t/two-marks.screen"
+refused_highlight "two highlighted options in the dialog" "$t/two-marks.screen"
+# each border starts a new block: with the live dialog's highlight on "1. Yes", the quoted and earlier ones above it do not count against it
+sed -e 's/^   1\. Yes$/ ❯ 1. Yes/' -e 's/^ ❯ 2\. No/   2. No/' "$FX/permission-quoted-yes.screen" > "$t/quoted-on-yes.screen"
+approved "on 1. Yes under a quoted ❯ 1. Yes" "$t/quoted-on-yes.screen"
+# a dialog with no border at all
+grep -v '^────────' "$FX/permission.screen" > "$t/no-border.screen"
+approved "a dialog with no border" "$t/no-border.screen"
+sed -e 's/❯ 1\. Yes/  1. Yes/' -e 's/^   2\. Yes/ ❯ 2. Yes/' "$t/no-border.screen" > "$t/no-border-on-two.screen"
+refused_highlight "a dialog with no border, highlighted on 2" "$t/no-border-on-two.screen"
+
+# a later dialog with its own highlighted option and no "1. Yes" (a question), under a quoted ❯ 1. Yes: the earlier answer must not stand
+{ printf '   touch capfile\n   ❯ 1. Yes\n%s\n Which colour?\n ❯ 1. Red\n   2. Blue\n\n Esc to cancel\n' "$B"; } > "$t/question-below.screen"
+refused_highlight "a question highlighted under a quoted ❯ 1. Yes" "$t/question-below.screen"
+
 echo "== codes"
 codes=$(bash -s <<EOF
 $fns

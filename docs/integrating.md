@@ -1,6 +1,6 @@
 # Use remote-session from your agent
 
-remote-session is a command that an agent can call as easily as a person can. This page lists the commands an agent calls, what their exit codes mean, how to wait on a session, how to read the events file, and one launcher example. [README.md](../README.md) says how to install the plugin and point it at a host. [skills/remote-session/SKILL.md](../skills/remote-session/SKILL.md) is the full contract, with every option.
+remote-session is a command that an agent can call as easily as a person can. This page lists the commands an agent calls, what their exit codes mean, how to wait on a session, how to read the events file, and one launcher example. [README.md](../README.md) says how to install the plugin, and [setup.md](setup.md) how to point it at a host. [skills/remote-session/SKILL.md](../skills/remote-session/SKILL.md) is the full contract, with every option.
 
 ## The commands an agent calls
 

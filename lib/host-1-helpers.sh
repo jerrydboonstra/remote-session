@@ -26,8 +26,8 @@ tm() { case ${1:-} in
 GONE="remote-session: start folder is gone"
 cd_or_gone() { printf 'cd %q || { echo "%s"; %sexec sleep 600; }; ' "$1" "$GONE" "${2:-}"; }
 scrub='unset $(env | awk -F= '"'"'/^(CLAUDECODE|CLAUDE_[A-Za-z0-9_]*|ANTHROPIC_[A-Za-z0-9_]*|REMOTE_SESSION_(HOST|RUNS))=/ {print $1} END {print "RS_SCRUB_NONE"}'"'"'); '
-# the folder whose trust is pre-accepted: $HOME/runs, or REMOTE_SESSION_RUNS in local mode, where this script runs in
-# the caller's own environment (over ssh the variable never reaches the host, so a remote host keeps $HOME/runs)
+# the runs folder, whose trust is pre-accepted: REMOTE_SESSION_RUNS where this script sees it (local mode, where it runs in
+# the caller's own environment; over ssh the variable never reaches the host), else the host's runs file (runs_folder), else $HOME/runs
 RUNS=${REMOTE_SESSION_RUNS:-$HOME/runs}
 # every session's records; start_dir_ok refuses it, anything below it and anything above it, so no session runs there
 STATE=$HOME/.local/state/remote-session
@@ -83,6 +83,60 @@ start_dir_ok() {
 }
 # the host's own config folder: remote() passes no $CONF, so the host works it out the way the client does (the same folder in local mode)
 RCF=${XDG_CONFIG_HOME:-$HOME/.config}/remote-session
+# runs_folder: sets RUNS from $RCF/runs when REMOTE_SESSION_RUNS is unset and the file is there. Only preflight, start and
+# cloud call it, before they use RUNS or make anything, so a bad file strands no running session. A bad file fails,
+# never falls back to $HOME/runs: claude trusts every folder under the runs folder, so what it may name is narrow.
+runs_folder() {
+  local f=$RCF/runs l p="" n=0 c rc
+  [ -z "${REMOTE_SESSION_RUNS:-}" ] || return 0
+  [ -e "$f" ] || [ -L "$f" ] || return 0
+  [ -f "$f" ] && [ -r "$f" ] || fail "runs file $f: can't be read as a file"
+  while IFS= read -r l || [ -n "$l" ]; do
+    l=${l#"${l%%[![:space:]]*}"}; l=${l%"${l##*[![:space:]]}"}
+    case $l in ""|"#"*) continue ;; esac
+    p=$l n=$((n + 1))
+  done < "$f"
+  [ "$n" != 0 ] || fail "runs file $f: names no path"
+  [ "$n" = 1 ] || fail "runs file $f: names more than one path"
+  case $p in
+    "~/"*) p=$HOME/${p#??} ;;
+    /*) ;;
+    *) fail "runs file $f: $p is not an absolute path (start it with / or ~/)" ;;
+  esac
+  [ -d "$p" ] || fail "runs file $f: $p is not an existing folder"
+  c=$(canon "$p")
+  # folders are compared as files, not as text: a Mac's disk ignores letter case, so ~/.SSH is ~/.ssh
+  rc=$(python3 - "$c" "$HOME" "$STATE" "$HOME/.claude" "$HOME/.ssh" "$RCF" <<'PY'
+import os, sys
+c, home, kept = sys.argv[1], sys.argv[2], sys.argv[3:]
+def same(a, b):
+    try: return os.path.samefile(a, b)
+    except OSError: return a == b
+def up(p):
+    while True:
+        yield p
+        if os.path.dirname(p) == p: return
+        p = os.path.dirname(p)
+def verdict():
+    if same(c, "/"): return "root"
+    if same(c, home): return "home"
+    for d in map(os.path.realpath, kept):
+        if any(same(a, d) for a in up(c)) or any(same(a, c) for a in up(d)): return "kept " + d
+    s = os.stat(c)
+    return "owner" if s.st_uid != os.geteuid() else "write" if s.st_mode & 0o022 else "ok"
+print(verdict())
+PY
+  )
+  case $rc in
+    ok) RUNS=$c ;;
+    root) fail "runs file $f: $p is the filesystem root" ;;
+    home) fail "runs file $f: $p is the home folder; trust there would cover every folder under it" ;;
+    "kept "*) fail "runs file $f: $p may not be, hold or sit in ${rc#kept }" ;;
+    owner) fail "runs file $f: $p is not owned by this account" ;;
+    write) fail "runs file $f: $p is group- or world-writable (chmod go-w it)" ;;
+    *) fail "runs file $f: couldn't check $p (is python3 there?)" ;;
+  esac
+}
 # urlkey <url-or-path>: its last two path parts, without .git or a trailing slash, so scp-style, https, ssh:// and alias forms of one repo match
 urlkey() { local u=${1%/} r; u=${u%.git}; u=${u%/}; u=${u//://}; r=${u%/*}; echo "${r##*/}/${u##*/}"; }
 # bases: the checkouts listed in $RCF/bases, one per line, canonical, comments and blanks dropped

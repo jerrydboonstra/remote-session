@@ -1,6 +1,9 @@
 case $cmd in
 preflight)
   model=$1 home=${2:-$HOME} bad=0
+  # another account keeps <home>/runs, so only this one's runs file is read; this account's home spelled another way
+  # (a trailing slash, a link) is still this account, or preflight would check a folder start never uses
+  own=""; [ "$(canon "$home")" != "$(canon "$HOME")" ] || { own=1; runs_folder; }
   ok() { echo "  ok    $*"; }
   no() { echo "  FAIL  $*"; bad=1; }
   command -v tmux >/dev/null && ok "tmux $(tmux -V | cut -d' ' -f2)" || no "tmux missing"
@@ -21,7 +24,7 @@ preflight)
     *) no "not logged in: run \`claude auth login\` as this account" ;;
   esac
   # the folder starts run in: $RUNS for this account, <home>/runs for another; trust on it or any folder above it counts
-  tr=$home/runs; [ "$home" = "$HOME" ] && tr=$RUNS
+  tr=$home/runs; [ -n "$own" ] && tr=$RUNS
   j=skip; command -v python3 >/dev/null 2>&1 && j=$(python3 - "$home" "$tr" <<'PY' 2>&1
 import json, os, sys
 h, r = sys.argv[1], sys.argv[2]
@@ -52,6 +55,7 @@ start)
   # oname: the <name> the caller gave, which workspace printed the folder for; --tmux-name replaces $1 just below
   oname=$1 tn=${11:-} sname=${12:-} ws=${13:-}
   [ -z "$tn" ] || { namecheck name "$1" 5; set -- "$tn" "${@:2}"; }
+  runs_folder
   sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-}
   # the merge below needs python3 on this host; found before anything is made
   [ -z "$csettings" ] || command -v python3 >/dev/null 2>&1 || fail "--settings needs python3 on this host to merge the caller's settings; nothing was started"
@@ -279,6 +283,7 @@ cloud)
   sess "$1"; dir=$2 prompt=$3 clone=$4 github=$5 label=${6:-$1} never=${7:-} model=${8:-}
   # always named by the caller: a cloud session must never run on the account's default model
   [ -n "$model" ] || fail "cloud needs a model (--model); there is no default"
+  runs_folder
   case $dir in /*) d=$dir ;; *) d=$RUNS/$dir ;; esac
   d=$(canon "$d")
   [[ $d == "$RUNS"/* ]] || fail "$d is outside $RUNS"
@@ -438,15 +443,23 @@ rc)
 approve)
   sess "$1"; no_cloud "$1" approve; expect=$2; [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
   # the dialog: the lines after a border, down to the first "1. Yes" under it, from the last border that has one. The text
-  # is taken at that line, so a border drawn under the dialog (as one is under AskUserQuestion's) does not drop it
-  dlg=$(pane | awk '/^────────/ { n = 0; delete d; taken = 0; next }
-    !taken && /^ *(❯ *)?1\. Yes/ { taken = 1; out = ""; for (i = 1; i <= n; i++) if (d[i] !~ /^[[:space:]]*$/) out = out d[i] "\n" }
+  # is taken at that line, so a border drawn under the dialog (as one is under AskUserQuestion's) does not drop it.
+  # Its highlight is read from the same block, down to the next border or the pane's end, in the same capture: the block
+  # must hold one "❯" option line, on "1. Yes". A "❯ 1. Yes" higher up (quoted, or an earlier dialog's) is not this one's.
+  # A later block with a "❯" option and no "1. Yes" (a question) takes the answer back.
+  # The first line awk prints is that answer (1 or 0), the rest is the dialog's text
+  dlg=$(pane | awk 'function shut() { if (taken) { out = text; ok = (marks == 1 && yes == 1) } else if (marks) ok = 0; n = 0; delete d; taken = 0; marks = 0; yes = 0 }
+    /^────────/ { shut(); next }
+    /^ *❯ *[0-9]+\./ { marks++ }
+    /^ *❯ *1\. Yes/ { yes++ }
+    !taken && /^ *(❯ *)?1\. Yes/ { taken = 1; text = ""; for (i = 1; i <= n; i++) if (d[i] !~ /^[[:space:]]*$/) text = text d[i] "\n" }
     { d[++n] = $0 }
-    END { printf "%s", out }')
+    END { shut(); print ok + 0; printf "%s", out }')
+  on_yes=${dlg%%$'\n'*}; dlg=${dlg#"$on_yes"}; dlg=${dlg#$'\n'}
   [ -z "$expect" ] || grep -qF -- "$expect" <<<"$dlg" || fail "the dialog doesn't mention '$expect':
 $dlg"
   # Enter picks the highlighted option, so only when the highlight is on "1. Yes"
-  pane | grep -qE '❯ 1\. Yes' || fail "the highlight isn't on '1. Yes'; read it with screen"
+  [ "$on_yes" = 1 ] || fail "the highlight isn't on '1. Yes'; read it with screen"
   tm send-keys -t "=$S:" Enter
   # the dialog closing is the answer; the tool's own event may come much later
   for i in $(seq 1 40); do sleep 0.25; at_prompt || { echo "$(date +%s) Approved" >> "$EV"; say "approved:"; sed 's/^/  /' <<<"$dlg"; exit 0; }; done

@@ -44,8 +44,8 @@
 # --github or --label, a --workspace kind other than provider-worktree, a clean folder that isn't absolute, nothing to send).
 # cloud starts a Claude Code cloud session (claude.ai/code) from <dir> and prints its URL. Its title there is --label, or <name>
 # without one. --model is required: nothing picks it for you. After that, send and stop take its name; idle, approve, deny and
-# screen refuse it (no cloud API). <dir> is relative to $HOME/runs on the host (the folder whose trust is pre-accepted), or
-# absolute below the account's home, never the home folder itself. At most one ssh call per command; arguments are passed quoted.
+# screen refuse it (no cloud API). <dir> is relative to the runs folder on the host (see `runs` under Configuration: the folder whose trust is pre-accepted), or
+# absolute inside it or below the account's home, never the home folder itself. At most one ssh call per command; arguments are passed quoted.
 #
 # Configuration (an environment variable wins over its file; the files live in $XDG_CONFIG_HOME/remote-session, default
 # ~/.config/remote-session):
@@ -53,7 +53,13 @@
 #               `local` to run sessions on this machine with no ssh (Linux, or a Mac with tmux). When only the file names a
 #               remote host and this machine has tmux, send, approve, deny, idle, screen, stop and reload <name> first look
 #               here for a session remote-session started that is up; found, they act on it here and say so on stderr
-#   runs        $REMOTE_SESSION_RUNS, local mode only: the folder whose trust is pre-accepted, in place of $HOME/runs
+#   runs        the runs folder: where a relative <dir> resolves and whose folder trust preflight checks. $REMOTE_SESSION_RUNS
+#               (read where the host script sees it: in practice local mode only), else the file `runs`, read on the host,
+#               else $HOME/runs. The file holds one path, absolute or starting ~/ (a line starting # is a comment). preflight,
+#               start and cloud exit 5 on a bad file: none or several paths, a relative one, no such folder, /, the home folder,
+#               a folder that is, holds or sits in the state folder, ~/.claude, ~/.ssh or this config folder, one this account
+#               doesn't own, or one group or others can write. Those checks are the file's; the variable is not checked.
+#               preflight --home for another account keeps <home>/runs and reads no file
 #   tmux-socket $REMOTE_SESSION_TMUX_SOCKET, else the file `tmux-socket`: the tmux server's socket name (tmux -L) the sessions
 #               run on, over ssh as well as locally; unset, tmux's default server
 #   model       $REMOTE_SESSION_MODEL; unset, start passes no --model and preflight asks Haiku (cloud requires one)
