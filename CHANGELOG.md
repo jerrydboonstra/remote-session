@@ -1,5 +1,16 @@
 # remote-session changelog
 
+## 0.5.29 (2026-11-28)
+
+### Session state
+
+- On Claude Code 2.1.287 or later, sessions that remote-session starts load a small status mod, so `idle` answers at once after an interrupt instead of reading the screen.
+- `idle --why` names where the answer came from; `REMOTE_SESSION_STATE_SOURCE=screen` turns the mod off. The README's "How it works" drawing shows it.
+
+### Commands
+
+- `clear --save <file>` writes the draft it clears to a new file on your machine (mode 600) before the box is emptied. The file holds the draft as it shows on the screen, so a large paste is saved as its placeholder. `capabilities` lists `clear-save`.
+
 ## 0.5.28 (2026-11-28)
 
 ### Docs

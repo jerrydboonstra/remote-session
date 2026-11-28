@@ -37,7 +37,7 @@ done
 
 echo "== capabilities, answered with no host"
 out=$(env -u REMOTE_SESSION_HOST XDG_CONFIG_HOME=$t/noconf "$RS" capabilities 2>&1); rc=$?
-[ "$rc" = 0 ] && [ "$out" = "$(printf 'advisor\nagent\nclear\nrc\nrc-state\nreload\nresume\nscreen-ghost\nsettings\nstart-names\nversion')" ] && ok "lists advisor, agent, clear, rc, rc-state, reload, resume, screen-ghost, settings, start-names and version, one per line, with no host set" || bad "capabilities: exit $rc: $out"
+[ "$rc" = 0 ] && [ "$out" = "$(printf 'advisor\nagent\nclear\nclear-save\nrc\nrc-state\nreload\nresume\nscreen-ghost\nsettings\nstart-names\nversion')" ] && ok "lists advisor, agent, clear, clear-save, rc, rc-state, reload, resume, screen-ghost, settings, start-names and version, one per line, with no host set" || bad "capabilities: exit $rc: $out"
 rs capabilities extra
 [ "$rc" = 64 ] && ok "takes no arguments (64)" || bad "capabilities extra: exit $rc: $out"
 
@@ -74,7 +74,7 @@ out=$("$RS" nosuchcommand 2>&1); rc=$?
 echo "== no function in the script takes the name of a command it runs"
 # a function named paste once shadowed paste(1) in the --allow list, which then came out empty
 fns=$(grep -oE '^(function +)?[a-z_][a-z0-9_]* *\(\) *\{' <<<"$all" | sed 's/^function *//' | tr -d '(){ ' | sort -u)
-used="awk basename cat chmod claude cut date dirname env git grep head ln mkdir mv paste printf ps python3 readlink realpath rm sed seq sleep sort ssh tail timeout tmux tr wc"
+used="awk base64 basename cat chmod claude cut date dirname env git grep head ln mkdir mv paste printf ps python3 readlink realpath rm sed seq sleep sort ssh tail timeout tmux tr wc"
 clash=$(for f in $fns; do case " $used " in (*" $f "*) echo "$f" ;; esac; done)
 [ -n "$fns" ] && [ -z "$clash" ] && ok "none of its $(wc -w <<<"$fns" | tr -d ' ') functions shadows a command it runs" || bad "shadowed: ${clash:-no functions found}"
 

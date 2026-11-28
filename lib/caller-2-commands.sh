@@ -77,9 +77,36 @@ case $cmd in
     remote approve "$1" "${3:-}" ;;
   deny) [ $# -eq 1 ] || usage; remote deny "$1" ;;
   clear)
-    [ $# -eq 3 ] && [ "$2" = --older-than ] || usage
-    [[ $3 =~ ^[0-9]+$ ]] || die "--older-than takes a whole number of seconds: '$3'"
-    rc=0; out=$(remote clear "$1" "$3") || rc=$?
+    [ $# -ge 1 ] || usage; name=$1; shift; older="" seen="" save=""
+    while [ $# -gt 0 ]; do case $1 in
+      --older-than) [ -z "$seen" ] && [ $# -ge 2 ] || usage; seen=1 older=$2; shift 2 ;;
+      --save) [ -z "$save" ] && [ $# -ge 2 ] && [ -n "$2" ] || usage; save=$2; shift 2 ;;
+      *) usage ;; esac; done
+    [ -n "$seen" ] || usage
+    [[ $older =~ ^[0-9]+$ ]] || die "--older-than takes a whole number of seconds: '$older'"
+    # --save's file is on this machine, whichever host the session runs on: everything that can refuse it does so before the box is touched
+    if [ -n "$save" ]; then
+      command -v python3 >/dev/null 2>&1 || die "clear: --save needs python3"
+      case $save in */*) folder=${save%/*}/ ;; *) folder=. ;; esac
+      [ ! -e "$save" ] && [ ! -L "$save" ] || die "clear: won't overwrite $save"
+      [ -d "$folder" ] || die "clear: no folder for $save"
+    fi
+    rc=0; out=$(remote clear "$name" "$older" ${save:+save}) || rc=$?
+    b64=""
+    if [ -n "$save" ]; then
+      # the draft's marked line comes out on every exit, so it never reaches stdout or stderr
+      b64=$(printf '%s\n' "$out" | sed -n 's/^rs-draft: //p'); out=$(printf '%s\n' "$out" | sed '/^rs-draft: /d')
+      # written only when the host says it cleared the box
+      if [ "$rc" = 0 ] && [[ $out =~ ^cleared\ ([0-9]+)\ characters$ ]]; then
+        n=${BASH_REMATCH[1]} wrote=1
+        if [ -n "$b64" ]; then wrote=0; printf %s "$b64" | save_draft "$save" || wrote=$?; fi
+        case $wrote in
+          0) ;;
+          3) echo "remote-session: clear: won't overwrite $save" >&2; exit 5 ;;
+          *) echo "remote-session: clear: cleared $n characters but could not save $save" >&2; exit 5 ;;
+        esac
+      fi
+    fi
     [ -n "$out" ] && echo "$out"; exit "$rc" ;;
   rc)
     [ $# -ge 2 ] || usage; name=$1 want=$2; shift 2; title=""
@@ -102,8 +129,11 @@ case $cmd in
   idle)
     # only the eight state words carry a state code; anything else is a failure, never "busy"
     # idle prints bare words only; a note after a word (as rc state has) would need the first-word match used there
-    [ $# -eq 1 ] || usage; rc=0; out=$(remote idle "$1") || rc=$?
+    # --why adds one line after the word: where it came from
+    why=""; [ $# -ne 2 ] || [ "$2" != --why ] || { why=why; set -- "$1"; }
+    [ $# -eq 1 ] && [ "$1" != --why ] || usage; rc=0; out=$(remote idle "$1" $why) || rc=$?
     [ -n "$out" ] && echo "$out"
+    [ -z "$why" ] || [[ $out != *$'\n'"source: "* ]] || out=${out%%$'\n'*}
     case "$out:$rc" in idle:0|busy:1|permission:2|exited:3|missing:4|typed:6|limit:7|dialog:9) exit "$rc" ;; *) exit 5 ;; esac ;;
   screen)
     [ $# -ge 1 ] || usage; name=$1; shift; lines=0 ghost="" seenl=""

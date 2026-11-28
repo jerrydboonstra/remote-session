@@ -1,4 +1,4 @@
-# caller-1-helpers.sh: the caller side of remote-session, part 1: namecheck, remote(), text_arg and here_first(). Sourced by bin/remote-session (never run alone),
+# caller-1-helpers.sh: the caller side of remote-session, part 1: namecheck, remote(), save_draft(), text_arg and here_first(). Sourced by bin/remote-session (never run alone),
 # after it has read the host files into REMOTE; remote() sends that body.
 # NAME_RE: the one definition of a valid session name. namecheck <label> <value> <exit code> refuses any other value, on this side
 # and on the host, where remote() sends both after its set -- line, ahead of the script. A host:name value gets the fix named.
@@ -28,6 +28,24 @@ remote() {
   ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "bash -s" <<<"$body" || rc=$?
   [ "$rc" = 255 ] && { echo "remote-session: ssh to $HOST failed" >&2; rc=5; }
   return "$rc"
+}
+# save_draft <file>: decodes the base64 on stdin into a new file, mode 600, never one that is there (exit 3). A write that fails
+# leaves no part file. The bytes come on stdin, not as an argument, so no process list shows them
+save_draft() {
+  ( umask 077; python3 -I -c '
+import base64, os, sys
+data = base64.b64decode(sys.stdin.buffer.read(), validate=True)
+try:
+    fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+except FileExistsError:
+    sys.exit(3)
+try:
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+except OSError:
+    os.unlink(sys.argv[1])
+    sys.exit(4)
+' "$1" 2>/dev/null )
 }
 text_arg() { if [ "${1:-}" = - ]; then cat; else printf '%s' "${1:-}"; fi; }
 # here_first <name>: a command about an existing session looks for it on this machine first, when only the host file

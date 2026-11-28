@@ -12,6 +12,8 @@ The [neckbeard report](neckbeard-report.md#what-it-adds) names the files that sh
 |---|---|---|
 | `hook.sh`, `hooks.json` | the hook script, and the settings that run it | stay |
 | `<name>.events` | one line per session event: the time and the kind | stays |
+| `<name>.status`, `<name>.status.tmp` | what the status mod says the session is doing: state, times, counts, last tool, session id, process id, version and model | removed |
+| `mod` | the status mod (a folder of three files), which only sessions started by `start` load | stays |
 | `<name>.settings.json` | the session's own settings, from `--allow` or `--settings` (may hold your values) | removed |
 | `<name>.pending` | text just sent, until the session takes it | removed |
 | `<name>.draft` | a fingerprint of unsent text in the prompt box | removed |

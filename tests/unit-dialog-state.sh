@@ -18,10 +18,10 @@ RS=$ROOT/bin/remote-session
 htext=$(rs_host_text "$ROOT")
 ctext=$(rs_caller_text "$ROOT")   # idle's exit list is in the caller's command branches
 FX=$(cd "$(dirname "$0")" && pwd)/fixtures-dialog
-fns=$(for f in last_event last_time at_prompt pane_footer dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog screen_state claude_name state code; do
+fns=$(for f in last_event last_time at_prompt pane_footer dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog screen_state claude_name status_state state_why events_state state code; do
   awk -v f="$f" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
     on { print; if ($0 ~ /^}/) on = 0 }' <<<"$htext"; done)
-[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 16 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
+[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 19 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 B=$(printf '─%.0s' $(seq 1 40))
 # screens that are not captures, built from the same shapes the other unit tests use
@@ -225,8 +225,8 @@ check "the guard bites on a copy of pane_footer's own awk" "$(footer_copies "$ht
 copy() { pane | LC_ALL=C awk '{ t = \$0; gsub(/─/, \"x\", t) }'; }")" 1
 
 echo "== guard: every state word has its own code, in code() and in idle's exit list"
-# the words state() and screen_state() can print, and the two the idle command adds (missing, typed)
-words=$(sed -n '/^idle_or_dialog() {/p;/^screen_state() {/p;/^state() {/,/^}/p' <<<"$htext" | grep -oE 'echo (idle|busy|permission|exited|missing|limit|dialog)\b' | awk '{print $2}'; echo typed)
+# the words state_why, events_state and screen_state() can print, and the two the idle command adds (missing, typed)
+words=$(sed -n '/^idle_or_dialog() {/p;/^screen_state() {/p;/^state_why() {/,/^}/p;/^events_state() {/,/^}/p' <<<"$htext" | grep -oE 'echo "?(idle|busy|permission|exited|missing|limit|dialog)\b' | tr -d '"' | awk '{print $2}'; echo typed)
 words=$(sort -u <<<"$words" | tr '\n' ' ')
 check "state words found" "$words" "busy dialog exited idle limit missing permission typed "
 for w in $words; do

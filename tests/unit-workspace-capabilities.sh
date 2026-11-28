@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # unit-workspace-capabilities.sh: `capabilities` adds the two words workspace and provider-worktree only when the workspace
 # setting ($REMOTE_SESSION_WORKSPACE, else the file `workspace` in the config folder) says provider-worktree; any other
-# value or none leaves the answer as it was (advisor, agent, clear, rc, rc-state, reload, resume, screen-ghost, settings, start-names, version, one per line). It needs no host
+# value or none leaves the answer as it was (advisor, agent, clear, clear-save, rc, rc-state, reload, resume, screen-ghost, settings, start-names, version, one per line). It needs no host
 # and no ssh. Runs offline. Usage: tests/unit-workspace-capabilities.sh
 set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
@@ -9,7 +9,7 @@ src=$(cd "$(dirname "$0")/.." && pwd)
 rs_tmpdir
 mkdir -p "$t/conf/remote-session"
 run() { out=$(env -u REMOTE_SESSION_HOST -u REMOTE_SESSION_WORKSPACE XDG_CONFIG_HOME=$t/conf PATH=/usr/bin:/bin "$@" 2>&1); rc=$?; }
-old=$'advisor\nagent\nclear\nrc\nrc-state\nreload\nresume\nscreen-ghost\nsettings\nstart-names\nversion'
+old=$'advisor\nagent\nclear\nclear-save\nrc\nrc-state\nreload\nresume\nscreen-ghost\nsettings\nstart-names\nversion'
 new=$old$'\nworkspace\nprovider-worktree'
 
 echo "== no setting: today's words, one per line, in today's order (a guard)"
