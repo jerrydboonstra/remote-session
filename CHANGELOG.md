@@ -1,5 +1,12 @@
 # remote-session changelog
 
+## 0.5.28 (2026-11-28)
+
+### Docs
+
+- The README's "How it works" is now a drawing that reads on a phone, and its Next steps link a new public roadmap, docs/roadmap.md.
+- The README's badge row adds CodeQL, and an imagegen credit tile sits below it.
+
 ## 0.5.27 (2026-11-28)
 
 ### Docs
