@@ -25,7 +25,8 @@ rs_fake_claude "$t/bin/claude" <<EOS
 #!/usr/bin/env bash
 case "\${1:-}" in
   --version) echo "9.9.9 (fake)" ;;
-  *) printf '%s\n' "\$@" > "$t/args"; echo "\${CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION-unset}" > "$t/suggest"
+  *) echo "\${RS_STATUS-unset}" > "$t/rsstatus"
+     printf '%s\n' "\$@" > "$t/args"; echo "\${CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION-unset}" > "$t/suggest"
      echo "\$(date +%s) SessionStart" >> "\$RS_EVENTS"
      # with $t/slow the prompt comes up 2s after SessionStart, and a line typed before then is recorded as early (read -t
      # takes whole seconds, which is all bash 3.2 offers)
@@ -162,7 +163,7 @@ for h in fake-host local; do
   [ "$rc" = 0 ] && [ "$(after --resume)" = "$id" ] && [ "$(after --permission-mode)" = default ] && grep -q '"promptSuggestionEnabled":false' "$set" 2>/dev/null \
     && [ "$(cat "$t/suggest" 2>/dev/null)" = false ] && ! grep -q -- '--remote-control' "$t/args" \
     && ok "claude gets --resume <id> beside the mode, the settings file and suggestions off (host $h)" || bad "host $h: exit $rc: $out; args: $(tr '\n' ' ' 2>/dev/null < "$t/args")"
-  [ "$(tr '\n' ' ' < "$t/args")" = "--resume $id --permission-mode default --settings $set " ] && ok "the whole claude line is pinned (host $h)" || bad "claude line: $(tr '\n' ' ' < "$t/args")"
+  [ "$(tr '\n' ' ' < "$t/args")" = "--resume $id --permission-mode default --settings $set --plugin-dir $HOME/.local/state/remote-session/mod " ] && ok "the whole claude line is pinned (host $h)" || bad "claude line: $(tr '\n' ' ' < "$t/args")"
   REMOTE_SESSION_HOST=$h rs stop resu >/dev/null; rm -f "$t/args"
 done
 out=$(rs start resu2 run --mode default --model haiku --resume "$id"); rc=$?

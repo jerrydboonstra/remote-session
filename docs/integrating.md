@@ -72,7 +72,16 @@ Each session runs with hooks (small commands Claude Code runs when something hap
 1789000030 Stop
 ```
 
-The events are `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Permission` (a permission prompt opened), `Stop` (the turn ended), and `SessionEnd`. remote-session adds `Approved`, `Denied` and `Interrupted` itself, for the cases where Claude Code fires no hook. `idle` reads this file, plus the screen, to decide the state. You can read it too: `tail -n 1 ~/.local/state/remote-session/review-1.events` is the last thing the session did. The file records the names and times of events only, never a message or a screen.
+**The events.** The events are `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Permission` (a permission prompt opened), `Stop` (the turn ended), and `SessionEnd`.
+
+- **Added by remote-session:** remote-session adds `Approved`, `Denied` and `Interrupted` itself, for the cases where Claude Code fires no hook.
+- **Reading the state:** `idle` reads this file, plus the screen, to decide the state (after the status file below, where there is one).
+- **By hand:** You can read it too: `tail -n 1 ~/.local/state/remote-session/review-1.events` is the last thing the session did.
+- **What it holds:** The file records the names and times of events only, never a message or a screen.
+
+## The status file
+
+On Claude Code 2.1.287 or later the session also loads remote-session's status mod, which keeps `<name>.status` beside the events file. `idle` reads it first and falls back to the events file and the screen. The file is remote-session's own: its lines may change between versions, so call `idle`, and `idle <name> --why` to see which source answered. `REMOTE_SESSION_STATE_SOURCE=screen` on the host turns it off.
 
 ## A launcher example
 

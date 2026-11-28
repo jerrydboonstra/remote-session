@@ -1,3 +1,201 @@
+# The status mod: a Claude Code mod that only sessions started here load. It writes what the session is doing to the file
+# RS_STATUS names, and state_why reads it before the events and the screen. This file holds definitions only (it sorts first).
+# MOD_MIN: the oldest Claude Code that gets the mod
+MOD_MIN=2.1.287
+# mod_on <claude --version line>: whether this start loads the mod
+mod_on() {
+  [ "${REMOTE_SESSION_STATE_SOURCE:-auto}" != screen ] || return 1
+  local v a b c x y z
+  v=$(grep -m1 -oE '[0-9]+\.[0-9]+\.[0-9]+' <<<"$1") || return 1
+  IFS=. read -r a b c <<<"$v"; IFS=. read -r x y z <<<"$MOD_MIN"
+  (( 10#$a > x || (10#$a == x && (10#$b > y || (10#$b == y && 10#$c >= z))) ))
+}
+# launch_flags <with-mod: 1 or empty>: sets launch, the one interactive claude command line (RS_EVENTS= stays first: the
+# screen reads look below it). It reads start's variables; every flag is added here, each value through printf %q
+launch_flags() {
+  local env="RS_EVENTS=$(printf %q "$EV")" tail=""
+  if [ -n "$1" ]; then env+=" RS_STATUS=$(printf %q "$stf")"; tail=" --plugin-dir $(printf %q "$STATE/mod")"; fi
+  # CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION, when the host's shell sets it, wins over the settings file's false
+  launch="$env DISABLE_AUTOUPDATER=1 CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false claude$mflag --permission-mode $(printf %q "$mode") --settings $(printf %q "$settings")$rcflag$tail"
+}
+# install_mod <dir>: the mod's three files, each moved into place whole, since another start may be loading them
+install_mod() {
+  local d=$1
+  mkdir -p "$d/.claude-plugin" "$d/hooks"
+  echo '{"name":"remote-session-status","version":"1.0.0","description":"Writes the session state to the file RS_STATUS names"}' > "$d/.claude-plugin/plugin.json.$$"
+  mv -f "$d/.claude-plugin/plugin.json.$$" "$d/.claude-plugin/plugin.json"
+  echo '{"modules":["./register.js"]}' > "$d/hooks/hooks.json.$$"; mv -f "$d/hooks/hooks.json.$$" "$d/hooks/hooks.json"
+  cat > "$d/hooks/register.js.$$" <<'MOD'
+// remote-session's status mod. It observes: every hook passes its event on unchanged, and a failure here is swallowed.
+// With RS_STATUS unset it does nothing. permission comes from classic.PermissionRequest, which fires only with a dialog up.
+let file, pid, ready
+let chain = Promise.resolve()
+const s = {
+  base: 'idle', turn: '', since: 0, progress: 0, tool: '', open: 0, aborted: '', session_id: '', version: '', model: '',
+  gen: 1, started: 0, prompts: 0, reason: '', seq: 0, shown: '', published: false,
+}
+const waiting = new Map() // loop -> the tool whose dialog is up
+const running = new Map() // "loop tool" -> open calls
+const now = () => Math.floor(Date.now() / 1000)
+const loop = id => id || 'main'
+
+async function load($) {
+  file = await $.env.get('RS_STATUS')
+  if (!file) return false
+  // $PPID of a shell the mod spawns is the claude process: a hooks module has no `process`
+  pid = (await $.process.run(['sh', '-c', 'echo $PPID'])).stdout.trim()
+  s.session_id = await $.session.id()
+  s.started = now()
+  const old = {}
+  if (await $.fs.exists(file)) {
+    for (const line of String(await $.fs.read(file)).split('\n')) {
+      const at = line.indexOf('=')
+      if (at > 0) old[line.slice(0, at)] = line.slice(at + 1)
+    }
+    s.gen = (Number(old.gen) || 0) + 1
+    // the same process and conversation: the module was loaded again (/reload-plugins), so the counts go on
+    if (old.pid === pid && old.session_id === s.session_id) {
+      s.prompts = Number(old.prompts) || 0
+      s.seq = Number(old.seq) || 0
+      if (old.state === 'busy') s.base = 'busy'
+    }
+  }
+  return true
+}
+function init($) {
+  if (!ready) ready = load($).catch(() => ((ready = undefined), false))
+  return ready
+}
+async function write($) {
+  const state = s.base !== 'ended' && waiting.size ? 'permission' : s.base
+  if (state !== s.shown) {
+    s.shown = state
+    s.since = now()
+  }
+  s.seq += 1
+  const fields = {
+    state, turn: s.turn, since: s.since, progress: s.progress, tool: s.tool, open_tools: s.open, aborted: s.aborted,
+    session_id: s.session_id, pid, version: s.version, model: s.model, gen: s.gen, started: s.started, written: now(),
+    prompts: s.prompts, reason: s.reason, permission_source: state === 'permission' ? 'screen' : '', seq: s.seq, end: s.seq,
+  }
+  const text = Object.entries(fields).map(([k, v]) => `${k}=${String(v).replace(/\s+/g, ' ')}\n`).join('')
+  // $.fs.write is not atomic: written beside, then renamed over
+  await $.fs.write(`${file}.tmp`, text)
+  // a hung mv would hold the chain, and with it every later hook
+  await $.process.run(['mv', '-f', `${file}.tmp`, file], { timeoutMs: 3000 })
+  s.published = true
+}
+// publish: apply a change and write the snapshot; one write at a time
+// debt: each event waits for its write and one mv, three per tool call and model request; ceiling: that delay on every
+// step. Upgrade: publish without waiting where order allows, or an atomic write from the mods API when it has one
+async function publish($, change) {
+  try {
+    if (!(await init($))) return
+    change()
+    chain = chain.then(() => write($)).catch(() => {})
+    await chain
+  } catch {}
+}
+
+export function register(on) {
+  on('session.start', async ($, e, next) => {
+    const result = await next(e)
+    try {
+      if (await init($)) {
+        const version = (await $.session.version()).version
+        const model = await $.session.model()
+        await publish($, () => Object.assign(s, { version, model }))
+      }
+    } catch {}
+    return result
+  })
+  // The settings hook's SessionStart event: also after /clear, which raises no session.start, and after a compaction.
+  // The events journal restarts its prompt count on the same event.
+  on('classic.SessionStart', async ($, e, next) => {
+    const result = await next(e)
+    await publish($, () => {
+      s.prompts = 0
+      if (e.session_id) s.session_id = e.session_id
+      if (e.source === 'compact') return
+      if (s.published) s.gen += 1
+      Object.assign(s, { base: 'idle', started: now(), aborted: '', reason: '', turn: '', tool: '', open: 0 })
+      waiting.clear()
+      running.clear()
+    })
+    return result
+  })
+  // The same event the journal's UserPromptSubmit lines record, so the two counts match
+  on('classic.UserPromptSubmit', async ($, e, next) => {
+    const result = await next(e)
+    await publish($, () => {
+      s.prompts += 1
+      s.aborted = ''
+      if (result?.decision !== 'block') s.base = 'busy'
+    })
+    return result
+  })
+  on('classic.PermissionRequest', async ($, e, next) => {
+    const result = await next(e)
+    // a question put to the person is busy, as the events read it
+    if (e.tool_name !== 'AskUserQuestion') await publish($, () => waiting.set(loop(e.agent_id), e.tool_name))
+    return result
+  })
+  // the journal logs Permission here, seconds after the dialog; writing again keeps the file as new as that line
+  on('classic.Notification', async ($, e, next) => {
+    const result = await next(e)
+    if (e.notification_type === 'permission_prompt') await publish($, () => {})
+    return result
+  })
+  on('turn.start', async ($, e, next) => {
+    if (!e.agentId) await publish($, () => Object.assign(s, { base: 'busy', turn: e.turnId, aborted: '' }))
+    return next(e)
+  })
+  on('turn.step', async function* ($, e, next) {
+    // a new model request: whatever this loop waited on is answered
+    await publish($, () => {
+      waiting.delete(loop(e.agentId))
+      if (!e.agentId) s.progress = now()
+    })
+    return yield* next(e)
+  })
+  on('tool.call', async ($, e, next) => {
+    const key = `${loop(e.agentId)} ${e.tool}`
+    await publish($, () => {
+      running.set(key, (running.get(key) || 0) + 1)
+      s.open += 1
+      if (!e.agentId) Object.assign(s, { tool: e.tool, progress: now() })
+    })
+    try {
+      return await next(e)
+    } finally {
+      await publish($, () => {
+        const left = Math.max(0, (running.get(key) || 0) - 1)
+        running.set(key, left)
+        s.open = Math.max(0, s.open - 1)
+        // with another call of this tool still open the dialog may be its own: stay, and the reader asks the screen
+        if (!left && waiting.get(loop(e.agentId)) === e.tool) waiting.delete(loop(e.agentId))
+        if (!e.agentId) s.progress = now()
+      })
+    }
+  })
+  on('turn.complete', async ($, e, next) => {
+    await publish($, () => {
+      waiting.delete(loop(e.agentId))
+      if (!e.agentId) Object.assign(s, { base: 'idle', aborted: e.isAborted ? 'true' : '' })
+    })
+    return next(e)
+  })
+  on('session.end', async ($, e, next) => {
+    await publish($, () => {
+      waiting.clear()
+      Object.assign(s, { base: 'ended', reason: e.reason })
+    })
+    return next(e)
+  })
+}
+MOD
+  mv -f "$d/hooks/register.js.$$" "$d/hooks/register.js"
+}
 set -uo pipefail
 # the tmux server's socket name (tmux -L), empty for tmux's default; every tmux call goes through tm
 sock=$1; shift; cmd=$1; shift
@@ -25,7 +223,7 @@ tm() { case ${1:-} in
 # a pane command's first step: cd to the start folder, or say it's gone (and run $2) and wait to be read
 GONE="remote-session: start folder is gone"
 cd_or_gone() { printf 'cd %q || { echo "%s"; %sexec sleep 600; }; ' "$1" "$GONE" "${2:-}"; }
-scrub='unset $(env | awk -F= '"'"'/^(CLAUDECODE|CLAUDE_[A-Za-z0-9_]*|ANTHROPIC_[A-Za-z0-9_]*|REMOTE_SESSION_(HOST|RUNS))=/ {print $1} END {print "RS_SCRUB_NONE"}'"'"'); '
+scrub='unset $(env | awk -F= '"'"'/^(CLAUDECODE|CLAUDE_[A-Za-z0-9_]*|ANTHROPIC_[A-Za-z0-9_]*|REMOTE_SESSION_(HOST|RUNS)|RS_STATUS)=/ {print $1} END {print "RS_SCRUB_NONE"}'"'"'); '
 # the runs folder, whose trust is pre-accepted: REMOTE_SESSION_RUNS where this script sees it (local mode, where it runs in
 # the caller's own environment; over ssh the variable never reaches the host), else the host's runs file (runs_folder), else $HOME/runs
 RUNS=${REMOTE_SESSION_RUNS:-$HOME/runs}
@@ -309,17 +507,81 @@ claude_alive() {
   done
   return 1
 }
-# state: what the session is doing. tmux says whether claude is alive; the hook log says the rest.
-state() {
-  tm has-session -t "=$S" 2>/dev/null || { echo missing; return; }
+# pane_has_claude <pid>: that pid is a claude process, and it is the pane's own program or runs under it
+pane_has_claude() {
+  local p=$1 top i
+  [[ $p =~ ^[0-9]+$ ]] && claude_name "$(ps -o comm= -p "$p" 2>/dev/null)" || return 1
+  top=$(tm display -p -t "=$S:" '#{pane_pid}' 2>/dev/null)
+  for i in 1 2 3 4 5 6 7 8; do
+    [ "$p" = "$top" ] && return 0
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+    [[ $p =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] || return 1
+  done
+  return 1
+}
+# status_state: the one reader of the status file the mod writes (host-0-mod.sh). Sets SW to its idle, busy or permission
+# when the file is whole, from the claude in this pane and no older than the events journal, else to nothing; SPS to its
+# permission_source; SNOTE to what idle --why says about the file. It keeps nothing between calls
+status_state() {
+  SW="" SPS="" SNOTE="no status file"
+  [ "${REMOTE_SESSION_STATE_SOURCE:-auto}" != screen ] || { SNOTE="status file off"; return 0; }
+  [[ ${EV:-} == *.events && -f $EV ]] || return 0
+  local f=${EV%.events}.status a b k v st="" written="" prompts="" pid="" aborted="" seq="" count last endt lt lk
+  [ -f "$f" ] || return 0
+  SNOTE="status file not usable"
+  # two reads that agree, and end= equal to seq= on the last line: one whole snapshot
+  a=$(cat "$f" 2>/dev/null) b=$(cat "$f" 2>/dev/null)
+  [ "$a" = "$b" ] || return 0
+  while IFS='=' read -r k v; do
+    case $k in state) st=$v ;; written) written=$v ;; prompts) prompts=$v ;; pid) pid=$v ;; aborted) aborted=$v ;;
+      permission_source) SPS=$v ;; seq) seq=$v ;; esac
+  done <<<"$a"
+  [[ $seq =~ ^[0-9]+$ && ${a##*$'\n'} == "end=$seq" && $written =~ ^[0-9]+$ ]] || return 0
+  SNOTE="status file age $(( $(date +%s) - written ))s"
+  pane_has_claude "$pid" || return 0
+  case $st in idle|busy|permission) ;; *) return 0 ;; esac
+  # the journal: prompts since the last SessionStart or SessionEnd, the last SessionEnd's time, and the last line
+  read -r count endt lt lk <<<"$(awk '$2 == "SessionStart" || $2 == "SessionEnd" { n = 0 } $2 == "UserPromptSubmit" { n++ }
+    $2 == "SessionEnd" { e = $1 } NF { t = $1; k = $2 } END { print n + 0, e + 0, t + 0, k }' "$EV")"
+  # written after the last /clear (its SessionEnd), with every prompt counted, and no line from a later second
+  [ "$written" -gt "$endt" ] && [ "$prompts" = "$count" ] && [ "$lt" -le "$written" ] || return 0
+  if [ "$lt" = "$written" ] && ! { [ "$st" = idle ] && [ "$aborted" = true ]; }; then
+    # whole seconds can't order the two, so they must agree (an interrupt fires no hook: its idle file stands)
+    case $lk in UserPromptSubmit|PreToolUse|PostToolUse|Approved) last=busy ;; Permission) last=permission ;;
+      Stop|SessionStart|Interrupted) last=idle ;; *) return 0 ;; esac
+    [ "$st" = "$last" ] || return 0
+  fi
+  SW=$st
+}
+# state_why: "<state word> <source> <note on the status file>". tmux says whether claude is alive and the screen whether a
+# usage limit stopped it; then the status file, else the hook log, else the screen. source: status, events or screen
+state_why() {
+  status_state
+  tm has-session -t "=$S" 2>/dev/null || { echo "missing screen $SNOTE"; return; }
   # the pane's program is claude: an npm install runs as "claude", the native installer's binary is named for its
   # version ("2.1.296"), which is how it shows on a Mac
   c=$(tm display -p -t "=$S:" '#{pane_current_command}')
   # a name that isn't claude's is only a hint: the pane's foreground can read as a shell or "tmux" for a moment around the
   # launch, so "exited" needs the process itself gone from the pane
-  claude_name "$c" || claude_alive || { echo exited; return; }
+  claude_name "$c" || claude_alive || { echo "exited screen $SNOTE"; return; }
   # a usage limit fires no hook, so only the screen tells it, whatever the last event was
-  ! at_prompt && limit_shown && { echo limit; return; }
+  ! at_prompt && limit_shown && { echo "limit screen $SNOTE"; return; }
+  case $SW in
+    idle) echo "$(idle_or_dialog) status $SNOTE"; return ;;
+    busy) echo "busy status $SNOTE"; return ;;
+    # permission_source=screen: approving by hand raises no mod event, so the pane has the last word on this one
+    permission) if [ "$SPS" != screen ] || at_prompt; then echo "permission status $SNOTE"; return; fi ;;
+  esac
+  case $(last_event) in
+    UserPromptSubmit|PreToolUse|PostToolUse|Approved|Denied|Permission|Stop|SessionStart|Interrupted|SessionEnd)
+      echo "$(events_state) events $SNOTE" ;;
+    *) echo "$(screen_state) screen $SNOTE" ;;
+  esac
+}
+# state: what the session is doing, the word alone
+state() { local w; w=$(state_why); echo "${w%% *}"; }
+# events_state: the word the hook log's last line gives, with the screen where no hook fires
+events_state() {
   case $(last_event) in
     UserPromptSubmit|PreToolUse|PostToolUse|Approved|Denied)
       # an interrupt (Esc, Ctrl-C) fires no hook: once the turn is a few seconds old, a
@@ -337,7 +599,6 @@ state() {
     Stop|SessionStart|Interrupted) idle_or_dialog ;;
     # claude still running after SessionEnd: /clear, which ends and restarts the session at once
     SessionEnd) echo busy ;;
-    *) screen_state ;;
   esac
 }
 # end_claude: from busy, a permission prompt or idle to claude gone. An interrupt fires no hook, so each wait reads the
@@ -905,10 +1166,16 @@ PY
   [ -z "$sname" ] || mflag+=" -n $(printf %q "$sname")"
   # --agent: claude's --agent, which runs the session as that agent
   [ -z "$agent" ] || mflag+=" --agent $(printf %q "$agent")"
-  # CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION, when the host's shell sets it, wins over the settings file's false
-  launch="RS_EVENTS=$(printf %q "$EV") DISABLE_AUTOUPDATER=1 CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false claude$mflag --permission-mode $(printf %q "$mode") --settings $(printf %q "$settings")$rcflag"
+  # the host's claude version, read before the launch: it decides the status mod, and the live.sh warning below names it.
+  # bounded where timeout exists, and the first line that holds a version, in case a profile prints a banner first
+  tmo=""; command -v timeout >/dev/null 2>&1 && tmo="timeout 20"
+  cv=$($tmo bash -lc 'claude --version' 2>/dev/null </dev/null | grep -m1 -E '[0-9]+\.[0-9]+\.[0-9]+') || cv=""
+  stf=$STATE/$1.status mod=""
+  ! mod_on "$cv" || { install_mod "$STATE/mod" && mod=1; }
+  launch_flags "$mod"
   # launch_wait: type the claude command line into the pane's shell, and wait for claude's prompt and its SessionStart
   launch_wait() {
+    rm -f "$stf" "$stf.tmp"   # never an earlier claude's status file
     tm send-keys -t "=$S:" -l "$launch"
     tm send-keys -t "=$S:" Enter
     for i in $(seq 1 120); do
@@ -927,6 +1194,12 @@ PY
       # a claude older than 2.1.174 has no --advisor: it exits at once with "error: unknown option '--advisor'"
       if [ -n "$advisor" ] && grep -qF "unknown option '--advisor'" <<<"$p"; then
         tm kill-session -t "=$S"; fail "--advisor needs Claude Code 2.1.174 or later, and this host's claude ($(bash -lc 'claude --version' 2>/dev/null | head -1)) doesn't take it; stopped it"
+      fi
+      # managed settings can refuse --plugin-dir, and claude exits: one restart without it, the dropped path named. Only with
+      # claude gone: a resumed conversation can show the same words, and the launch line would be typed into its prompt
+      if [ -n "$mod" ] && tm capture-pane -p -J -S - -t "=$S:" | sed -n '/RS_EVENTS=/,$p' | grep -qF disableSideloadFlags && ! claude_alive; then
+        say "plugin-dir: $STATE/mod dropped: this host's managed settings refuse --plugin-dir (disableSideloadFlags)"
+        mod=""; launch_flags ""; tm send-keys -t "=$S:" -R; tm clear-history -t "=$S:"; launch_wait; return
       fi
       [ "$(last_event)" = SessionStart ] && grep -qE '^❯' <<<"$p" && break
       [ "$i" = 120 ] && { tm kill-session -t "=$S"; fail "claude didn't reach its prompt in 60s: $(tail -5 <<<"$p" | tr '\n' ' ')"; }
@@ -975,9 +1248,6 @@ PY
   fi
   # Claude Code's screens and timings are what every check here reads, and they change between versions. tests/live.sh
   # records the version it passed on; a version it hasn't passed on gets one warning, and the start stands (it warns, never refuses)
-  # bounded where timeout exists, and the first line that holds a version, in case a profile prints a banner first
-  tmo=""; command -v timeout >/dev/null 2>&1 && tmo="timeout 20"
-  cv=$($tmo bash -lc 'claude --version' 2>/dev/null </dev/null | grep -m1 -E '[0-9]+\.[0-9]+\.[0-9]+') || cv=""
   if [ -n "$cv" ] && [ "$(cat "$STATE/live-passed-version" 2>/dev/null)" != "$cv" ]; then
     # live.sh is in the caller's plugin folder, not on the host, so the command names the host as the caller does
     say "  warning: started anyway; tests/live.sh hasn't passed on this host's version, $cv"
@@ -1091,7 +1361,8 @@ send)
   elif [ -n "$COMMAND" ]; then say "sent (a slash command; it fires no prompt event, so read the result with screen)"
   else say "sent"; fi ;;
 idle)
-  sess "$1"; no_cloud "$1" watch; st=$(state)
+  # idle <name> [why]: with why, a second line names the source of the word and what the status file was
+  sess "$1"; no_cloud "$1" watch; w=$(state_why); st=${w%% *}
   # typed: idle, but the prompt box holds text this launcher didn't send (the owner's draft), so a paste would join it. An
   # earlier send's own text, left by a lost Enter, is not a draft: the next send clears it
   if [ "$st" = idle ] && [ -n "$(draft_text)" ]; then
@@ -1103,12 +1374,14 @@ idle)
   # anything but a draft in an idle box ends the note: a draft that was submitted must not hand its age to the next one
   # the owner types (busy included: the turn that took the draft has begun)
   [ "$st" = typed ] || draft_gone
-  echo "$st"; exit "$(code "$st")" ;;
+  echo "$st"; [ "${2:-}" != why ] || { w=${w#* }; echo "source: ${w%% *}, ${w#* }"; }
+  exit "$(code "$st")" ;;
 clear)
-  # clear <name> <seconds>: empties a stale draft, never waiting: a draft first seen less than <seconds> ago (or changed since
-  # it was first seen) stays, and the caller asks again on its next ring. Never prints the draft. This reverses "any other text
-  # in the box is the owner's draft" for this verb only: send and reload still refuse over a draft
-  sess "$1"; no_cloud "$1" clear; older=$2
+  # clear <name> <seconds> [save]: empties a stale draft, never waiting: a draft first seen less than <seconds> ago (or changed since
+  # it was first seen) stays, and the caller asks again on its next ring. Never prints the draft, bar save's line below. This reverses "any other text
+  # in the box is the owner's draft" for this verb only: send and reload still refuse over a draft. With the word save, the one
+  # place the draft leaves the host: a marked line, "rs-draft: <base64>", which the caller takes out before it prints anything
+  sess "$1"; no_cloud "$1" clear; older=$2 save=${3:-}
   # no events file: nothing can show a submit since a draft was first seen, so a session that has none is never cleared,
   # however old its draft looks (state would call it busy). A session that is not up is still reported missing
   if [ ! -f "$EV" ] && tm has-session -t "=$S" 2>/dev/null; then say "no submit record; left"; exit 6; fi
@@ -1128,6 +1401,9 @@ clear)
   first=$(draft_seen "$h0"); age=$(( $(date +%s) - first ))
   [ "$age" -ge "$older" ] || { say "draft too new (${age}s)"; exit 6; }
   n=$(printf %s "$draft" | wc -m | tr -d ' ')
+  # encoded before any key is sent: a draft that can't be handed to the caller stays in the box
+  b64=""
+  [ -z "$save" ] || { b64=$(printf %s "$draft" | base64 | tr -d '\n') && [ -n "$b64" ]; } || fail "$1: couldn't encode the draft to save it; left it in the box"
   # Ctrl-C empties a Claude Code prompt box; it is sent only while the box holds the same text, since a second one on an
   # empty box would count toward quitting
   for i in 1 2; do
@@ -1136,6 +1412,7 @@ clear)
     st=$(state)
     case $st in busy|permission|exited|missing|limit) echo "$st"; exit "$(code "$st")" ;; esac
     if [ "$st" = dialog ] || dialog_open; then echo dialog; exit 9; fi
+    [ -z "$b64" ] || { say "rs-draft: $b64"; b64=""; }   # once, just before the first Ctrl-C
     tm send-keys -t "=$S:" C-c; sleep 0.5
   done
   [ -z "$(draft_text)" ] || fail "$1: the draft is still in the prompt box after Ctrl-C; read it with screen"
@@ -1244,13 +1521,16 @@ stop)
   [ -f "$EV" ] || { tm has-session -t "=$S" 2>/dev/null && fail "$S wasn't started by remote-session (it has no events file), so it's left alone"
     say "$1 was not running"; exit 0; }
   rm -f "$STATE/$1.pending" "$STATE/$1.drop-enter" "$STATE/$1.draft" "$STATE/$1.rc"
+  rm -f "$STATE/$1.status" "$STATE/$1.status.tmp"   # also for a session already gone, which returns below
   st=$(state)
   [ "$st" = missing ] && { rm -f "$STATE/$1.plain"; say "$1 was not running"; exit 0; }   # a stopped session's marker goes, so a later session of that name is nobody's but its owner's
   [ "$st" = exited ] || end_claude
   how=$([ "$(state)" = exited ] && echo "claude exited" || echo "claude didn't exit; killed")
   # a kill keeps the last screen beside the events, so the reason can still be read
   rm -f "$STATE/$1.last-screen"; [ "$how" = "claude exited" ] || pane > "$STATE/$1.last-screen"
-  tm kill-session -t "=$S"; rm -f "$STATE/$1.plain" "$STATE/$1.settings.json"; say "stopped $1 ($how)" ;;
+  tm kill-session -t "=$S"; rm -f "$STATE/$1.plain" "$STATE/$1.settings.json"
+  rm -f "$STATE/$1.status" "$STATE/$1.status.tmp"   # claude writes once more as it ends
+  say "stopped $1 ($how)" ;;
 list)
   { tm ls -F '#{session_name}' 2>/dev/null || true; } | sed -n 's/^rs-//p' | while read -r n; do sess "$n"; echo "$n $(state)"; done
   # ours on the default server, from before the socket was set (sess moves to that server for each)

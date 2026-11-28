@@ -2,7 +2,9 @@
 # integration-clear-draft.sh: `remote-session clear <name> --older-than <seconds>` empties a stale draft from the prompt box and
 # never waits. A draft first seen less than <seconds> ago, or changed since it was first seen, stays (draft too new, exit 6, at
 # once); an old one is emptied (cleared <n> characters, exit 0); an empty box says nothing to clear; a busy session is left
-# alone with idle's word and code; the draft's text is never printed; capabilities lists clear. A fake claude (a bash script
+# alone with idle's word and code; the draft's text is never printed; capabilities lists clear and clear-save. --save F writes
+# the cleared draft, exactly, to F (mode 600) on the caller, locally and over the shared fake ssh; every other end writes no F,
+# and the draft reaches neither stdout nor stderr. A fake claude (a bash script
 # under claude's name) draws a box holding a draft, and a trap on Ctrl-C redraws the box empty, as Claude Code does. The
 # first-seen time is moved back by rewriting <name>.draft, so the test waits for nothing. In a throwaway tmux server in
 # local mode. Runs offline, on Linux or a Mac. Usage: tests/integration-clear-draft.sh
@@ -27,14 +29,25 @@ cat > "$t/fake-claude.sh" <<'EOS'
 case "${1:-}" in --version) echo "9.9.9 (fake)"; exit ;; auth) echo '{"loggedIn": true, "authMethod": "fake"}'; exit ;; -p) echo OK; exit ;; esac
 echo "$(date +%s) SessionStart" >> "$RS_EVENTS"
 d=$(basename "$PWD"); b=$(printf '─%.0s' $(seq 1 40))
-case "$d" in drafted|sticky|permission|dialog|limit|dead) box="❯ half typed words" ;; *) box="❯ " ;; esac
+case "$d" in drafted|sticky|permission|dialog|limit|dead|changing|popsdialog|vanishes|raced) box="❯ half typed words" ;; twoline) box=$'❯ first line\n  second line' ;; *) box="❯ " ;; esac
 draw() { printf '\033[2J\033[H%s\n%s\n%s\n  ⏸ manual mode on\n' "$b" "$1" "$b"; }
 case "$d" in
   dialog) printf '\033[2J\033[H%s\n%s\n%s\n Esc to cancel\n' "$b" "$box" "$b" ;;
   limit) printf '\033[2J\033[H  Usage limit reached · limit resets 5pm\n\n%s\n%s\n%s\n  ⏸ manual mode on\n' "$b" "$box" "$b" ;;
   *) draw "$box" ;;
 esac
-if [ "$d" = sticky ]; then trap '' INT; else trap 'draw "❯ "; echo x >> "$CLEARED_DIR/cleared.$d"' INT; fi
+# on_int: what a Ctrl-C does to the box. Most folders empty it; the others make one of clear's later ends happen
+on_int() {
+  echo x >> "$CLEARED_DIR/cleared.$d"
+  case "$d" in
+    changing) draw "❯ other words" ;;                                        # the draft changes under clear
+    popsdialog) printf '\033[2J\033[H%s\n%s\n%s\n Esc to cancel\n' "$b" "$box" "$b" ;;   # a dialog opens over the same draft
+    vanishes) rm -rf "$CLEARED_DIR/gone"; draw "❯ " ;;                       # the --save folder goes away
+    raced) echo someone-else > "$CLEARED_DIR/raced.out"; draw "❯ " ;;        # the --save file appears first
+    *) draw "❯ " ;;
+  esac
+}
+if [ "$d" = sticky ]; then trap '' INT; else trap on_int INT; fi
 while :; do
   # the permission case shows its prompt when the test asks, since a start waits for a session that is not at one
   if [ "$d" = permission ] && [ -e "$CLEARED_DIR/perm.$d" ] && [ -z "${shown:-}" ]; then shown=1
@@ -205,6 +218,113 @@ rs start sticky sticky --mode default --no-remote-control
 rs clear sticky --older-than 0
 [ "$rc" = 5 ] && grep -q 'still in the prompt box' <<<"$out" && ! grep -q 'cleared' <<<"$out" && ! grep -q 'half typed' <<<"$out" && ok "exit 5, no 'cleared', the draft not printed" || bad "sticky: exit $rc: $out"
 rs stop sticky >/dev/null
+
+echo "== --save: capabilities and usage"
+rs capabilities
+grep -qx clear-save <<<"$out" && ok "capabilities lists clear-save" || bad "capabilities: $out"
+for args in "--older-than 5 --save" "--older-than 5 --save a --save b" "--save f" "--older-than 5 --save f extra"; do
+  rs clear nosuch $args
+  [ "$rc" = 64 ] && grep -q 'remote-session clear <name>' <<<"$out" && ok "'$args' is a usage error (64)" || bad "$args: exit $rc: $out"
+done
+rs clear nosuch --older-than 5 --save ""
+[ "$rc" = 64 ] && grep -q 'remote-session clear <name>' <<<"$out" && ok "an empty file name is a usage error (64)" || bad "empty --save: exit $rc: $out"
+mkdir -p "$t/nopy"
+# a PATH holding only what the script runs before it looks for python3, as small wrappers
+for c in bash cat dirname readlink sed head tr; do printf '#!%s\nexec %q "$@"\n' "$(command -v bash)" "$(command -v "$c")" > "$t/nopy/$c"; chmod +x "$t/nopy/$c"; done
+out=$(PATH=$t/nopy "$(command -v bash)" "$here/remote-session" clear nosuch --older-than 5 --save "$t/nopy.out" 2>&1); rc=$?
+[ "$rc" = 64 ] && grep -q 'clear: --save needs python3' <<<"$out" && ok "no python3 on the caller: 64" || bad "no python3: exit $rc: $out"
+
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+# old <name> <dir>: a session in <dir> whose draft, if it has one, was first seen 100 s ago
+old() { rs start "$1" "$2" --mode default --no-remote-control; rs idle "$1"; [ ! -f "$st/$1.draft" ] || age "$1" 100; rm -f "$t/cleared.$2"; }
+# end <name>: ends a test session without remote-session's stop
+end() { tmux kill-session -t "=rs-$1" 2>/dev/null; rm -f "$st/$1.pending"; }
+# unprinted: nothing in the last output (stdout and stderr) carries the draft or its marked line
+unprinted() { ! grep -qE 'half typed|other words|first line|second line|rs-draft' <<<"$out"; }
+
+echo "== --save: an existing file or a missing folder is refused before any ssh"
+mkdir -p "$t/sshlog"
+printf '%s\n' '#!/usr/bin/env bash' 'echo called >> "$SSH_CALLS"' > "$t/sshlog/ssh"; chmod +x "$t/sshlog/ssh"
+echo keep > "$t/there.out"
+ln -s "$t/nowhere" "$t/dangling.out"
+for case in "$t/there.out|won't overwrite" "$t/dangling.out|won't overwrite" "$t/nofolder/f|no folder for"; do
+  f=${case%%|*} say=${case#*|}
+  rm -f "$t/ssh.calls"
+  out=$(PATH=$t/sshlog:$PATH SSH_CALLS=$t/ssh.calls REMOTE_SESSION_HOST=fake-host "$here/remote-session" clear drafted --older-than 0 --save "$f" 2>&1); rc=$?
+  [ "$rc" = 64 ] && grep -qF "clear: $say $f" <<<"$out" && [ ! -e "$t/ssh.calls" ] && ok "$say: 64, no ssh" || bad "$say: exit $rc: $out"
+done
+old drafted drafted
+rs clear drafted --older-than 5 --save "$t/there.out"
+[ "$rc" = 64 ] && [ ! -e "$t/cleared.drafted" ] && [ "$(cat "$t/there.out")" = keep ] && ok "an existing file: no Ctrl-C, the file unchanged" || bad "existing: exit $rc: $out"
+
+echo "== --save: an old draft is saved, then cleared (local; a relative path is the caller's)"
+mkdir -p "$t/cwd"
+cd "$t/cwd"; rs clear drafted --save saved.out --older-than 5; cd "$t"
+[ "$rc" = 0 ] && [ "$out" = "cleared 16 characters" ] && unprinted && ok "cleared 16 characters, exit 0, no draft or rs-draft line" || bad "save: exit $rc: $out"
+printf %s "half typed words" | cmp -s - "$t/cwd/saved.out" && ok "the file holds exactly the draft" || bad "file: $(cat "$t/cwd/saved.out" 2>&1)"
+[ "$(mode "$t/cwd/saved.out" 2>/dev/null)" = 600 ] && ok "mode 600" || bad "mode: $(mode "$t/cwd/saved.out" 2>&1)"
+rs screen drafted
+! grep -q 'half typed words' <<<"$out" && ok "the box is empty" || bad "screen: $out"
+rs clear drafted --older-than 5 --save "$t/empty.out"
+[ "$rc" = 0 ] && [ "$out" = "nothing to clear" ] && [ ! -e "$t/empty.out" ] && ok "an empty box: nothing to clear, no file" || bad "empty: exit $rc: $out"
+rs stop drafted >/dev/null
+
+echo "== --save: the same over ssh (the shared fake ssh), and a two-line draft"
+rs_fake_ssh
+for c in "drafted|16|half typed words" "twoline|22|first line"$'\n'"second line"; do
+  IFS='|' read -r -d '' dir n text < <(printf '%s' "$c")
+  old "$dir" "$dir"
+  out=$(REMOTE_SESSION_HOST=fake-host "$here/remote-session" clear "$dir" --older-than 5 --save "$t/ssh-$dir.out" 2>&1); rc=$?
+  [ "$rc" = 0 ] && [ "$out" = "cleared $n characters" ] && printf %s "$text" | cmp -s - "$t/ssh-$dir.out" && [ "$(mode "$t/ssh-$dir.out")" = 600 ] \
+    && ok "$dir over ssh: the file holds exactly the draft, mode 600" || bad "$dir over ssh: exit $rc: $out; file: $(cat "$t/ssh-$dir.out" 2>&1)"
+  rs screen "$dir"
+  ! grep -qE 'half typed|first line|second line' <<<"$out" && ok "$dir over ssh: the box is empty" || bad "$dir screen: $out"
+  rs stop "$dir" >/dev/null
+done
+rm -f "$t/bin/ssh"
+
+echo "== --save writes no file when nothing is cleared"
+# nofile <label> <exit> <output> <name>: the last clear ended that way, saved nothing and printed no draft. These sessions are
+# stuck on purpose, so each is ended by its tmux session: a stop would sit out its wait on every one
+nofile() { [ "$rc" = "$2" ] && grep -qE -e "$3" <<<"$out" && [ ! -e "$t/none.out" ] && unprinted && ok "$1: exit $2, no file, no draft printed" || bad "$1: exit $rc: $out"; rm -f "$t/none.out"; end "$4"; }
+save=(--save "$t/none.out")
+rs start drafted drafted --mode default --no-remote-control
+rs clear drafted --older-than 50 "${save[@]}"; nofile "too new" 6 '^draft too new' drafted
+old drafted drafted; printf %s "half typed words" > "$st/drafted.pending"
+rs clear drafted --older-than 0 "${save[@]}"; nofile "a pending send's text" 0 '^nothing to clear$' drafted
+old drafted drafted; busy drafted
+rs clear drafted --older-than 0 "${save[@]}"; nofile "busy" 1 '^busy$' drafted
+old dialog dialog
+rs clear dialog --older-than 0 "${save[@]}"; nofile "dialog" 9 '^dialog$' dialog
+old drafted drafted; mv "$st/drafted.events" "$st/drafted.events.away"
+rs clear drafted --older-than 0 "${save[@]}"
+mv "$st/drafted.events.away" "$st/drafted.events"; nofile "no submit record" 6 '^no submit record; left$' drafted
+old limit limit
+rs clear limit --older-than 0 "${save[@]}"; nofile "usage limit" 7 '^limit$' limit
+rm -f "$t/perm.permission"
+rs start permission permission --mode default --no-remote-control
+touch "$t/perm.permission"
+for i in $(seq 1 40); do rs idle permission; [ "$rc" = 2 ] && break; sleep 0.25; done   # poll: the fake draws its prompt
+rs clear permission --older-than 0 "${save[@]}"; nofile "permission" 2 '^permission$' permission
+rs clear gone --older-than 0 "${save[@]}"; nofile "missing" 4 '^missing$' gone
+# the ends after the draft has left the host: the marked line is dropped and nothing is written
+old changing changing
+rs clear changing --older-than 5 "${save[@]}"; nofile "the draft changed under clear" 6 '^draft too new' changing
+old popsdialog popsdialog
+rs clear popsdialog --older-than 5 "${save[@]}"; nofile "a dialog opened under clear" 9 '^dialog$' popsdialog
+old sticky sticky
+rs clear sticky --older-than 5 "${save[@]}"; nofile "Ctrl-C could not empty it" 5 'still in the prompt box' sticky
+
+echo "== --save: a write that fails after the box was cleared says so, and prints no draft"
+mkdir -p "$t/gone"
+old vanishes vanishes
+rs clear vanishes --older-than 5 --save "$t/gone/f"
+[ "$rc" = 5 ] && [ "$out" = "remote-session: clear: cleared 16 characters but could not save $t/gone/f" ] && ok "the folder went away: exit 5" || bad "vanished: exit $rc: $out"
+rs stop vanishes >/dev/null
+old raced raced
+rs clear raced --older-than 5 --save "$t/raced.out"
+[ "$rc" = 5 ] && [ "$out" = "remote-session: clear: won't overwrite $t/raced.out" ] && [ "$(cat "$t/raced.out")" = someone-else ] && ok "the file appeared meanwhile: exit 5, left as it was" || bad "raced: exit $rc: $out"
+rs stop raced >/dev/null
 
 echo "== stop kills a deaf claude, one that ignores /exit"
 rs start deaf deaf --mode default --no-remote-control

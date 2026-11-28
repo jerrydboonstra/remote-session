@@ -25,7 +25,7 @@ tm() { case ${1:-} in
 # a pane command's first step: cd to the start folder, or say it's gone (and run $2) and wait to be read
 GONE="remote-session: start folder is gone"
 cd_or_gone() { printf 'cd %q || { echo "%s"; %sexec sleep 600; }; ' "$1" "$GONE" "${2:-}"; }
-scrub='unset $(env | awk -F= '"'"'/^(CLAUDECODE|CLAUDE_[A-Za-z0-9_]*|ANTHROPIC_[A-Za-z0-9_]*|REMOTE_SESSION_(HOST|RUNS))=/ {print $1} END {print "RS_SCRUB_NONE"}'"'"'); '
+scrub='unset $(env | awk -F= '"'"'/^(CLAUDECODE|CLAUDE_[A-Za-z0-9_]*|ANTHROPIC_[A-Za-z0-9_]*|REMOTE_SESSION_(HOST|RUNS)|RS_STATUS)=/ {print $1} END {print "RS_SCRUB_NONE"}'"'"'); '
 # the runs folder, whose trust is pre-accepted: REMOTE_SESSION_RUNS where this script sees it (local mode, where it runs in
 # the caller's own environment; over ssh the variable never reaches the host), else the host's runs file (runs_folder), else $HOME/runs
 RUNS=${REMOTE_SESSION_RUNS:-$HOME/runs}
@@ -309,17 +309,81 @@ claude_alive() {
   done
   return 1
 }
-# state: what the session is doing. tmux says whether claude is alive; the hook log says the rest.
-state() {
-  tm has-session -t "=$S" 2>/dev/null || { echo missing; return; }
+# pane_has_claude <pid>: that pid is a claude process, and it is the pane's own program or runs under it
+pane_has_claude() {
+  local p=$1 top i
+  [[ $p =~ ^[0-9]+$ ]] && claude_name "$(ps -o comm= -p "$p" 2>/dev/null)" || return 1
+  top=$(tm display -p -t "=$S:" '#{pane_pid}' 2>/dev/null)
+  for i in 1 2 3 4 5 6 7 8; do
+    [ "$p" = "$top" ] && return 0
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+    [[ $p =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] || return 1
+  done
+  return 1
+}
+# status_state: the one reader of the status file the mod writes (host-0-mod.sh). Sets SW to its idle, busy or permission
+# when the file is whole, from the claude in this pane and no older than the events journal, else to nothing; SPS to its
+# permission_source; SNOTE to what idle --why says about the file. It keeps nothing between calls
+status_state() {
+  SW="" SPS="" SNOTE="no status file"
+  [ "${REMOTE_SESSION_STATE_SOURCE:-auto}" != screen ] || { SNOTE="status file off"; return 0; }
+  [[ ${EV:-} == *.events && -f $EV ]] || return 0
+  local f=${EV%.events}.status a b k v st="" written="" prompts="" pid="" aborted="" seq="" count last endt lt lk
+  [ -f "$f" ] || return 0
+  SNOTE="status file not usable"
+  # two reads that agree, and end= equal to seq= on the last line: one whole snapshot
+  a=$(cat "$f" 2>/dev/null) b=$(cat "$f" 2>/dev/null)
+  [ "$a" = "$b" ] || return 0
+  while IFS='=' read -r k v; do
+    case $k in state) st=$v ;; written) written=$v ;; prompts) prompts=$v ;; pid) pid=$v ;; aborted) aborted=$v ;;
+      permission_source) SPS=$v ;; seq) seq=$v ;; esac
+  done <<<"$a"
+  [[ $seq =~ ^[0-9]+$ && ${a##*$'\n'} == "end=$seq" && $written =~ ^[0-9]+$ ]] || return 0
+  SNOTE="status file age $(( $(date +%s) - written ))s"
+  pane_has_claude "$pid" || return 0
+  case $st in idle|busy|permission) ;; *) return 0 ;; esac
+  # the journal: prompts since the last SessionStart or SessionEnd, the last SessionEnd's time, and the last line
+  read -r count endt lt lk <<<"$(awk '$2 == "SessionStart" || $2 == "SessionEnd" { n = 0 } $2 == "UserPromptSubmit" { n++ }
+    $2 == "SessionEnd" { e = $1 } NF { t = $1; k = $2 } END { print n + 0, e + 0, t + 0, k }' "$EV")"
+  # written after the last /clear (its SessionEnd), with every prompt counted, and no line from a later second
+  [ "$written" -gt "$endt" ] && [ "$prompts" = "$count" ] && [ "$lt" -le "$written" ] || return 0
+  if [ "$lt" = "$written" ] && ! { [ "$st" = idle ] && [ "$aborted" = true ]; }; then
+    # whole seconds can't order the two, so they must agree (an interrupt fires no hook: its idle file stands)
+    case $lk in UserPromptSubmit|PreToolUse|PostToolUse|Approved) last=busy ;; Permission) last=permission ;;
+      Stop|SessionStart|Interrupted) last=idle ;; *) return 0 ;; esac
+    [ "$st" = "$last" ] || return 0
+  fi
+  SW=$st
+}
+# state_why: "<state word> <source> <note on the status file>". tmux says whether claude is alive and the screen whether a
+# usage limit stopped it; then the status file, else the hook log, else the screen. source: status, events or screen
+state_why() {
+  status_state
+  tm has-session -t "=$S" 2>/dev/null || { echo "missing screen $SNOTE"; return; }
   # the pane's program is claude: an npm install runs as "claude", the native installer's binary is named for its
   # version ("2.1.296"), which is how it shows on a Mac
   c=$(tm display -p -t "=$S:" '#{pane_current_command}')
   # a name that isn't claude's is only a hint: the pane's foreground can read as a shell or "tmux" for a moment around the
   # launch, so "exited" needs the process itself gone from the pane
-  claude_name "$c" || claude_alive || { echo exited; return; }
+  claude_name "$c" || claude_alive || { echo "exited screen $SNOTE"; return; }
   # a usage limit fires no hook, so only the screen tells it, whatever the last event was
-  ! at_prompt && limit_shown && { echo limit; return; }
+  ! at_prompt && limit_shown && { echo "limit screen $SNOTE"; return; }
+  case $SW in
+    idle) echo "$(idle_or_dialog) status $SNOTE"; return ;;
+    busy) echo "busy status $SNOTE"; return ;;
+    # permission_source=screen: approving by hand raises no mod event, so the pane has the last word on this one
+    permission) if [ "$SPS" != screen ] || at_prompt; then echo "permission status $SNOTE"; return; fi ;;
+  esac
+  case $(last_event) in
+    UserPromptSubmit|PreToolUse|PostToolUse|Approved|Denied|Permission|Stop|SessionStart|Interrupted|SessionEnd)
+      echo "$(events_state) events $SNOTE" ;;
+    *) echo "$(screen_state) screen $SNOTE" ;;
+  esac
+}
+# state: what the session is doing, the word alone
+state() { local w; w=$(state_why); echo "${w%% *}"; }
+# events_state: the word the hook log's last line gives, with the screen where no hook fires
+events_state() {
   case $(last_event) in
     UserPromptSubmit|PreToolUse|PostToolUse|Approved|Denied)
       # an interrupt (Esc, Ctrl-C) fires no hook: once the turn is a few seconds old, a
@@ -337,7 +401,6 @@ state() {
     Stop|SessionStart|Interrupted) idle_or_dialog ;;
     # claude still running after SessionEnd: /clear, which ends and restarts the session at once
     SessionEnd) echo busy ;;
-    *) screen_state ;;
   esac
 }
 # end_claude: from busy, a permission prompt or idle to claude gone. An interrupt fires no hook, so each wait reads the

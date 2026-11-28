@@ -49,7 +49,7 @@ rs_tmux_dir() {
   # caller's tmux server while it looked on its own. A test that wants one sets it after this call (unit-tests-drop-caller-socket.sh).
   # --no-export leaves everything as it is.
   if [ -n "$export_it" ]; then
-    local v; for v in $(compgen -e | grep -E '^(REMOTE_SESSION_|RS_EVENTS$)'); do unset "$v"; done
+    local v; for v in $(compgen -e | grep -E '^(REMOTE_SESSION_|RS_EVENTS$|RS_STATUS$)'); do unset "$v"; done
     unset TMUX TMUX_PANE; export TMUX_TMPDIR=$d
   fi
 }

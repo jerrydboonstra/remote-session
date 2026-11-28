@@ -200,10 +200,16 @@ PY
   [ -z "$sname" ] || mflag+=" -n $(printf %q "$sname")"
   # --agent: claude's --agent, which runs the session as that agent
   [ -z "$agent" ] || mflag+=" --agent $(printf %q "$agent")"
-  # CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION, when the host's shell sets it, wins over the settings file's false
-  launch="RS_EVENTS=$(printf %q "$EV") DISABLE_AUTOUPDATER=1 CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false claude$mflag --permission-mode $(printf %q "$mode") --settings $(printf %q "$settings")$rcflag"
+  # the host's claude version, read before the launch: it decides the status mod, and the live.sh warning below names it.
+  # bounded where timeout exists, and the first line that holds a version, in case a profile prints a banner first
+  tmo=""; command -v timeout >/dev/null 2>&1 && tmo="timeout 20"
+  cv=$($tmo bash -lc 'claude --version' 2>/dev/null </dev/null | grep -m1 -E '[0-9]+\.[0-9]+\.[0-9]+') || cv=""
+  stf=$STATE/$1.status mod=""
+  ! mod_on "$cv" || { install_mod "$STATE/mod" && mod=1; }
+  launch_flags "$mod"
   # launch_wait: type the claude command line into the pane's shell, and wait for claude's prompt and its SessionStart
   launch_wait() {
+    rm -f "$stf" "$stf.tmp"   # never an earlier claude's status file
     tm send-keys -t "=$S:" -l "$launch"
     tm send-keys -t "=$S:" Enter
     for i in $(seq 1 120); do
@@ -222,6 +228,12 @@ PY
       # a claude older than 2.1.174 has no --advisor: it exits at once with "error: unknown option '--advisor'"
       if [ -n "$advisor" ] && grep -qF "unknown option '--advisor'" <<<"$p"; then
         tm kill-session -t "=$S"; fail "--advisor needs Claude Code 2.1.174 or later, and this host's claude ($(bash -lc 'claude --version' 2>/dev/null | head -1)) doesn't take it; stopped it"
+      fi
+      # managed settings can refuse --plugin-dir, and claude exits: one restart without it, the dropped path named. Only with
+      # claude gone: a resumed conversation can show the same words, and the launch line would be typed into its prompt
+      if [ -n "$mod" ] && tm capture-pane -p -J -S - -t "=$S:" | sed -n '/RS_EVENTS=/,$p' | grep -qF disableSideloadFlags && ! claude_alive; then
+        say "plugin-dir: $STATE/mod dropped: this host's managed settings refuse --plugin-dir (disableSideloadFlags)"
+        mod=""; launch_flags ""; tm send-keys -t "=$S:" -R; tm clear-history -t "=$S:"; launch_wait; return
       fi
       [ "$(last_event)" = SessionStart ] && grep -qE '^❯' <<<"$p" && break
       [ "$i" = 120 ] && { tm kill-session -t "=$S"; fail "claude didn't reach its prompt in 60s: $(tail -5 <<<"$p" | tr '\n' ' ')"; }
@@ -270,9 +282,6 @@ PY
   fi
   # Claude Code's screens and timings are what every check here reads, and they change between versions. tests/live.sh
   # records the version it passed on; a version it hasn't passed on gets one warning, and the start stands (it warns, never refuses)
-  # bounded where timeout exists, and the first line that holds a version, in case a profile prints a banner first
-  tmo=""; command -v timeout >/dev/null 2>&1 && tmo="timeout 20"
-  cv=$($tmo bash -lc 'claude --version' 2>/dev/null </dev/null | grep -m1 -E '[0-9]+\.[0-9]+\.[0-9]+') || cv=""
   if [ -n "$cv" ] && [ "$(cat "$STATE/live-passed-version" 2>/dev/null)" != "$cv" ]; then
     # live.sh is in the caller's plugin folder, not on the host, so the command names the host as the caller does
     say "  warning: started anyway; tests/live.sh hasn't passed on this host's version, $cv"
@@ -386,7 +395,8 @@ send)
   elif [ -n "$COMMAND" ]; then say "sent (a slash command; it fires no prompt event, so read the result with screen)"
   else say "sent"; fi ;;
 idle)
-  sess "$1"; no_cloud "$1" watch; st=$(state)
+  # idle <name> [why]: with why, a second line names the source of the word and what the status file was
+  sess "$1"; no_cloud "$1" watch; w=$(state_why); st=${w%% *}
   # typed: idle, but the prompt box holds text this launcher didn't send (the owner's draft), so a paste would join it. An
   # earlier send's own text, left by a lost Enter, is not a draft: the next send clears it
   if [ "$st" = idle ] && [ -n "$(draft_text)" ]; then
@@ -398,12 +408,14 @@ idle)
   # anything but a draft in an idle box ends the note: a draft that was submitted must not hand its age to the next one
   # the owner types (busy included: the turn that took the draft has begun)
   [ "$st" = typed ] || draft_gone
-  echo "$st"; exit "$(code "$st")" ;;
+  echo "$st"; [ "${2:-}" != why ] || { w=${w#* }; echo "source: ${w%% *}, ${w#* }"; }
+  exit "$(code "$st")" ;;
 clear)
-  # clear <name> <seconds>: empties a stale draft, never waiting: a draft first seen less than <seconds> ago (or changed since
-  # it was first seen) stays, and the caller asks again on its next ring. Never prints the draft. This reverses "any other text
-  # in the box is the owner's draft" for this verb only: send and reload still refuse over a draft
-  sess "$1"; no_cloud "$1" clear; older=$2
+  # clear <name> <seconds> [save]: empties a stale draft, never waiting: a draft first seen less than <seconds> ago (or changed since
+  # it was first seen) stays, and the caller asks again on its next ring. Never prints the draft, bar save's line below. This reverses "any other text
+  # in the box is the owner's draft" for this verb only: send and reload still refuse over a draft. With the word save, the one
+  # place the draft leaves the host: a marked line, "rs-draft: <base64>", which the caller takes out before it prints anything
+  sess "$1"; no_cloud "$1" clear; older=$2 save=${3:-}
   # no events file: nothing can show a submit since a draft was first seen, so a session that has none is never cleared,
   # however old its draft looks (state would call it busy). A session that is not up is still reported missing
   if [ ! -f "$EV" ] && tm has-session -t "=$S" 2>/dev/null; then say "no submit record; left"; exit 6; fi
@@ -423,6 +435,9 @@ clear)
   first=$(draft_seen "$h0"); age=$(( $(date +%s) - first ))
   [ "$age" -ge "$older" ] || { say "draft too new (${age}s)"; exit 6; }
   n=$(printf %s "$draft" | wc -m | tr -d ' ')
+  # encoded before any key is sent: a draft that can't be handed to the caller stays in the box
+  b64=""
+  [ -z "$save" ] || { b64=$(printf %s "$draft" | base64 | tr -d '\n') && [ -n "$b64" ]; } || fail "$1: couldn't encode the draft to save it; left it in the box"
   # Ctrl-C empties a Claude Code prompt box; it is sent only while the box holds the same text, since a second one on an
   # empty box would count toward quitting
   for i in 1 2; do
@@ -431,6 +446,7 @@ clear)
     st=$(state)
     case $st in busy|permission|exited|missing|limit) echo "$st"; exit "$(code "$st")" ;; esac
     if [ "$st" = dialog ] || dialog_open; then echo dialog; exit 9; fi
+    [ -z "$b64" ] || { say "rs-draft: $b64"; b64=""; }   # once, just before the first Ctrl-C
     tm send-keys -t "=$S:" C-c; sleep 0.5
   done
   [ -z "$(draft_text)" ] || fail "$1: the draft is still in the prompt box after Ctrl-C; read it with screen"
@@ -539,13 +555,16 @@ stop)
   [ -f "$EV" ] || { tm has-session -t "=$S" 2>/dev/null && fail "$S wasn't started by remote-session (it has no events file), so it's left alone"
     say "$1 was not running"; exit 0; }
   rm -f "$STATE/$1.pending" "$STATE/$1.drop-enter" "$STATE/$1.draft" "$STATE/$1.rc"
+  rm -f "$STATE/$1.status" "$STATE/$1.status.tmp"   # also for a session already gone, which returns below
   st=$(state)
   [ "$st" = missing ] && { rm -f "$STATE/$1.plain"; say "$1 was not running"; exit 0; }   # a stopped session's marker goes, so a later session of that name is nobody's but its owner's
   [ "$st" = exited ] || end_claude
   how=$([ "$(state)" = exited ] && echo "claude exited" || echo "claude didn't exit; killed")
   # a kill keeps the last screen beside the events, so the reason can still be read
   rm -f "$STATE/$1.last-screen"; [ "$how" = "claude exited" ] || pane > "$STATE/$1.last-screen"
-  tm kill-session -t "=$S"; rm -f "$STATE/$1.plain" "$STATE/$1.settings.json"; say "stopped $1 ($how)" ;;
+  tm kill-session -t "=$S"; rm -f "$STATE/$1.plain" "$STATE/$1.settings.json"
+  rm -f "$STATE/$1.status" "$STATE/$1.status.tmp"   # claude writes once more as it ends
+  say "stopped $1 ($how)" ;;
 list)
   { tm ls -F '#{session_name}' 2>/dev/null || true; } | sed -n 's/^rs-//p' | while read -r n; do sess "$n"; echo "$n $(state)"; done
   # ours on the default server, from before the socket was set (sess moves to that server for each)

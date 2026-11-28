@@ -13,8 +13,9 @@ are tmux sessions named `rs-<name>`, each running `claude` in a login shell, lau
 remote-session preflight [--model M] [--home DIR]
 remote-session start <name> <dir> --mode P|--permission-mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
 remote-session send <name> <text> | -
-remote-session idle <name>        idle|busy|permission|exited|missing|typed|limit|dialog, exit 0|1|2|3|4|6|7|9
+remote-session idle <name> [--why]  idle|busy|permission|exited|missing|typed|limit|dialog, exit 0|1|2|3|4|6|7|9
 remote-session clear <name> --older-than <seconds>   empty a draft left in the prompt box for that long; never waits (exit 6 while it is newer)
+  (clear takes --save <file>)
 remote-session rc <name> on|off [--title T]   switch Remote Control on a live session (idle, empty prompt only); <name> is the short name (review-1), not the tmux name (rs-review-1); exit 0 when already so, idle's words and codes otherwise (9 for a dialog), 5 with the reason when the screen doesn't confirm; an open menu is acted on; the rest is in sections/remote-control.md; --title (on only) names the session on claude.ai, default <host>-<name>
 remote-session rc <name> state   print on, off or unknown for a live session's Remote Control (exit 0, 1 or 2), read-only; a note after the word says when it came from the open menu or the record; missing (exit 4) when it isn't running
 remote-session approve <name> [--expect TEXT]   answer "1. Yes" to a prompt the owner said yes to; prints the dialog it approved
@@ -54,6 +55,7 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
 - **Less common start options are in `sections/start-options.md`; read it before using `--settings`, `--agent`, `--advisor`, `--tmux-name`, `--session-name` or `--workspace provider-worktree` (and `clean`).** `--settings FILE|JSON` passes the caller's settings to the session (merged, never a second `--settings`), `--agent NAME` runs it as an agent, `--advisor M` gives it an advisor model, and `--workspace` gives it a worktree of a base clone.
 - **`rc`'s menu, record and "was off" cases are in `sections/remote-control.md`; read it before using `rc off` on a session whose banner may have scrolled away.**
 - **`reload`, `clear` and `screen`'s dim-text handling are in `sections/session-details.md`; read it before using `reload`, `reload --all` or `clear`, or when `screen` or `idle` shows a draft or ghost text.** `reload` sends `/reload-plugins` only to an idle session with an empty prompt; `clear <name> --older-than <seconds>` empties a stale draft and never waits; `screen` leaves out dim text in the prompt box (`--ghost` shows it).
+- **A status mod is read first** (Claude Code 2.1.287+; `sections/session-details.md`); `idle --why` names the source; below is its fallback.
 - **State comes from hooks, not the screen.** `start` passes the session a settings file (its own,
   by `--settings`; nothing global changes) whose hooks append each event to
   `~/.local/state/remote-session/<name>.events`. The same file sets `editorMode: normal`, so the
