@@ -3,8 +3,9 @@
 # never waits. A draft first seen less than <seconds> ago, or changed since it was first seen, stays (draft too new, exit 6, at
 # once); an old one is emptied (cleared <n> characters, exit 0); an empty box says nothing to clear; a busy session is left
 # alone with idle's word and code; the draft's text is never printed; capabilities lists clear and clear-save. --save F writes
-# the cleared draft, exactly, to F (mode 600) on the caller, locally and over the shared fake ssh; every other end writes no F,
-# and the draft reaches neither stdout nor stderr. A fake claude (a bash script
+# the draft, exactly, to F (mode 600) on the caller, locally and over the shared fake ssh, on every end once the host has sent it
+# (a failed or interrupted clear included); before that no F is written; the draft reaches neither stdout nor stderr. With
+# --save a pasted block's placeholder, or a box whose top is off screen, is left untouched. A fake claude (a bash script
 # under claude's name) draws a box holding a draft, and a trap on Ctrl-C redraws the box empty, as Claude Code does. The
 # first-seen time is moved back by rewriting <name>.draft, so the test waits for nothing. In a throwaway tmux server in
 # local mode. Runs offline, on Linux or a Mac. Usage: tests/integration-clear-draft.sh
@@ -29,18 +30,20 @@ cat > "$t/fake-claude.sh" <<'EOS'
 case "${1:-}" in --version) echo "9.9.9 (fake)"; exit ;; auth) echo '{"loggedIn": true, "authMethod": "fake"}'; exit ;; -p) echo OK; exit ;; esac
 echo "$(date +%s) SessionStart" >> "$RS_EVENTS"
 d=$(basename "$PWD"); b=$(printf '─%.0s' $(seq 1 40))
-case "$d" in drafted|sticky|permission|dialog|limit|dead|changing|popsdialog|vanishes|raced) box="❯ half typed words" ;; twoline) box=$'❯ first line\n  second line' ;; *) box="❯ " ;; esac
+case "$d" in pasted) box="❯ [Pasted text #1 +40 lines]" ;; midpaste) box="❯ look at [Pasted text #2 +9 lines] please" ;; drafted|sticky|permission|dialog|limit|dead|changing|popsdialog|vanishes|raced) box="❯ half typed words" ;; twoline) box=$'❯ first line\n  second line' ;; *) box="❯ " ;; esac
 draw() { printf '\033[2J\033[H%s\n%s\n%s\n  ⏸ manual mode on\n' "$b" "$1" "$b"; }
 case "$d" in
   dialog) printf '\033[2J\033[H%s\n%s\n%s\n Esc to cancel\n' "$b" "$box" "$b" ;;
   limit) printf '\033[2J\033[H  Usage limit reached · limit resets 5pm\n\n%s\n%s\n%s\n  ⏸ manual mode on\n' "$b" "$box" "$b" ;;
+  tall) printf '\033[2J\033[H❯ earlier prompt\n%s\n  more of a long draft\n  its end\n%s\n  ⏸ manual mode on\n' "$b" "$b" ;;
+  toponly) printf '\033[2J\033[H❯ earlier prompt\n  more of a long draft\n  its end\n%s\n  ⏸ manual mode on\n' "$b" ;;
   *) draw "$box" ;;
 esac
 # on_int: what a Ctrl-C does to the box. Most folders empty it; the others make one of clear's later ends happen
 on_int() {
   echo x >> "$CLEARED_DIR/cleared.$d"
   case "$d" in
-    changing) draw "❯ other words" ;;                                        # the draft changes under clear
+    changing) rmdir "$CLEARED_DIR/gone2" 2>/dev/null; draw "❯ other words" ;;   # the draft changes under clear (and a --save folder, if one is set up, goes)
     popsdialog) printf '\033[2J\033[H%s\n%s\n%s\n Esc to cancel\n' "$b" "$box" "$b" ;;   # a dialog opens over the same draft
     vanishes) rm -rf "$CLEARED_DIR/gone"; draw "❯ " ;;                       # the --save folder goes away
     raced) echo someone-else > "$CLEARED_DIR/raced.out"; draw "❯ " ;;        # the --save file appears first
@@ -307,13 +310,39 @@ touch "$t/perm.permission"
 for i in $(seq 1 40); do rs idle permission; [ "$rc" = 2 ] && break; sleep 0.25; done   # poll: the fake draws its prompt
 rs clear permission --older-than 0 "${save[@]}"; nofile "permission" 2 '^permission$' permission
 rs clear gone --older-than 0 "${save[@]}"; nofile "missing" 4 '^missing$' gone
-# the ends after the draft has left the host: the marked line is dropped and nothing is written
+echo "== --save: once the host has sent the draft, the copy is kept on every end"
+# kept <label> <exit> <output> <name>: the last clear ended that way, and the file holds the first draft
+kept() { [ "$rc" = "$2" ] && grep -qE -e "$3" <<<"$out" && printf %s "half typed words" | cmp -s - "$t/kept.out" && [ "$(mode "$t/kept.out")" = 600 ] && unprinted && ok "$1: exit $2, the draft saved, not printed" || bad "$1: exit $rc: $out; file: $(cat "$t/kept.out" 2>&1)"; rm -f "$t/kept.out"; end "$4"; }
+save=(--save "$t/kept.out")
 old changing changing
-rs clear changing --older-than 5 "${save[@]}"; nofile "the draft changed under clear" 6 '^draft too new' changing
+rs clear changing --older-than 5 "${save[@]}"; kept "the draft changed under clear" 6 '^draft too new' changing
 old popsdialog popsdialog
-rs clear popsdialog --older-than 5 "${save[@]}"; nofile "a dialog opened under clear" 9 '^dialog$' popsdialog
+rs clear popsdialog --older-than 5 "${save[@]}"; kept "a dialog opened under clear" 9 '^dialog$' popsdialog
 old sticky sticky
-rs clear sticky --older-than 5 "${save[@]}"; nofile "Ctrl-C could not empty it" 5 'still in the prompt box' sticky
+rs clear sticky --older-than 5 "${save[@]}"; kept "Ctrl-C could not empty it" 5 'still in the prompt box' sticky
+mkdir -p "$t/gone2"
+old changing changing
+rs clear changing --older-than 5 --save "$t/gone2/f"
+[ "$rc" = 6 ] && grep -qF "could not save $t/gone2/f" <<<"$out" && grep -q '^draft too new' <<<"$out" && unprinted && ok "a write that fails when nothing was cleared: the host's exit code, could not save" || bad "no write: exit $rc: $out"
+end changing
+
+echo "== --save: a box the copy can't hold is left alone; without --save it clears as before"
+for d in pasted midpaste tall toponly; do
+  case $d in pasted|midpaste) why='^left: the draft holds a pasted block' ;; *) why='^left: the draft runs above the top of the screen' ;; esac
+  old "$d" "$d"
+  rs clear "$d" --older-than 0 --save "$t/left-$d.out"
+  [ "$rc" = 5 ] && grep -qE "$why" <<<"$out" && [ ! -e "$t/cleared.$d" ] && [ ! -e "$t/left-$d.out" ] && ok "$d with --save: exit 5, left:, no Ctrl-C, no file" || bad "$d: exit $rc: $out"
+  rs clear "$d" --older-than 0
+  case $d in
+    toponly) [ "$rc" = 0 ] && [ "$out" = "nothing to clear" ] && ok "$d without --save: as before" || bad "$d plain: exit $rc: $out" ;;
+    *) [ "$rc" = 0 ] && grep -q '^cleared ' <<<"$out" && [ -e "$t/cleared.$d" ] && ok "$d without --save: cleared as before" || bad "$d plain: exit $rc: $out" ;;
+  esac
+  end "$d"
+done
+old pasted pasted; printf %s "an earlier send" > "$st/pasted.pending"
+rs clear pasted --older-than 0 --save "$t/pend.out"
+[ "$rc" = 0 ] && [ "$out" = "nothing to clear" ] && [ ! -e "$t/pend.out" ] && ok "a pending send's placeholder is not a draft: nothing to clear" || bad "pending paste: exit $rc: $out"
+end pasted
 
 echo "== --save: a write that fails after the box was cleared says so, and prints no draft"
 mkdir -p "$t/gone"

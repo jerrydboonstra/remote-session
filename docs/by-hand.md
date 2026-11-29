@@ -2,6 +2,8 @@
 
 To run sessions on another machine, point remote-session at it and walk the same steps as [A first run](first-run.md). No part of the plugin is installed on the host: the script travels over ssh, and the host needs only what [What the host needs](setup.md#what-the-host-needs) lists.
 
+Run the `remote-session` commands on this page in a Claude Code session that has the plugin enabled, as in [A first run](first-run.md). From a plain terminal, call the script by its full path, `~/.claude/plugins/cache/<marketplace>/remote-session/<version>/bin/remote-session` ([what to put in it, and how to find it](integrating.md#a-launcher-example)).
+
 ```bash
 echo my-host > ~/.config/remote-session/host
 remote-session preflight

@@ -14,9 +14,9 @@ What changed in each release: [CHANGELOG.md](CHANGELOG.md)
 
 Paste this into Claude Code (in the terminal, or in the Code tab of the Claude desktop app):
 
-> Install the plugin remote-session from the marketplace jerrydboonstra/remote-session: run `claude plugin marketplace add jerrydboonstra/remote-session`, then `claude plugin install remote-session@remote-session`. Then tell me to type /reload-plugins. After that, run `REMOTE_SESSION_HOST=local remote-session preflight` (or the same with the host I mean to use) (it makes one small paid model call, on Haiku) and tell me in plain words what is missing and how to fix each item.
+> Install the plugin remote-session from the marketplace jerrydboonstra/remote-session: run `claude plugin marketplace add jerrydboonstra/remote-session`, then `claude plugin install remote-session@remote-session`. Then ask me to type /reload-plugins and wait. After I have, run `REMOTE_SESSION_HOST=local remote-session preflight` (or the same with the host I mean to use) (it makes one small paid model call, on Haiku) and tell me in plain words what is missing and how to fix each item.
 
-It needs a host you can reach by ssh with no password, with `tmux`, `python3` and a logged-in `claude`. [More setup](#more-setup) has the full list, installing from a shell, and pointing it at a host.
+The host needs `tmux`, `python3` and a logged-in `claude`, version 2.1.296 or later (tested on 2.1.328). A remote host also needs an ssh login that asks for no password; `local`, the machine you are on, needs no ssh. [More setup](#more-setup) has the rest.
 
 ## Use it from your agent
 
@@ -38,6 +38,8 @@ It needs a host you can reach by ssh with no password, with `tmux`, `python3` an
 | `approve`, `deny` | Answer a permission prompt. |
 | `stop` | Ends the session. |
 | `cloud`, `reload`, `list` | `cloud` starts a Claude Code session on claude.ai/code from a folder on the host, `reload` sends `/reload-plugins` to idle sessions, and `list` shows what is running. |
+
+**To test a plugin without installing it, start a session with `--plugin-dir PATH`.** PATH is an absolute folder or `.zip` on the host the session runs on. For that session it silently replaces an installed plugin of the same name.
 
 `remote-session help` lists every command. [skills/remote-session/SKILL.md](skills/remote-session/SKILL.md) is the full contract: every option, exit code and refusal. [docs/integrating.md](docs/integrating.md) has the exit codes an agent reads, how to wait on a session, and a launcher example.
 

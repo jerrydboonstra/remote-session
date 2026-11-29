@@ -86,6 +86,18 @@ rs preflight
 grep -q "ok    folder trust accepted for $t/work$" <<<"$out" && ok "on \$REMOTE_SESSION_RUNS, trusted" || bad "preflight trusted: $out"
 mkdir -p "$t/other/deep"; REMOTE_SESSION_RUNS=$t/other/deep rs preflight
 [ "$rc" != 0 ] && grep -q "FAIL  no folder trust for $t/other/deep:" <<<"$out" && ok "an untrusted one fails" || bad "preflight untrusted: exit $rc: $out"
+grep -qF "fix: as this account, run \`claude\` once in $t/other/deep in a plain terminal (make the folder if it is missing), answer Yes to trusting it, then type /exit" <<<"$out" \
+  && ok "the trust FAIL line names its fix" || bad "no fix on the trust line: $out"
+cp "$HOME/.claude.json" "$t/claude.json.kept"
+printf '{"projects": {"%s/work": {"hasTrustDialogAccepted": true}}}\n' "$t" > "$HOME/.claude.json"
+rs preflight
+[ "$rc" != 0 ] && grep "FAIL  onboarding not done:" <<<"$out" | grep -qF "fix: as this account, run \`claude\` once in $t/work in a plain terminal (make the folder if it is missing) and finish the first-run screens" \
+  && ok "the onboarding FAIL line names its fix" || bad "no fix on the onboarding line: exit $rc: $out"
+cp "$t/claude.json.kept" "$HOME/.claude.json"
+mkdir -p "$t/althome"; echo '{}' > "$t/althome/.claude.json"
+rs preflight --home "$t/althome"
+[ "$(grep -cF "fix: with HOME set to $t/althome (as its owner, if that is another account), run \`claude\` once in $t/althome/runs " <<<"$out")" = 2 ] \
+  && ok "with --home, both fixes say to set HOME to it" || bad "--home fixes: exit $rc: $out"
 REMOTE_SESSION_RUNS=$t/work/sub rs preflight
 grep -q "ok    folder trust accepted for $t/work/sub$" <<<"$out" && ok "trust on a folder above it counts" || bad "preflight parent: $out"
 unset REMOTE_SESSION_RUNS

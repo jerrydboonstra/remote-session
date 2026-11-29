@@ -262,6 +262,24 @@ dialog_open() { pane | pane_footer | grep -qE 'Esc to (cancel|close)' || rc_menu
 # idle_or_dialog: the word for a finished turn: idle, or dialog when one is open on top of it
 idle_or_dialog() { if dialog_open; then echo dialog; else echo idle; fi; }
 at_prompt() { local p; p=$(pane); grep -qE '1\. Yes' <<<"$p" && grep -q 'Esc to cancel' <<<"$p"; }
+# pf_fix onboarding|trust: the fix preflight adds to that FAIL line; it reads preflight's tr, own and home. --home changes
+# only HOME, so for another home a plain claude would write the caller's own config
+pf_fix() {
+  local how="as this account" then=" and finish the first-run screens"
+  [ -n "$own" ] || how="with HOME set to $home (as its owner, if that is another account)"
+  [ "$1" != trust ] || then=", answer Yes to trusting it, then type /exit"
+  echo "; fix: $how, run \`claude\` once in $tr in a plain terminal (make the folder if it is missing)$then"
+}
+# CLAUDE_MIN: the oldest Claude Code supported on a host; stop's interrupt handling was written against it
+CLAUDE_MIN=2.1.296
+# pf_version <what `claude --version` printed>: preflight's row for it; below CLAUDE_MIN fails, an unreadable one doesn't
+pf_version() {
+  local v a b c x y z
+  v=$(grep -m1 -oE '^[0-9]+\.[0-9]+\.[0-9]+' <<<"$1") || { echo "  ?     claude: version unknown, so $CLAUDE_MIN or later was not checked (--version said: $(head -c 120 <<<"$1" | tr '\n' ' '))"; return 0; }
+  IFS=. read -r a b c <<<"$v"; IFS=. read -r x y z <<<"$CLAUDE_MIN"
+  if (( 10#$a > x || (10#$a == x && (10#$b > y || (10#$b == y && 10#$c >= z))) )); then ok "claude $(grep -m1 "^$v" <<<"$1")"
+  else no "claude $v is older than $CLAUDE_MIN, the oldest supported: run \`claude update\` as this account"; fi
+}
 # limit_shown: the last line above the prompt box is Claude's notice that a usage limit stopped it ("Usage limit
 # reached · limit resets 5pm", "Claude usage limit reached. Your limit will reset at 5pm", "5-hour limit reached ·
 # resets 3pm", "You've hit your limit · resets 3pm"). A turn cut off by a limit fires no Stop hook and draws no done

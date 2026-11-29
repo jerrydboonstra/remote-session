@@ -1,5 +1,21 @@
 # remote-session changelog
 
+## 0.5.30 (2026-11-28)
+
+### Commands
+
+- `start --plugin-dir <path>` passes Claude Code's own flag through, so a session can load a plugin from a folder for that one run.
+- `clear --save <file>` writes its copy however the clear ends, once it has read the draft. It leaves the box alone (exit 5, with a `left:` line) when the draft holds a pasted block or runs off the top of the screen, since the copy could not hold it.
+
+### Setup
+
+- `preflight` fails on Claude Code older than 2.1.296, naming the version it found and `claude update` as the fix; a version it can't read shows as unknown instead of failing. The README and setup steps name the check and say it was tested on 2.1.328.
+- The README and setup steps say what a first install needs, and preflight's two FAIL lines (including `--home`) each say how to fix them.
+
+### Docs
+
+- The social card is set in Zilla Slab, shipped with its licence, with a light card beside the dark one.
+
 ## 0.5.29 (2026-11-28)
 
 ### Session state

@@ -14,7 +14,7 @@ case $cmd in
     remote preflight "$model" ${home:+"$home"} ;;
   start)
     [ $# -ge 2 ] || usage; name=$1 dir=$2; shift 2
-    model=$DEFAULT_MODEL mode="" prompt="" rc=off allow="" title="" plugin=off advisor="" resume="" tmuxname="" sname="" ws="" agent="" csettings=""
+    model=$DEFAULT_MODEL mode="" prompt="" rc=off allow="" title="" plugin=off advisor="" resume="" tmuxname="" sname="" ws="" agent="" csettings="" pdirs="" npd=0
     while [ $# -gt 0 ]; do case $1 in
       # an alias or a model id, as cloud takes it; a value that is neither is refused here, before ssh
       --model) [ $# -ge 2 ] || usage   # an empty one means none, as before
@@ -54,6 +54,10 @@ case $cmd in
       # claude's --agent: a name, checked like --model's characters
       --agent) [ $# -ge 2 ] || usage; [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*$ ]] || die "--agent takes a name of letters, digits and ._:-: '$2'"
         agent=$2; shift 2 ;;
+      # claude's --plugin-dir, repeatable: a path on the host, so only its shape is checked here, never this machine's disk
+      --plugin-dir) [ $# -ge 2 ] || usage; [[ $2 == /* && $2 != *$'\n'* ]] || die "--plugin-dir takes an absolute path on the host: '$2'"
+        [ "$npd" -lt 8 ] || die "--plugin-dir takes at most 8 paths"
+        npd=$((npd + 1)); pdirs+="${pdirs:+$'\n'}$2"; shift 2 ;;
       # the caller's settings, a file or inline JSON, read here and carried to the host as one compact JSON object
       --settings) [ $# -ge 2 ] || usage
         command -v python3 >/dev/null 2>&1 || die "--settings needs python3 on this machine to check the caller's settings"
@@ -67,7 +71,7 @@ case $cmd in
     [ -n "$mode" ] || die "--mode is required (auto, default, manual, acceptEdits, dontAsk, plan or bypassPermissions); nothing picks one for you"
     # Remote Control only when the caller passes --remote-control, named --title, else <host>-<session>, to be findable
     # on claude.ai and the phone.
-    remote start "$name" "$dir" "$model" "$mode" "$prompt" "$rc" "${title:-$HOST-$name}" "$allow" "$advisor" "$resume" "$tmuxname" "$sname" "$ws" "$agent" "$csettings" "$plugin" "$HOST" "$RS_ROOT" ;;
+    remote start "$name" "$dir" "$model" "$mode" "$prompt" "$rc" "${title:-$HOST-$name}" "$allow" "$advisor" "$resume" "$tmuxname" "$sname" "$ws" "$agent" "$csettings" "$plugin" "$HOST" "$RS_ROOT" "$pdirs" ;;
   send)
     [ $# -eq 2 ] || usage; name=$1
     text=$(text_arg "$2"); [ -n "$text" ] || die "nothing to send"
@@ -96,15 +100,15 @@ case $cmd in
     if [ -n "$save" ]; then
       # the draft's marked line comes out on every exit, so it never reaches stdout or stderr
       b64=$(printf '%s\n' "$out" | sed -n 's/^rs-draft: //p'); out=$(printf '%s\n' "$out" | sed '/^rs-draft: /d')
-      # written only when the host says it cleared the box
-      if [ "$rc" = 0 ] && [[ $out =~ ^cleared\ ([0-9]+)\ characters$ ]]; then
-        n=${BASH_REMATCH[1]} wrote=1
-        if [ -n "$b64" ]; then wrote=0; printf %s "$b64" | save_draft "$save" || wrote=$?; fi
-        case $wrote in
-          0) ;;
-          3) echo "remote-session: clear: won't overwrite $save" >&2; exit 5 ;;
-          *) echo "remote-session: clear: cleared $n characters but could not save $save" >&2; exit 5 ;;
-        esac
+      # the copy is written whenever the draft came, however the clear ended: a copy of a draft still in the box is harmless
+      n=""; [ "$rc" != 0 ] || ! [[ $out =~ ^cleared\ ([0-9]+)\ characters$ ]] || n=${BASH_REMATCH[1]}
+      wrote=0
+      if [ -n "$b64" ]; then printf %s "$b64" | save_draft "$save" || wrote=$?
+      elif [ -n "$n" ]; then wrote=1; fi   # cleared, and no draft came
+      if [ "$wrote" != 0 ]; then
+        if [ -z "$n" ]; then echo "remote-session: clear: could not save $save" >&2
+        elif [ "$wrote" = 3 ]; then echo "remote-session: clear: won't overwrite $save" >&2; exit 5
+        else echo "remote-session: clear: cleared $n characters but could not save $save" >&2; exit 5; fi
       fi
     fi
     [ -n "$out" ] && echo "$out"; exit "$rc" ;;
@@ -159,6 +163,7 @@ case $cmd in
     while [ $# -gt 0 ]; do case $1 in
       --clone) [ $# -ge 2 ] || usage; clone=$2; shift 2 ;;
       --advisor) die "a cloud session cannot take an advisor; start it without --advisor" ;;
+      --plugin-dir) die "--plugin-dir does not apply to a cloud session (it runs on claude.ai, not on a host)" ;;
       # an alias (opus, sonnet) or a model id such as claude-opus-5-5
       --model) [ $# -ge 2 ] || usage; [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*(\[[A-Za-z0-9]+\])?$ ]] || die "--model takes an alias or a model id: '$2'"
         model=$2; shift 2 ;;

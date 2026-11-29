@@ -19,6 +19,8 @@ Every command acts on a session by its name, a lowercase slug such as `review-1`
 
 `remote-session help` lists the rest (`preflight`, `clear`, `rc`, `cloud`, `workspace`, `clean`, `capabilities`).
 
+**`clear <name> --older-than S --save FILE` keeps the draft it empties.** It writes FILE however the clear ends once it has read the draft. It leaves the box alone, exit 5 with a `left:` line, when the draft holds a pasted block or its top is off the screen, since the copy could not hold it.
+
 ## Exit codes
 
 A zero means the command did what you asked. The other codes are small and fixed:
@@ -108,7 +110,7 @@ remote-session screen "$name" --lines 40
 remote-session stop "$name"
 ```
 
-A script run outside Claude Code does not have `remote-session` on its PATH. Call it by absolute path: run `command -v remote-session` in a Claude Code session, or use `bin/remote-session` in the plugin's folder under `~/.claude/plugins/cache`.
+A script run outside Claude Code does not have `remote-session` on its PATH. Call it by absolute path. Installed from the marketplace, that is `~/.claude/plugins/cache/<marketplace>/remote-session/<version>/bin/remote-session`, where `<marketplace>` is `remote-session` if you added `jerrydboonstra/remote-session` as [setup](setup.md#install-from-a-shell) does. To find it, run `command -v remote-session` in a Claude Code session, or run `claude plugin list --json` in a shell and add `/bin/remote-session` to the plugin's `installPath`. The path holds the version, so it changes when the plugin updates.
 
 `--mode auto` lets the session work without stopping at each permission prompt. Pick `default` when you want each permission prompt to wait for you. Run `remote-session preflight --model sonnet` once before the first run: it checks the host and that the model answers. Every `preflight` makes one small paid call for that, on Haiku unless a model is named.
 
