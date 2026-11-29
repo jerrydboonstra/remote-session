@@ -54,6 +54,20 @@ grep -qE '\brc\b' <<<"$d" && grep -qE '\bclear\b' <<<"$d" && ok "plugin.json's d
 sed -n 1,16p "$RS" | grep -qi 'sections' && ok "the script's header opens with a section map" || bad "no section map in the first 16 lines"
 hit=$(rs_all_text "$here" | grep -nE '#.*\brs-[a-z]+-[a-z]+-[a-z]+' | cut -c1-100)
 [ -z "$hit" ] && ok "no queue item named in a comment" || bad "item id in a comment: $hit"
+echo "== one wording for old versions, and every tested-on version is the newest capture"
+# the newest Claude Code version among tests/fixtures-dialog: file names and the banner on each screen
+newest=$( { ls "$here/tests/fixtures-dialog"; grep -h 'Claude Code v' "$here"/tests/fixtures-dialog/*.screen; } | grep -oE '2\.[0-9]+\.[0-9]+' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+# every file but .git, the fixtures, the published report (pinned to its release), the CHANGELOG's history and the test scripts
+claimfiles=$(cd "$here" && find . -type f ! -path './.git/*' ! -path './tests/fixtures-*' ! -path './docs/neckbeard-report.md' ! -name CHANGELOG.md ! -path './tests/*.sh' ! -name '*.png')
+old=$(cd "$here" && grep -n 'older versions are untested' $claimfiles | cut -c1-80)
+[ -z "$old" ] && ok 'no "older versions are untested"' || bad "old wording: $old"
+claims=$(cd "$here" && grep -ohiE '(tested on( claude code)?|tested version is) 2\.[0-9]+\.[0-9]+' $claimfiles)
+n=$(grep -c . <<<"$claims")
+stale=$(grep -v " ${newest//./\\.}\$" <<<"$claims")
+[ -n "$newest" ] && [ "$n" -ge 3 ] && [ -z "$stale" ] && ok "$n tested-on claims, all $newest" || bad "newest capture $newest, claims: $(tr '\n' ' ' <<<"$claims")"
+rcnew=$(ls "$here"/tests/fixtures-dialog/rc-*.screen | xargs grep -h 'Claude Code v' | grep -oE '2\.[0-9]+\.[0-9]+' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+grep -qF "rc-*.screen\`, the newest from $rcnew" "$here/tests/README.md" && ok "tests/README.md names the newest rc capture, $rcnew" || bad "tests/README.md does not name the newest rc capture $rcnew"
+
 echo "== the README logo follows GitHub's own theme"
 r=$here/README.md
 grep -q 'logo-light.png#gh-light-mode-only' "$r" && grep -q 'logo-dark.png#gh-dark-mode-only' "$r" && ok "the logo has a light and a dark image shown by GitHub's theme" || bad "README logo lacks the gh-light-mode-only and gh-dark-mode-only images"

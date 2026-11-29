@@ -2,7 +2,7 @@
 
 Run these commands in a Claude Code session that has the plugin enabled. Ask Claude to run them, or type each one after Claude Code's `!` prefix (`! remote-session idle firstrun`). A plain terminal does not have the command. Each command runs in a fresh shell, so an `export` would not reach the next one. This run keeps its settings in two files instead.
 
-This run uses the machine you are on as the host, so it needs no ssh. Sessions live on a tmux server of their own, apart from any tmux you use by hand. The output below comes from a real run. I trimmed host details from it: a log line, a warning (the one described under the start step), blank lines, the host's home folder and name, and the throwaway session name (I shortened it to `firstrun`).
+This run uses the machine you are on as the host, so it needs no ssh. Sessions live on a tmux server of their own, apart from any tmux you use by hand. The sample output below is from a real run, with host details trimmed: a log line, a warning (the one described under the start step), blank lines, and the host's home folder and name. The throwaway session name is shortened to `firstrun`.
 
 Name the host and the tmux socket. The two files below replace any host and socket you set there before, so if either file exists, copy it aside first. A `REMOTE_SESSION_HOST` or `REMOTE_SESSION_TMUX_SOCKET` in your environment wins over the files.
 
@@ -43,7 +43,7 @@ $ remote-session idle firstrun
 idle
 ```
 
-Send it a second message, then read the screen. `screen` prints what is on the session's screen, and `--lines 8` adds up to 8 lines that have scrolled off the top. The sample came from a newer build of Claude Code (2.1.327) than the 2.1.325 the tests hold, so your screen may differ a little:
+Send it a second message, then read the screen. `screen` prints what is on the session's screen, and `--lines 8` adds up to 8 lines that have scrolled off the top. This sample is from Claude Code 2.1.327, so your screen may differ a little:
 
 ```
 $ remote-session send firstrun "Reply with the single word done."

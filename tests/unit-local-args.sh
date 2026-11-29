@@ -37,7 +37,7 @@ done
 
 echo "== capabilities, answered with no host"
 out=$(env -u REMOTE_SESSION_HOST XDG_CONFIG_HOME=$t/noconf "$RS" capabilities 2>&1); rc=$?
-[ "$rc" = 0 ] && [ "$out" = "$(printf 'advisor\nagent\nclear\nclear-save\nrc\nrc-state\nreload\nresume\nscreen-ghost\nsettings\nstart-names\nversion')" ] && ok "lists advisor, agent, clear, clear-save, rc, rc-state, reload, resume, screen-ghost, settings, start-names and version, one per line, with no host set" || bad "capabilities: exit $rc: $out"
+[ "$rc" = 0 ] && [ "$out" = "$(printf 'advisor\nagent\nclear\nclear-save\nplugin-dir\nrc\nrc-state\nreload\nresume\nscreen-ghost\nsettings\nstart-names\nversion')" ] && ok "lists advisor, agent, clear, clear-save, plugin-dir, rc, rc-state, reload, resume, screen-ghost, settings, start-names and version, one per line, with no host set" || bad "capabilities: exit $rc: $out"
 rs capabilities extra
 [ "$rc" = 64 ] && ok "takes no arguments (64)" || bad "capabilities extra: exit $rc: $out"
 

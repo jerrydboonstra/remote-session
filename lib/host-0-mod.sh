@@ -15,8 +15,25 @@ mod_on() {
 launch_flags() {
   local env="RS_EVENTS=$(printf %q "$EV")" tail=""
   if [ -n "$1" ]; then env+=" RS_STATUS=$(printf %q "$stf")"; tail=" --plugin-dir $(printf %q "$STATE/mod")"; fi
+  # --plugin-dir, the caller's paths, after the mod's
+  local pd; [ -z "${udirs:-}" ] || while IFS= read -r pd; do tail+=" --plugin-dir $(printf %q "$pd")"; done <<<"$udirs"
   # CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION, when the host's shell sets it, wins over the settings file's false
   launch="$env DISABLE_AUTOUPDATER=1 CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false claude$mflag --permission-mode $(printf %q "$mode") --settings $(printf %q "$settings")$rcflag$tail"
+}
+# check_plugin_dirs: start's --plugin-dir paths (udirs), each a folder or a .zip on this host; run before anything is made
+check_plugin_dirs() {
+  local pd; [ -n "$udirs" ] || return 0
+  while IFS= read -r pd; do
+    [ "$(canon "$pd")" != "$(canon "$STATE/mod")" ] || fail "--plugin-dir $pd is remote-session's own status mod; nothing was started"
+    [ -d "$pd" ] || { [ -f "$pd" ] && [[ $pd == *.zip ]]; } || fail "--plugin-dir $pd is not a directory or .zip on $callhost; nothing was started"
+  done <<<"$udirs"
+}
+# plugin_refusal: why claude refused --plugin-dir, read below the launch line; fails when it didn't
+plugin_refusal() {
+  local seen; seen=$(tm capture-pane -p -J -S - -t "=$S:" | sed -n '/RS_EVENTS=/,$p')
+  if grep -qF "unknown option '--plugin-dir'" <<<"$seen"; then echo "this claude doesn't take --plugin-dir"
+  elif grep -qE 'disableSideloadFlags|--plugin-dir is disabled by your organization' <<<"$seen"; then echo "this host's managed settings refuse --plugin-dir (disableSideloadFlags)"
+  else return 1; fi
 }
 # install_mod <dir>: the mod's three files, each moved into place whole, since another start may be loading them
 install_mod() {

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # integration-preflight-tools.sh: preflight on host local runs where timeout does not exist (a stock Mac), and names a missing
-# python3 or coreutils tool in one line instead of failing later; the cloud send runs without timeout too. Each case
+# python3 or coreutils tool in one line instead of failing later, and checks the Claude Code version against the floor; the
+# cloud send runs without timeout too. Each case
 # runs the script under a PATH made of links to every tool on this machine's PATH except the ones left out, with a bash
 # that ignores login profiles (a Mac's login shell has no timeout either, and Debian's /etc/profile would put it back),
 # a fake claude and a throwaway HOME. Runs offline, on Linux or a Mac, with no tmux server started.
@@ -28,7 +29,7 @@ mkbin() {
   printf '#!%s\ncase "${1:-}" in -lc) shift; set -- -c "$@" ;; esac\nexec %s --noprofile --norc "$@"\n' "$real_bash" "$real_bash" > "$b/bash"
   rs_fake_claude "$b/claude" <<'EOS'
 #!/usr/bin/env bash
-case "${1:-}" in --version) echo "9.9.9 (fake)"; exit ;; auth) echo '{"loggedIn": true, "authMethod": "fake"}'; exit ;; -p) if [ "${3:-}" = --cloud ]; then echo "Sent to cloud session"; else echo OK; fi; exit ;; esac
+case "${1:-}" in --version) cat "$HOME/claude-version" 2>/dev/null || echo "9.9.9 (fake)"; [ ! -e "$HOME/claude-version-fails" ]; exit ;; auth) echo '{"loggedIn": true, "authMethod": "fake"}'; exit ;; -p) if [ "${3:-}" = --cloud ]; then echo "Sent to cloud session"; else echo OK; fi; exit ;; esac
 EOS
   chmod +x "$b/bash" "$b/claude"
 }
@@ -67,6 +68,27 @@ if [ "$rc" = 0 ] && ! grep -q 'FAIL  .* missing' <<<"$out"; then ok "with every 
 # the check can fail: a full PATH minus paste must trip the same assertion
 mkbin nopaste paste; rs nopaste preflight
 [ "$rc" = 5 ] && grep -q 'FAIL  .* missing' <<<"$out" && ok "the assertion above would catch a missing tool" || bad "no-paste preflight not caught: exit $rc: $out"
+echo "== the Claude Code version"
+# ver <what claude --version prints>: preflight against that claude
+ver() { printf '%s\n' "$1" > "$home/claude-version"; rs notimeout preflight; }
+ver "2.1.295 (Claude Code)"
+[ "$rc" = 5 ] && grep -qE '^  FAIL  claude 2\.1\.295 .*2\.1\.296.*claude update' <<<"$out" && ok "2.1.295 fails preflight: found version, floor and the upgrade command" || bad "2.1.295: exit $rc: $out"
+for v in 2.1.296 2.1.1000 2.2.0 3.0.0; do
+  ver "$v (Claude Code)"
+  [ "$rc" = 0 ] && grep -qxF "  ok    claude $v (Claude Code)" <<<"$out" && ! grep -q FAIL <<<"$out" && ok "$v passes, with its version row" || bad "$v: exit $rc: $out"
+done
+for v in 2.0.999 1.9.999; do
+  ver "$v (Claude Code)"
+  [ "$rc" = 5 ] && grep -qF "FAIL  claude $v " <<<"$out" && ok "$v is below the floor" || bad "$v: exit $rc: $out"
+done
+ver $'warning: a line the login shell printed first\n2.1.295 (Claude Code)'
+[ "$rc" = 5 ] && grep -qF "FAIL  claude 2.1.295 " <<<"$out" && ok "a line printed before the version doesn't hide it" || bad "noise first: exit $rc: $out"
+ver "Claude Code, some build"
+[ "$rc" = 0 ] && grep -q '^  ?     claude: version unknown' <<<"$out" && ! grep -q FAIL <<<"$out" && ok "an unreadable version says version unknown and does not fail preflight" || bad "unreadable: exit $rc: $out"
+touch "$home/claude-version-fails"; ver "9.9.9 (Claude Code)"
+[ "$rc" = 0 ] && grep -q '^  ?     claude: version unknown' <<<"$out" && ! grep -q 'ok    claude' <<<"$out" && ok "a --version that exits non-zero is unknown, whatever it printed" || bad "failing --version: exit $rc: $out"
+rm -f "$home/claude-version" "$home/claude-version-fails"
+
 echo "== the real claude, if there is one, is untouched"
 [ -z "$before" ] && ok "no claude on this PATH to touch" || { [ "$(cksum < "$real_claude")" = "$before" ] && ok "$real_claude is unchanged" || bad "$real_claude was overwritten"; }
 rs_summary

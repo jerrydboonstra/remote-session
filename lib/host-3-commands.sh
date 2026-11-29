@@ -14,7 +14,7 @@ preflight)
   lsh() { env HOME="$home" bash -lc "$1" 2>&1; }
   # the binary this account's login shell runs; --home changes only config and token
   cb=$(bash -lc 'command -v claude' 2>/dev/null) || cb=""
-  if [ -n "$cb" ] && v=$(lsh "$(printf %q "$cb") --version"); then ok "claude $v"; else no "claude not on a login shell's PATH"; cb=claude; fi
+  if [ -n "$cb" ]; then v=$(lsh "$(printf %q "$cb") --version") || v="exit $?"; pf_version "$v"; else no "claude not on a login shell's PATH"; cb=claude; fi
   # ask claude itself, not one env var: an interactive `claude auth login` and a
   # CLAUDE_CODE_OAUTH_TOKEN both pass here
   as=$(lsh "$(printf %q "$cb") auth status")
@@ -39,8 +39,8 @@ PY
 )
   case $j in skip) ;;
     *unreadable*) no "~/.claude.json: $j" ;;
-    *) [[ $j == onboarded* ]] && ok "onboarding done" || no "onboarding not done: the TUI will stop at the login-method screen"
-       [[ $j == *" trusted" ]] && ok "folder trust accepted for $tr" || no "no folder trust for $tr: every start stops at a trust prompt" ;;
+    *) [[ $j == onboarded* ]] && ok "onboarding done" || no "onboarding not done: the TUI will stop at the login-method screen$(pf_fix onboarding)"
+       [[ $j == *" trusted" ]] && ok "folder trust accepted for $tr" || no "no folder trust for $tr: every start stops at a trust prompt$(pf_fix trust)" ;;
   esac
   # the one named, else Haiku: every preflight makes one small paid call, so with nothing named it takes the cheapest
   # model, not claude's own default (which start still uses)
@@ -56,7 +56,7 @@ start)
   oname=$1 tn=${11:-} sname=${12:-} ws=${13:-}
   [ -z "$tn" ] || { namecheck name "$1" 5; set -- "$tn" "${@:2}"; }
   runs_folder
-  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-}
+  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-} udirs=${19:-}
   # the merge below needs python3 on this host; found before anything is made
   [ -z "$csettings" ] || command -v python3 >/dev/null 2>&1 || fail "--settings needs python3 on this host to merge the caller's settings; nothing was started"
   if [ -n "$ws" ]; then
@@ -73,6 +73,7 @@ start)
   # the other way round: a start without --tmux-name must not take over the records of a running --tmux-name session of that name
   [ -n "$tn" ] || ! plain_ours "$1" || fail "$1 is already running as a --tmux-name session; stop it first"
   on_default "$S" && fail "$1 is already running, on tmux's default server (started before the socket was set); stop it first"
+  check_plugin_dirs
   # the session's settings are built here, after every refusal above and before anything is made, so a failed merge leaves nothing behind
   install_hooks
   # --allow rules go in this session's own copy of the settings, as permissions.allow; each rule was
@@ -204,7 +205,7 @@ PY
   # bounded where timeout exists, and the first line that holds a version, in case a profile prints a banner first
   tmo=""; command -v timeout >/dev/null 2>&1 && tmo="timeout 20"
   cv=$($tmo bash -lc 'claude --version' 2>/dev/null </dev/null | grep -m1 -E '[0-9]+\.[0-9]+\.[0-9]+') || cv=""
-  stf=$STATE/$1.status mod=""
+  stf=$STATE/$1.status mod="" dropped="" why=""
   ! mod_on "$cv" || { install_mod "$STATE/mod" && mod=1; }
   launch_flags "$mod"
   # launch_wait: type the claude command line into the pane's shell, and wait for claude's prompt and its SessionStart
@@ -229,11 +230,13 @@ PY
       if [ -n "$advisor" ] && grep -qF "unknown option '--advisor'" <<<"$p"; then
         tm kill-session -t "=$S"; fail "--advisor needs Claude Code 2.1.174 or later, and this host's claude ($(bash -lc 'claude --version' 2>/dev/null | head -1)) doesn't take it; stopped it"
       fi
-      # managed settings can refuse --plugin-dir, and claude exits: one restart without it, the dropped path named. Only with
-      # claude gone: a resumed conversation can show the same words, and the launch line would be typed into its prompt
-      if [ -n "$mod" ] && tm capture-pane -p -J -S - -t "=$S:" | sed -n '/RS_EVENTS=/,$p' | grep -qF disableSideloadFlags && ! claude_alive; then
-        say "plugin-dir: $STATE/mod dropped: this host's managed settings refuse --plugin-dir (disableSideloadFlags)"
-        mod=""; launch_flags ""; tm send-keys -t "=$S:" -R; tm clear-history -t "=$S:"; launch_wait; return
+      # an older claude, or managed settings, can refuse --plugin-dir, and claude exits: one restart without any, each dropped
+      # path named. Only with claude gone: a resumed conversation can show the same words, and the launch line would be typed
+      # into its prompt
+      if [ -n "$mod$udirs" ] && why=$(plugin_refusal) && ! claude_alive; then
+        [ -z "$mod" ] || say "plugin-dir: $STATE/mod dropped: $why"
+        dropped=$udirs dwhy=${why% (disableSideloadFlags)}
+        mod="" udirs=""; launch_flags ""; tm send-keys -t "=$S:" -R; tm clear-history -t "=$S:"; launch_wait; return
       fi
       [ "$(last_event)" = SessionStart ] && grep -qE '^❯' <<<"$p" && break
       [ "$i" = 120 ] && { tm kill-session -t "=$S"; fail "claude didn't reach its prompt in 60s: $(tail -5 <<<"$p" | tr '\n' ' ')"; }
@@ -275,6 +278,8 @@ PY
     fi
   fi
   say "started $1 in $d (${model:-default model}${advisor:+, advisor $advisor}, ${ml:-mode not read})"
+  [ -z "$udirs" ] || while IFS= read -r pd; do say "  plugin-dir: $pd"; done <<<"$udirs"
+  [ -z "$dropped" ] || while IFS= read -r pd; do say "  plugin-dir dropped: $pd ($dwhy)"; done <<<"$dropped"
   if [ "$rc" = on ]; then
     # report what the banner says rather than assume; a failure here does not fail the start
     rcline=$(pane | grep -iE 'remote control|/rc ' | head -1 | sed 's/^[[:space:]]*//')
@@ -422,6 +427,7 @@ clear)
   st=$(state)
   case $st in busy|permission|exited|missing|limit) draft_gone; echo "$st"; exit "$(code "$st")" ;; esac
   if [ "$st" = dialog ] || dialog_open; then draft_gone; echo dialog; exit 9; fi
+  [ -z "$save" ] || save_top
   draft=$(draft_text)
   if [ -z "$draft" ]; then draft_gone; say "nothing to clear"; exit 0; fi
   # the text an earlier send left behind (its Enter was lost) is not a draft, as idle reads it: the next send clears it
@@ -434,6 +440,7 @@ clear)
   h0=$(printf %s "$draft" | tr -d '[:space:]' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)
   first=$(draft_seen "$h0"); age=$(( $(date +%s) - first ))
   [ "$age" -ge "$older" ] || { say "draft too new (${age}s)"; exit 6; }
+  [ -z "$save" ] || save_whole "$draft"
   n=$(printf %s "$draft" | wc -m | tr -d ' ')
   # encoded before any key is sent: a draft that can't be handed to the caller stays in the box
   b64=""

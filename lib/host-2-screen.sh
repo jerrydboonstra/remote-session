@@ -58,6 +58,18 @@ put() {
 box_is() { [ "$(input_text | grep -vxF 'Press up to edit queued messages' | tr -d '[:space:]')" = "$(printf %s "$1" | tr -d '[:space:]')" ]; }
 # box_pasted: the box holds Claude's "[Pasted text" placeholder, which a long or multi-line paste shows in place of its text
 box_pasted() { [[ $(input_text | tr -d '[:space:]') == "[Pastedtext"* ]]; }
+# clear --save's two refusals, before any key: Ctrl-C empties the whole box, so a box the copy can't hold is left
+# save_top: the box's top edge is on screen above the draft: the line under the upper border starts with the prompt's mark.
+# One border, or text between two that isn't a box's first line, means the draft runs above the screen
+save_top() {
+  GHOST= nodim | LC_ALL=C awk '/^────────/ { b[++n] = NR } { l[NR] = $0 }
+    END { exit !n || (n > 1 && l[b[n-1] + 1] ~ /^([ \t]|\302\240)*(>|❯|!)/) ? 0 : 1 }' ||
+    { say "left: the draft runs above the top of the screen, so the copy would miss lines"; exit 5; }
+}
+# save_whole <draft>: no pasted block, which the screen shows only as a "[Pasted text" placeholder
+save_whole() {
+  [[ $(tr -d '[:space:]' <<<"$1") != *"[Pastedtext"* ]] || { say "left: the draft holds a pasted block the copy can't keep"; exit 5; }
+}
 # paste_prompt <text> [retry]: put, then Enter on its own; a start passes retry, which sends the Enter once more if it was lost (below). The text is kept in <name>.pending until its prompt event shows the Enter
 # landed, or until a queue or slash command (which fire none) is told apart by what came after; a stop removes it. So a later send can tell its own leftover text from an owner's
 # draft: only a box that still holds exactly that text is cleared. Test-only: a <name>.drop-enter file makes the next

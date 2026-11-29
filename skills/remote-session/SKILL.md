@@ -12,6 +12,7 @@ are tmux sessions named `rs-<name>`, each running `claude` in a login shell, lau
 ```
 remote-session preflight [--model M] [--home DIR]
 remote-session start <name> <dir> --mode P|--permission-mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
+  [--plugin-dir PATH]...
 remote-session send <name> <text> | -
 remote-session idle <name> [--why]  idle|busy|permission|exited|missing|typed|limit|dialog, exit 0|1|2|3|4|6|7|9
 remote-session clear <name> --older-than <seconds>   empty a draft left in the prompt box for that long; never waits (exit 6 while it is newer)
@@ -39,7 +40,7 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
 
 ## How to use it
 
-- **Preflight before any run that costs something**, with the model you'll use. It checks tmux, python3, the standard tools it calls with no fallback, the claude binary, that claude reports itself logged in (and which mechanism), onboarding, folder trust and that the model answers, and exits non-zero on any failure. Every `preflight` makes one small paid call for that, on Haiku unless a model is named. A failure is the answer; don't work around it.
+- **Preflight before any run that costs something**, with the model you'll use. It checks tmux, python3, the standard tools it calls with no fallback, the claude version, that claude reports itself logged in (and which mechanism), onboarding, folder trust and that the model answers, and exits non-zero on any failure. Every `preflight` makes one small paid call for that, on Haiku unless a model is named. A failure is the answer; don't work around it.
 - **`<dir>` is relative to the runs folder on the host (`~/runs`, or the folder the host's `runs` file names: Setup step 4), or absolute: inside the runs folder or anywhere below the host account's home folder** (a caller's own worktree, such as `~/proj/<repo>-worktrees/<name>`). `start` accepts folder trust for that one folder before claude starts. The home folder itself is refused, since trust there would cover every folder under it, and so is anything outside home and the runs folder. So is remote-session's own state folder, `~/.local/state/remote-session`, with every folder below or above it, since a session there could rewrite every session's records. Never send Down/Enter to get past a trust prompt: `start` fails on one instead.
 - **`--mode` is required,** so nothing picks one silently (a host's shell may wrap `claude` with a
   mode of its own): `auto`, `default`, `manual`, `acceptEdits`, `dontAsk`, `plan` or `bypassPermissions` (the last only
