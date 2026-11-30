@@ -10,7 +10,7 @@ mod_on() {
   IFS=. read -r a b c <<<"$v"; IFS=. read -r x y z <<<"$MOD_MIN"
   (( 10#$a > x || (10#$a == x && (10#$b > y || (10#$b == y && 10#$c >= z))) ))
 }
-# launch_flags <with-mod: 1 or empty>: sets launch, the one interactive claude command line (RS_EVENTS= stays first: the
+# launch_flags <with-mod: 1 or empty>: sets launch, the one interactive claude command line (RS_EVENTS= stays first among the assignments: the
 # screen reads look below it). It reads start's variables; every flag is added here, each value through printf %q
 launch_flags() {
   local env="RS_EVENTS=$(printf %q "$EV")" tail=""
@@ -19,6 +19,24 @@ launch_flags() {
   local pd; [ -z "${udirs:-}" ] || while IFS= read -r pd; do tail+=" --plugin-dir $(printf %q "$pd")"; done <<<"$udirs"
   # CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION, when the host's shell sets it, wins over the settings file's false
   launch="$env DISABLE_AUTOUPDATER=1 CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false claude$mflag --permission-mode $(printf %q "$mode") --settings $(printf %q "$settings")$rcflag$tail"
+  # --secret: tackroom on this host puts each scope's value in the variable its config names. `tackroom run` pipes the command's
+  # output through its masking filter and claude needs a terminal, so sh puts both back on the pane's: nothing is masked
+  [ -z "${secrets:-}" ] || launch="tackroom run $(printf %q "$secrets") -- sh -c 'exec \"\$0\" \"\$@\" >/dev/tty 2>&1' env $launch"
+}
+# check_secrets: each of start's --secret scopes (secrets, comma joined) is one tackroom on this host lists, before anything is
+# made. `tackroom status` prints "<scope> <store> <state>" and no value (tackroom 0.1.1's docs/contract.md, status); its exit
+# code also covers scopes not asked for, so only the asked scopes' lines count
+check_secrets() {
+  [ -n "${secrets:-}" ] || return 0
+  local s st why tmo=""
+  bash -lc 'command -v tackroom' >/dev/null 2>&1 </dev/null || fail "--secret $secrets: no tackroom on $callhost's login shell PATH; nothing was started"
+  command -v timeout >/dev/null 2>&1 && tmo="timeout 60"
+  st=$($tmo bash -lc 'tackroom status' 2>&1 </dev/null) || true
+  for s in ${secrets//,/ }; do
+    ! grep -qE "^$s [a-z0-9-]+ (ok|deprecated|moved-ok)\$" <<<"$st" || continue
+    why=$(grep -m1 -E "^$s [a-z0-9-]+ moved-failed\$|^tackroom: .*scope ($s|-)(:| |\$)" <<<"$st") || why=""
+    fail "--secret $s: tackroom on $callhost has no usable scope of that name${why:+ ($why)}; nothing was started"
+  done
 }
 # check_plugin_dirs: start's --plugin-dir paths (udirs), each a folder or a .zip on this host; run before anything is made
 check_plugin_dirs() {
@@ -34,6 +52,20 @@ plugin_refusal() {
   if grep -qF "unknown option '--plugin-dir'" <<<"$seen"; then echo "this claude doesn't take --plugin-dir"
   elif grep -qE 'disableSideloadFlags|--plugin-dir is disabled by your organization' <<<"$seen"; then echo "this host's managed settings refuse --plugin-dir (disableSideloadFlags)"
   else return 1; fi
+}
+# tackroom_died <pane text>: tackroom ends without starting claude when it can't read a value: stop with its line, not the whole wait
+tackroom_died() {
+  local l
+  [ -n "${secrets:-}" ] && l=$(sed -n '/RS_EVENTS=/,$p' <<<"$1" | grep -m1 -E '^tackroom: (store |scope [a-z0-9-]+ not set up)') && ! claude_alive || return 0
+  tm kill-session -t "=$S"; fail "--secret: claude didn't start: $l; stopped it"
+}
+# claude_foreground <pane id>: a claude among that pane's foreground processes, as under `tackroom run`, where tmux names the
+# wrapper's shell instead; one in the background, behind an editor, say, doesn't count
+claude_foreground() {
+  local tty st comm
+  tty=$(tm display -p -t "$1" '#{pane_tty}' 2>/dev/null); [ -n "$tty" ] || return 1
+  while read -r st comm; do [[ $st == *+* ]] && claude_name "$comm" && return 0; done < <(ps -t "${tty#/dev/}" -o stat= -o comm= 2>/dev/null)
+  return 1
 }
 # install_mod <dir>: the mod's three files, each moved into place whole, since another start may be loading them
 install_mod() {

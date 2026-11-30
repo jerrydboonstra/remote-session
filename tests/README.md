@@ -1,6 +1,6 @@
 # remote-session's tests
 
-Every offline test is one script here, named for its tier: `unit-<name>.sh`, `integration-<name>.sh` or `functional-<name>.sh`. `live.sh` and `cloud-live.sh` drive real Claude Code and stay outside the three tiers, as the live gate; so do the one-case live scripts in `live/` (`clear.sh`, `rc-menu.sh`).
+Every offline test is one script here, named for its tier: `unit-<name>.sh`, `integration-<name>.sh` or `functional-<name>.sh`. `live.sh` and `cloud-live.sh` drive real Claude Code and stay outside the three tiers, as the live gate; so do the one-case live scripts in `live/` (`clear.sh`, `rc-menu.sh`, `secret.sh`).
 
 ## Run them
 

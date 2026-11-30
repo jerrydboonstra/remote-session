@@ -1,5 +1,11 @@
 # remote-session changelog
 
+## 0.5.31 (2026-11-30)
+
+### Commands
+
+- `start --secret <scope>` gives a session a credential from tackroom (a secrets tool, not public yet) on the host it runs on; only the scope's name leaves your machine. The session can print or save the value and nothing is masked, so give it only what its work needs.
+
 ## 0.5.30 (2026-11-28)
 
 ### Commands

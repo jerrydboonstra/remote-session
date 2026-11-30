@@ -12,7 +12,7 @@ are tmux sessions named `rs-<name>`, each running `claude` in a login shell, lau
 ```
 remote-session preflight [--model M] [--home DIR]
 remote-session start <name> <dir> --mode P|--permission-mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
-  [--plugin-dir PATH]...
+  [--plugin-dir PATH]... [--secret SCOPE]...
 remote-session send <name> <text> | -
 remote-session idle <name> [--why]  idle|busy|permission|exited|missing|typed|limit|dialog, exit 0|1|2|3|4|6|7|9
 remote-session clear <name> --older-than <seconds>   empty a draft left in the prompt box for that long; never waits (exit 6 while it is newer)
