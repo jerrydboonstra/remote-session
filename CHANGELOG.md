@@ -1,5 +1,16 @@
 # remote-session changelog
 
+## 0.5.32 (2026-11-30)
+
+### Commands
+
+- Two `reload`s of one session at once no longer leave `/reload-plugins` typed twice, unsent, in its prompt box. remote-session now takes a typing lock for each session.
+- A reload that finds another reload typing skips at once. Other commands wait up to 30 seconds, and a lock left behind goes stale after 120 seconds.
+- A reload also clears a box that holds only a leftover `/reload-plugins`, and leaves a person's own text alone.
+- A `tmux-socket-also` file in the config folder lists more tmux sockets to look on, one name a line, checked like `tmux-socket`. Without the file nothing changes.
+- With the file, `screen`, `idle`, `send`, `reload` and `stop` find a session on any listed socket, and `list` prints each session's socket.
+- With the file, `start` and `cloud` refuse a name that already runs on another listed socket. A name found on two servers is now refused, with both named (`clean` is the exception).
+
 ## 0.5.31 (2026-11-30)
 
 ### Commands

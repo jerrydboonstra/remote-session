@@ -23,7 +23,7 @@ namecheck() {
 # argument at 128 KB (MAX_ARG_STRLEN), and a long prompt is an argument. Local mode takes the same path.
 remote() {
   local rc=0 body
-  body="set -- $(printf '%q ' "$SOCK" "$@")"$'\n'"NAME_RE='$NAME_RE'"$'\n'"$(declare -f namecheck)"$'\n'"$REMOTE"
+  body="set -- $(printf '%q ' "$SOCK" "$@")"$'\n'"NAME_RE='$NAME_RE'"$'\n'"ALSO=$(printf %q "$ALSO")"$'\n'"$(declare -f namecheck)"$'\n'"$REMOTE"
   if [ "$HOST" = local ]; then "$BASH" -s <<<"$body" || rc=$?; return "$rc"; fi
   ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "bash -s" <<<"$body" || rc=$?
   [ "$rc" = 255 ] && { echo "remote-session: ssh to $HOST failed" >&2; rc=5; }
@@ -77,6 +77,13 @@ here_first() {
     panes=$(env -u TMUX tmux -u list-panes -a -F '#{session_name}'$'\t''#{session_id} #{session_created}'$'\t''#{pane_start_command}' 2>/dev/null) || panes=""
     found=$(pick "$1" "" "$panes")
   fi
+  # the servers of tmux-socket-also, as find_server looks on them: ours on any of them is here
+  local s
+  for s in $ALSO; do
+    [ "$found" != y ] || break
+    panes=$(tmux -u -L "$s" list-panes -a -F '#{session_name}'$'\t''#{session_id} #{session_created}'$'\t''#{pane_start_command}' 2>/dev/null) || continue
+    [ "$(pick "$1" "$want" "$panes")" != y ] || found=y
+  done
   [ "$found" = y ] || return 0
   echo "remote-session: $1 runs on this machine, so this acts on it here, not on $HOST; set REMOTE_SESSION_HOST=$HOST to reach $HOST's" >&2
   HOST=local

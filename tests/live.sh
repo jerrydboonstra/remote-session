@@ -385,6 +385,27 @@ p0=$(prompts)
 expect "reload one session: reloaded" 0 "$N: reloaded" -- reload "$N"
 [ "$(prompts)" = "$p0" ] && ok "reload fires no prompt event" || bad "reload fired a prompt event"
 [ -z "$(box_text)" ] && ok "reload leaves the prompt box empty" || bad "reload left in the box: $(box_text | head -c 200)"
+# two reloads at once: one typer at a time, so neither can leave its text in the box. One that arrives while the other types is
+# skipped; one that arrives after the Enter may reload again
+"$RS" reload "$N" > "/tmp/$N.reload-a" 2>&1 & ra_pid=$!
+"$RS" reload "$N" > "/tmp/$N.reload-b" 2>&1 & rb_pid=$!
+wait "$ra_pid"; ra=$?; wait "$rb_pid"; rb=$?
+both="$(cat "/tmp/$N.reload-a") ($ra) | $(cat "/tmp/$N.reload-b") ($rb)"; rm -f "/tmp/$N.reload-a" "/tmp/$N.reload-b"
+grep -q "$N: reloaded" <<<"$both" && ! grep -qE 'unconfirmed|typed during' <<<"$both" && [ "$ra" -le 1 ] && [ "$rb" -le 1 ] && ok "two reloads at once: $both" || bad "two reloads at once: $both"
+sleep 3; [ -z "$(box_text)" ] && ok "two reloads at once leave no draft" || bad "two reloads at once left in the box: $(box_text | head -c 200)"
+keys -l /reload-plugins/reload-plugins; sleep 1
+expect "reload clears a stuck /reload-plugins/reload-plugins" 0 "$N: reloaded" -- reload "$N"
+[ -z "$(box_text)" ] && ok "the stuck text is gone" || bad "still in the box: $(box_text | head -c 200)"
+# a shell with no socket set (a phone's runner) finds the session on this run's server through tmux-socket-also, and not without it
+if [ -n "$own_sock" ]; then
+  acfg=$(mktemp -d); mkdir -p "$acfg/remote-session"
+  out=$(env -u REMOTE_SESSION_TMUX_SOCKET -u TMUX XDG_CONFIG_HOME="$acfg" "$RS" reload "$N" 2>&1); rc=$?
+  [ "$rc" = 5 ] && grep -q "$N is missing" <<<"$out" && ok "no socket set, no tmux-socket-also: missing" || bad "without tmux-socket-also: exit $rc: $out"
+  echo "$own_sock" > "$acfg/remote-session/tmux-socket-also"
+  out=$(env -u REMOTE_SESSION_TMUX_SOCKET -u TMUX XDG_CONFIG_HOME="$acfg" "$RS" reload "$N" 2>&1); rc=$?
+  [ "$rc" = 0 ] && grep -q "$N: reloaded" <<<"$out" && ok "no socket set, tmux-socket-also: reload reaches the session on the second server" || bad "with tmux-socket-also: exit $rc: $out"
+  rm -rf "$acfg"
+fi
 keys -l draft-text; sleep 1
 expect "reload over a draft is skipped" 1 "a draft is in the prompt" -- reload "$N"
 [ "$(box_text | LC_ALL=C awk '{ sub(/([ \t]|\302\240)+$/, "") } 1')" = draft-text ] && ok "the draft is as it was" || bad "the draft changed: $(box_text | head -c 200)"

@@ -66,6 +66,7 @@ You could script it by hand. remote-session adds the parts that are tedious to g
 - [What the host needs](docs/setup.md#what-the-host-needs) (ssh with no password, Linux, tmux, python3, claude logged in, no Mac over ssh)
 - [The runs folder](docs/setup.md#the-runs-folder) (first run and folder trust, or your own folder)
 - [Point it at a host and check it](docs/setup.md#point-it-at-a-host-and-check-it) (the host file, then preflight)
+- [Sessions on more than one tmux server](skills/remote-session/sections/setup.md): name each extra socket in the `tmux-socket-also` file
 
 ## Next steps
 

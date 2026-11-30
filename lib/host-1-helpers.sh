@@ -1,15 +1,15 @@
 set -uo pipefail
 # the tmux server's socket name (tmux -L), empty for tmux's default; every tmux call goes through tm
-sock=$1; shift; cmd=$1; shift
-# dflt: set (by sess, and by reload --all for its default-server pass) when sock="" means "tmux's default server, whatever $TMUX says";
-# sock="" alone is "no socket configured", where a caller inside tmux acts on its own server, as ever
+SOCK=$1; shift; cmd=$1; shift
+# dflt: set (by sess, and by reload --all for its default-server pass) when SOCK="" means "tmux's default server, whatever $TMUX says";
+# SOCK="" alone is "no socket configured", where a caller inside tmux acts on its own server, as ever
 dflt=""
 # it never ends a server, or a session it doesn't name: a reviewer's test once took down a host's default server and
 # every session on it (tests/unit-tm-guard.sh pins this, and that no other tmux call can end anything)
 tm() { case ${1:-} in
     kill-server) fail "remote-session never ends a tmux server" ;;
     kill-session) [[ " $* " == *" -t ="* && " $* " != *" -a "* ]] || fail "remote-session ends only the one session it names, by its exact name" ;;
-  esac; if [ -n "${dflt:-}" ]; then env -u TMUX tmux -u "$@"; else tmux -u ${sock:+-L "$sock"} "$@"; fi; }
+  esac; if [ -n "${dflt:-}" ]; then env -u TMUX tmux -u "$@"; else tmux -u ${SOCK:+-L "$SOCK"} "$@"; fi; }
 # scrub: a pane gets the tmux server's environment, and a server started from a Claude session (in local mode, the
 # caller often is one) holds that session's variables: CLAUDECODE, CLAUDE_CODE_SESSION_ID, its messaging token. A pane's
 # command drops them first, so a new claude never inherits another's identity; a login shell then sets back whatever
@@ -43,9 +43,88 @@ sess() { dflt=""; slug "$1"; S="rs-$1"; ! plain_ours "$1" || S=$1; EV=$STATE/$1.
   # a session started before the socket was set is still on tmux's default server: every command but a start acts on it
   # there, but only when remote-session started it: its events file exists and its pane's start command carries scrub
 # (every pane start has since 0.4.0), so an owner's same-named session is never touched, events file or not
-  case $cmd in start|cloud) ;; *) on_default "$S" && { sock=""; dflt=1; } ;; esac; return 0; }
-on_default() { local n=${1#rs-}; [ -n "$sock" ] && [ -f "$STATE/$n.events" ] && ! tm has-session -t "=$1" 2>/dev/null &&
+  case $cmd in start|cloud) ;; *) if [ -n "${ALSO:-}" ]; then find_server "$1"; elif on_default "$S"; then SOCK=""; dflt=1; fi ;; esac; return 0; }
+on_default() { local n=${1#rs-}; [ -n "$SOCK" ] && [ -f "$STATE/$n.events" ] && ! tm has-session -t "=$1" 2>/dev/null &&
   env -u TMUX tmux -u list-panes -a -F '#{session_name} #{pane_start_command}' 2>/dev/null | awk -v s="$1" '$1 == s' | grep -qF 'unset $(env | awk'; }
+# With tmux-socket-also (the caller sends its names as ALSO, one a line) a command looks on more than one server. A server here
+# is "" (the chosen one when no socket is set: where a bare tmux goes), - (tmux's default, whatever $TMUX says) or a socket name
+servers() { echo "$SOCK"; [ -z "$SOCK" ] || echo -; [ -z "${ALSO:-}" ] || printf '%s\n' "$ALSO"; }
+use_server() { case $1 in "") ;; -) SOCK=""; dflt=1 ;; *) SOCK=$1; dflt="" ;; esac; }
+# panes_of <server>: a line a pane: session name, id and creation time, the server's socket path, the pane's start command
+panes_of() {
+  local f='#{session_name}'$'\t''#{session_id} #{session_created}'$'\t''#{socket_path}'$'\t''#{pane_start_command}'
+  case $1 in
+    "") tmux -u list-panes -a -F "$f" ;; -) env -u TMUX tmux -u list-panes -a -F "$f" ;; *) tmux -u -L "$1" list-panes -a -F "$f" ;;
+  esac 2>/dev/null
+}
+# on_server <server> <tmux session> <marker>: that server's socket path when it runs the session as one remote-session started:
+# the pane's start command carries scrub, or, for a --tmux-name session, the marker names its id and creation time
+on_server() { panes_of "$1" | awk -F'\t' -v s="$2" -v w="$3" '$1 == s && p == "" && (w != "" ? $2 == w : index($4, "unset $(env | awk")) { p = $3 } END { if (p != "") print p }'; }
+# find_server <name>: act on the one server that runs the session; on two or more, refuse, naming them (clean takes either, since
+# it only asks whether one runs). On none, the chosen server stands, so the command says missing as before
+find_server() {
+  local n=$1 want="" srv p t seen=" " hits=0 names="" got="" gsrv=""
+  [ -f "$STATE/$n.events" ] || return 0
+  [ ! -f "$STATE/$n.plain" ] || IFS= read -r want < "$STATE/$n.plain" || true
+  while IFS= read -r srv; do
+    p="" t=$n
+    [ -z "$want" ] || p=$(on_server "$srv" "$n" "$want")
+    [ -n "$p" ] || { t=rs-$n; p=$(on_server "$srv" "$t" ""); }
+    [ -n "$p" ] || continue
+    case $seen in *" $p "*) continue ;; esac; seen+="$p "
+    hits=$((hits + 1)); names+="${names:+ and }${p##*/}"; gsrv=$srv; got=$t
+  done < <(servers)
+  [ "$hits" -le 1 ] || [ "$cmd" = clean ] ||
+    fail "$n runs on more than one tmux server ($names), so nothing was done; end one by hand with tmux kill-session -t =$got (add -L and its socket name for one not on the default server)"
+  [ "$hits" = 0 ] || { S=$got; use_server "$gsrv"; }
+}
+# stale_marker <name>: stop drops a --tmux-name marker whose session is gone. With more servers to look on, the chosen one not
+# having it proves nothing, so the marker stays: plain_ours checks the id it holds, so a stale one is ignored
+stale_marker() { [ -n "${ALSO:-}" ] || [ ! -f "$STATE/$1.plain" ] || plain_ours "$1" || rm -f "$STATE/$1.plain"; }
+# no_other <name>: start and cloud refuse a name that already runs where another command would find it
+no_other() {
+  local srv
+  on_default "$S" && fail "$1 is already running, on tmux's default server (started before the socket was set); stop it first"
+  for srv in ${ALSO:-}; do
+    [ "$srv" = "$SOCK" ] || [ -z "$(on_server "$srv" "$S" "")" ] || fail "$1 is already running, on the tmux server $srv (tmux-socket-also); stop it first"
+  done
+}
+# list_all: the sessions, one a line with its state; cloud records last
+list_all() {
+  local f n
+  if [ -n "${ALSO:-}" ]; then list_servers; else
+    { tm ls -F '#{session_name}' 2>/dev/null || true; } | sed -n 's/^rs-//p' | while read -r n; do sess "$n"; echo "$n $(state)"; done
+    # ours on the default server, from before the socket was set (sess moves to that server for each)
+    if [ -n "$SOCK" ]; then
+      { env -u TMUX tmux -u ls -F '#{session_name}' 2>/dev/null || true; } | sed -n 's/^rs-//p' | while read -r n; do
+        on_default "rs-$n" && ( sess "$n"; echo "$n $(state) (default socket)" ); done
+    fi
+    # sessions started with --tmux-name: a marker per name, listed when its tmux session is up
+    for f in "$STATE"/*.plain; do [ -f "$f" ] || continue; n=$(basename "$f" .plain)
+      plain_ours "$n" && { sess "$n"; echo "$n $(state)"; }; done
+  fi
+  for f in "$STATE"/*.cloud; do [ -f "$f" ] && echo "$(basename "$f" .cloud) cloud $(cut -d' ' -f2 "$f")"; done; true
+}
+# list_servers: each server's sessions with its socket's name. The chosen server shows every rs- session, as before; the others
+# only those remote-session started. A server reached by two names is read once
+list_servers() {
+  local srv panes p s idc start n want seen=" " chosen=1
+  while IFS= read -r srv; do
+    panes=$(panes_of "$srv" | awk -F'\t' '!x[$1]++') || panes=""
+    p=$(awk -F'\t' 'NR == 1 { print $3 }' <<<"$panes")
+    if [ -n "$p" ] && [[ $seen != *" $p "* ]]; then
+      seen+="$p "
+      while IFS=$'\t' read -r s idc _ start; do
+        want=""; [ ! -f "$STATE/$s.plain" ] || IFS= read -r want < "$STATE/$s.plain" || true
+        if [ -n "$want" ] && [ "$want" = "$idc" ]; then n=$s
+        elif [[ $s == rs-* ]] && { [ -n "$chosen" ] || { [ -f "$STATE/${s#rs-}.events" ] && [[ $start == *'unset $(env | awk'* ]]; }; }; then n=${s#rs-}
+        else continue; fi
+        ( use_server "$srv"; S=$s; EV=$STATE/$n.events; echo "$n $(state) (${p##*/} socket)" ) </dev/null
+      done <<<"$panes"
+    fi
+    chosen=""
+  done < <(servers)
+}
 # A cloud session is a record, not a tmux session: $CF holds "<session id> <url> <dir>".
 cloud_url() { cut -d' ' -f2 "$CF"; }
 no_cloud() { [ -f "$CF" ] && fail "$1 is a cloud session ($(cloud_url)); there is no API to $2 it, so read its results from git or the page"; return 0; }
@@ -443,9 +522,7 @@ end_claude() {
   [ "$(state)" = exited ] && return 0
   # a dialog left open (/help, a menu) would swallow the /exit
   dialog_open && { tm send-keys -t "=$S:" Escape; sleep 0.5; }
-  # text left in the prompt box would join the /exit: Ctrl-C clears it (on an empty box it only arms a second Ctrl-C)
-  for i in 1 2; do [ -n "$(input_text)" ] || break; tm send-keys -t "=$S:" C-c; sleep 0.5; done
-  put /exit; sleep 0.3; tm send-keys -t "=$S:" Enter
+  exit_claude || return 1
   for i in $(seq 1 120); do
     sleep 0.25; [ "$(state)" = exited ] && return 0
     if [ -z "$asked" ] && pane | grep -q 'Background work is running' && pane | grep -qE '❯ *1\. Exit and stop tasks'; then

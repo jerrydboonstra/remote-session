@@ -18,6 +18,7 @@ The [neckbeard report](neckbeard-report.md#what-it-adds) names the files that sh
 | `<name>.pending` | text just sent, until the session takes it | removed |
 | `<name>.draft` | a fingerprint of unsent text in the prompt box | removed |
 | `<name>.rc` | the last Remote Control switch | removed |
+| `typing` | a folder of locks, one per tmux server and session, each held while text is pasted into it | each lock goes once its text is sent; the folder stays |
 | `<name>.plain` | a mark for a `--tmux-name` session | removed |
 | `<name>.workspace` | the worktree `start --workspace` made | stays until `clean` |
 | `<name>.last-screen` | the screen, if `claude` had to be killed (it can hold anything shown there) | written by `stop`, then stays |

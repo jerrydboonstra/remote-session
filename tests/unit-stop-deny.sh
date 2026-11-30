@@ -12,10 +12,10 @@ RS=$ROOT/bin/remote-session
 htext=$(rs_host_text "$ROOT")
 # each function whole: a one-line one, or from its opening line to the closing } at the start of a line
 fns=$(for f in last_event last_time at_prompt pane_footer dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog screen_state claude_name claude_alive status_state state_why events_state state \
-    end_claude deny_prompt put; do
+    end_claude deny_prompt exit_claude put; do
   awk -v f="$f" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
     on { print; if ($0 ~ /^}/) on = 0 }' <<<"$htext"; done)
-[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 22 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
+[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 23 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 
 # run <script of shell lines>: the functions, the fake, then the lines, in a fresh bash; prints what they print
@@ -25,6 +25,10 @@ set -uo pipefail
 S=rs-x EV=$t/x.events F=$t/fake
 $fns
 say() { echo "\$*"; }
+# the typing lock itself is tests/integration-reload.sh's; here it is always free
+TLOCK=""
+type_lock() { TLOCK=held; }
+type_unlock() { TLOCK=""; }
 fail() { echo "fail: \$*"; exit 5; }
 # the fake's state (keep and get; put is the script's own, which hands tmux text on stdin), in files, since state() runs in a subshell: mode (busy|idle|permission|working|dialog|exited),
 # input (the prompt box), and the scenario's flags (drain: a queued message waits; bg: a shell runs in the background)
@@ -105,7 +109,7 @@ end_claude && echo EXITED || echo STUCK")
 
 # more text than a pipe holds, so a fake that exits without reading it breaks put's pipe every time, not only under load
 out=$(run <<<"$deaf_tm
-put \"\$(printf '%200000s' x)\" && echo TOOK" 2>&1)
+type_lock send; put \"\$(printf '%200000s' x)\" && echo TOOK" 2>&1)
 [ "${out##*$'\n'}" = TOOK ] && ok "the unresponsive claude's fake tmux reads the text put pipes to it" \
   || bad "an unresponsive claude's fake: put's pipe broke: $out"
 

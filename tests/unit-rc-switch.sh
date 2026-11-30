@@ -50,6 +50,7 @@ pane() { cat "\$d/now"; }
 state() { echo "$3"; }
 sess() { :; }
 sleep() { :; }
+type_lock() { :; }   # the typing lock is tests/integration-reload.sh's
 tm() { case \$1 in
   capture-pane) cat "\$d/now" ;;
   send-keys) k=\${@: -1}; echo "\$k" >> "\$d/keys"; n=\$(grep -c "^\$k\$" "\$d/keys"); f=\$d/\$(echo "\$k" | tr 'A-Z' 'a-z').\$n

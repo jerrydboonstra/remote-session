@@ -40,8 +40,10 @@ draw() { clear; local st=$FAKE_STATE n=${reloaded:-0} dn=${FAKE_DONE:-$(date '+%
     quoted) printf '❯ what does it say\n⏺ The dialog ends with "Esc to cancel", so look for those words.\n  ✻ Worked for 2s · done %s\n\n%s\n❯ %s\n%s\n  ⏸ manual mode on\n' "$dn" "$bar" "$buf" "$bar" ;;
   esac; while [ "$n" -gt 0 ]; do echo "  Reloaded: 1 plugin"; n=$((n - 1)); done; }
 buf=""
+trap 'buf=""; draw' INT   # Ctrl-C empties the box, as it does in Claude Code
 draw
-while IFS= read -rsn1 ch; do
+while :; do
+  IFS= read -rsn1 ch || { [ $? -gt 128 ] && continue; break; }
   if [ -z "$ch" ]; then   # Enter
     echo "$buf" >> "$FAKE_LOG"
     [ "$buf" = /reload-plugins ] && [ -z "${FAKE_NO_RELOAD:-}" ] && reloaded=$((${reloaded:-0} + 1))
@@ -49,8 +51,9 @@ while IFS= read -rsn1 ch; do
   else
     buf+=$ch
     # FAKE_LATE=N: a slow host, where the pasted text takes N seconds to show in the box (take the whole paste, then wait)
-    [ -z "${FAKE_LATE:-}" ] || { while IFS= read -rsn1 -t 0.1 more; do buf+=$more; done; sleep "$FAKE_LATE"; }   # hold: the fake's own delay, a slow draw
+    [ -z "${FAKE_LATE:-}" ] || { : > "$FAKE_LOG.got"; while IFS= read -rsn1 -t 0.1 more; do buf+=$more; done; sleep "$FAKE_LATE"; }   # hold: the fake's own delay, a slow draw
     [ -z "${FAKE_TYPE:-}" ] || [ "$buf" != /reload-plugins ] || buf+=x   # a person typing right after the paste
+    [ -z "${FAKE_DOUBLE:-}" ] || [ "$buf" != /reload-plugins ] || buf+=$buf   # a second paste of the same words on top of this one
     # FAKE_FLICKER=1: one frame of other text (zz) for 0.3s after the whole paste, then the pasted text (a transient redraw)
     [ -z "${FAKE_FLICKER:-}" ] || [ "$buf" != /reload-plugins ] || { real=$buf; buf=zz; draw; sleep 0.3; buf=$real; }   # hold: the fake's own delay
   fi
@@ -61,7 +64,7 @@ chmod +x "$t/bin/ssh" "$t/bin/claude"
 rs() { "$here/remote-session" "$@" 2>&1; }
 # a session of this script's own (hook log and all), in a state
 # (a running tmux server hands a new session its own environment, not the caller's, so the server's is set first)
-own() { local v; for v in FAKE_STATE=idle FAKE_LOG=$t/log-$1 FAKE_NO_RELOAD=${FAKE_NO_RELOAD:-} FAKE_TYPE= FAKE_DONE= FAKE_DIALOG_SCREEN=$t/dialog.screen FAKE_ASKQ_SCREEN=$t/askq.screen FAKE_RCMENU_SCREEN=$t/rcmenu.screen; do tmux set-environment -g "${v%%=*}" "${v#*=}" 2>/dev/null; done
+own() { local v; for v in FAKE_STATE=idle FAKE_LOG=$t/log-$1 FAKE_NO_RELOAD=${FAKE_NO_RELOAD:-} FAKE_TYPE= FAKE_LATE=${FAKE_LATE:-} FAKE_DOUBLE=${FAKE_DOUBLE:-} FAKE_DONE= FAKE_DIALOG_SCREEN=$t/dialog.screen FAKE_ASKQ_SCREEN=$t/askq.screen FAKE_RCMENU_SCREEN=$t/rcmenu.screen; do tmux set-environment -g "${v%%=*}" "${v#*=}" 2>/dev/null; done
   FAKE_STATE=idle FAKE_LOG=$t/log-$1 rs start "$1" run --mode default --no-remote-control >/dev/null
   # start waits for a prompt, so a session begins idle; its screen is then set by a state file and a blank line
   [ "$2" = idle ] || { echo "$2" > "$t/log-$1.state"; tmux send-keys -t "=rs-$1:" Enter
@@ -223,5 +226,66 @@ grep -q 'hand-type.*someone typed during the reload' <<<"$out" && [ "$(sent hand
 grep -q 'hand-type.*box=\[/reload-pluginsx\]' <<<"$out" && ok "the give-up line shows what the box held" || bad "hand-type: no box=[/reload-pluginsx] in: $out"
 # the bar is the paste wait's own cap (30s): a give-up that waited it out takes at least that, and load alone has taken 9s here
 [ "$took" -lt 30 ] && ok "the hand-typed give-up does not wait out the 30s cap (the whole reload --all took ${took}s)" || bad "reload --all on the third server took ${took}s"
+
+echo "== two reloads of one session at once: one reloads, the other is skipped, and the box is left empty"
+# the late draw holds the first paste off the screen while the second reload looks, so both saw an empty box and both pasted
+# box <session>: what the session's prompt box holds
+box() { pane "" "rs-$1" | grep '❯' | tail -1 | sed 's/^❯ *//; s/ *$//'; }
+FAKE_LATE=10 own twice idle; poll idles twice || bad "twice never read idle"
+rs reload twice > "$t/twice-a" & a=$!
+poll test -e "$t/log-twice.got" || bad "the first reload's paste never reached the fake"   # pasted, not drawn yet
+rs reload twice > "$t/twice-b" & b=$!
+wait "$a"; ra=$?; wait "$b"; rb=$?
+both="$(cat "$t/twice-a") ($ra) | $(cat "$t/twice-b") ($rb)"
+[ "$(printf '%s\n' "$ra" "$rb" | sort | tr '\n' ' ')" = "0 1 " ] && grep -qh '^twice: reloaded$' "$t/twice-a" "$t/twice-b" \
+  && grep -qh '^twice: skipped (another remote-session is typing into it)$' "$t/twice-a" "$t/twice-b" && ok "one reloaded (0), one skipped (1): $both" || bad "two reloads at once: $both"
+[ "$(sent twice)" = 1 ] && [ -z "$(box twice)" ] && ok "typed once, and the box is empty" || bad "twice: sent $(sent twice), box [$(box twice)]"
+
+echo "== a box left holding only /reload-plugins is cleared and reloaded; a person's text is left alone"
+# typed <session> <text>: that text typed into the session's box, not sent
+typed() { tmux send-keys -t "=rs-$1:" -l "$2"; poll shows "" "rs-$1" "$2" || bad "$1 never showed [$2]"; }
+own stuck idle; poll idles stuck || bad "stuck never read idle"
+typed stuck /reload-plugins/reload-plugins
+out=$(rs reload stuck); rc=$?
+[ "$rc" = 0 ] && grep -q '^stuck: reloaded$' <<<"$out" && [ "$(sent stuck)" = 1 ] && [ "$(logged stuck /reload-plugins/reload-plugins)" = 0 ] && [ -z "$(box stuck)" ] \
+  && ok "a stuck /reload-plugins/reload-plugins is cleared, then reloaded once" || bad "stuck: exit $rc: $out (sent $(sent stuck), box [$(box stuck)])"
+own mine idle; poll idles mine || bad "mine never read idle"
+typed mine '/reload-plugins and my note'
+out=$(rs reload mine); rc=$?
+[ "$rc" = 1 ] && grep -q '^mine: skipped.*a draft is in the prompt' <<<"$out" && [ "$(sent mine)" = 0 ] && [ "$(box mine)" = '/reload-plugins and my note' ] \
+  && ok "a person's text that starts with /reload-plugins is left alone" || bad "mine: exit $rc: $out (box [$(box mine)])"
+FAKE_DOUBLE=1 own dbl idle; poll idles dbl || bad "dbl never read idle"
+out=$(rs reload dbl); rc=$?
+[ "$rc" = 5 ] && grep -q '^dbl: unconfirmed.*cleared' <<<"$out" && [ "$(sent dbl)" = 0 ] && [ -z "$(box dbl)" ] \
+  && ok "the paste doubled in the box: cleared, nothing sent, unconfirmed" || bad "dbl: exit $rc: $out (sent $(sent dbl), box [$(box dbl)])"
+
+echo "== the typing lock: a stale one is taken over, a held one is waited for"
+# lockdir <session>: where remote-session keeps that session's typing lock (the tmux server's socket and the session name)
+lockdir() { local k; k=$(tmux display-message -p -t "=rs-$1:" '#{socket_path}')/rs-$1; k=${k//[^A-Za-z0-9._-]/_}; [ ${#k} -le 200 ] || k=${k: -200}; echo "$HOME/.local/state/remote-session/typing/$k"; }
+# hold <session> <kind> [seconds old]: another remote-session's lock on it
+hold() { local d; d=$(lockdir "$1"); mkdir -p "$d"; echo "$2 1 1" > "$d/owner"
+  [ -z "${3:-}" ] || python3 -c 'import os, sys, time; t = time.time() - int(sys.argv[2]); os.utime(sys.argv[1], (t, t))' "$d" "$3"; }
+own stale idle; poll idles stale || bad "stale never read idle"
+hold stale reload 130
+out=$(rs reload stale); rc=$?
+[ "$rc" = 0 ] && grep -q '^stale: reloaded$' <<<"$out" && [ "$(sent stale)" = 1 ] && [ ! -e "$(lockdir stale)" ] \
+  && ok "a lock 130s old is taken over, and released after" || bad "stale lock: exit $rc: $out (sent $(sent stale))"
+own held idle; poll idles held || bad "held never read idle"
+hold held reload
+out=$(rs reload held); rc=$?
+[ "$rc" = 1 ] && grep -q '^held: skipped (another remote-session is typing into it)$' <<<"$out" && [ "$(sent held)" = 0 ] && [ -e "$(lockdir held)" ] \
+  && ok "another reload holds it: skipped, nothing typed, its lock left" || bad "held by a reload: exit $rc: $out (sent $(sent held))"
+# a send holds it and does not let go: reload and send wait their 30s together, then say so and type nothing
+hold held send
+t0=$SECONDS
+rs reload held > "$t/held-r" & a=$!
+rs send held hello-h > "$t/held-s" & b=$!
+wait "$a"; ra=$?; wait "$b"; rb=$?; took=$((SECONDS - t0))
+[ "$ra" = 1 ] && grep -q '^held: skipped (another remote-session is typing into it)$' "$t/held-r" && [ "$rb" = 1 ] && grep -q 'held: skipped (another remote-session is typing into it)' "$t/held-s" \
+  && [ "$(sent held)" = 0 ] && ! grep -q '^hello-h$' "$t/log-held" 2>/dev/null && [ "$took" -ge 29 ] && ok "a lock held 30s: reload and send both give up (1), typing nothing" || bad "held by a send: reload $ra [$(cat "$t/held-r")], send $rb [$(cat "$t/held-s")], ${took}s"
+# once let go, the next caller types
+rm -rf "$(lockdir held)"
+out=$(rs reload held); rc=$?
+[ "$rc" = 0 ] && [ "$(sent held)" = 1 ] && ok "a lock let go: the next reload types once" || bad "after release: $rc [$out] sent $(sent held)"
 
 rs_summary
