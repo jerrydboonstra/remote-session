@@ -12,10 +12,11 @@
 #
 #   remote-session preflight [--model M] [--home DIR]
 #                     every preflight makes one small paid call, on Haiku unless --model or REMOTE_SESSION_MODEL names a model
-#   remote-session start <name> <dir> --mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--plugin-dir PATH]... [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
+#   remote-session start <name> <dir> --mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--plugin-dir PATH]... [--secret SCOPE]... [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
 #                     --workspace provider-worktree: <dir> is <main>, a repo URL or a base clone's path, and the session runs in a worktree of its base clone
 #                     --mode is required; --permission-mode is its other name;
 #                     --plugin-dir PATH (repeatable, at most 8): claude's own flag, for this session only; PATH is an absolute folder or .zip on the host
+#                     --secret SCOPE (repeatable): claude runs under `tackroom run` on the host, which puts the scope's value in its environment; nothing is masked
 #                     --settings: the caller's settings (a file, or inline JSON that is one object, hooks and permissions each an object if present; exit 64 otherwise; needs python3 on both machines) are merged into the session's own settings file, which keeps remote-session's hooks; stop removes that file; --agent N is passed to claude as --agent N
 #                     Remote Control is off unless you pass --remote-control (--no-remote-control is accepted and does nothing)
 #                     --tmux-name N: the tmux session is named N, not rs-<name>, and N is the name send, idle, screen, stop and list use afterwards
@@ -32,7 +33,7 @@
 #   remote-session stop <name>
 #   remote-session list
 #   remote-session reload <name> | --all [--socket S]... [--no-default]   send /reload-plugins to an idle session with an empty prompt; --all takes every Claude Code pane on the host's tmux servers
-#   remote-session capabilities      prints the optional flags it takes, one per line: advisor (start --advisor), agent (start --agent), clear, clear-save (clear --save), plugin-dir (start --plugin-dir), rc, rc-state (rc <name> state), reload, resume (start --resume), screen-ghost (screen --ghost), settings (start --settings), start-names (start --tmux-name, --session-name), version (--version); with the workspace setting on, also workspace and provider-worktree
+#   remote-session capabilities      prints the optional flags it takes, one per line: advisor (start --advisor), agent (start --agent), clear, clear-save (clear --save), plugin-dir (start --plugin-dir), rc, rc-state (rc <name> state), reload, resume (start --resume), screen-ghost (screen --ghost), secret (start --secret), settings (start --settings), start-names (start --tmux-name, --session-name), version (--version); with the workspace setting on, also workspace and provider-worktree
 #   remote-session workspace <name> <main>   prints the folder start --workspace provider-worktree would make for <name> (<base>/.claude/worktrees/<name>); makes nothing; exit 5 with no base
 #   remote-session clean <dir>        removes a worktree start --workspace made: refuses (kept <dir>: why, exit 5) while its session runs, a process is in it, it has uncommitted or untracked files, or HEAD holds commits no remote branch has
 #   remote-session --version | version   prints "remote-session X.Y.Z", the version in the plugin manifest beside bin/; needs no host
@@ -123,7 +124,7 @@ usage() { sed -n '/^#   remote-session preflight/,/^#   remote-session cloud/p' 
 cmd=${1:-}; [ -n "$cmd" ] || usage; shift
 case $cmd in -h|--help|help) help_text; exit 0 ;; esac
 # what a caller may pass beyond the usage above; answered here, so it needs no host
-[ "$cmd" = capabilities ] && { [ $# -eq 0 ] || usage; printf '%s\n' advisor agent clear clear-save plugin-dir rc rc-state reload resume screen-ghost settings start-names version
+[ "$cmd" = capabilities ] && { [ $# -eq 0 ] || usage; printf '%s\n' advisor agent clear clear-save plugin-dir rc rc-state reload resume screen-ghost secret settings start-names version
   # the opt-in: the environment variable wins over the file, and only provider-worktree turns it on
   [ "${REMOTE_SESSION_WORKSPACE:-$(cat "$CONF/workspace" 2>/dev/null || true)}" != provider-worktree ] || printf '%s\n' workspace provider-worktree; exit 0; }
 # --version: the manifest's version, found beside bin/ through any links to this script (rs_root)

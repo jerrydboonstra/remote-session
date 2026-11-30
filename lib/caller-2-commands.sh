@@ -14,7 +14,7 @@ case $cmd in
     remote preflight "$model" ${home:+"$home"} ;;
   start)
     [ $# -ge 2 ] || usage; name=$1 dir=$2; shift 2
-    model=$DEFAULT_MODEL mode="" prompt="" rc=off allow="" title="" plugin=off advisor="" resume="" tmuxname="" sname="" ws="" agent="" csettings="" pdirs="" npd=0
+    model=$DEFAULT_MODEL mode="" prompt="" rc=off allow="" title="" plugin=off advisor="" resume="" tmuxname="" sname="" ws="" agent="" csettings="" pdirs="" npd=0 secrets=""
     while [ $# -gt 0 ]; do case $1 in
       # an alias or a model id, as cloud takes it; a value that is neither is refused here, before ssh
       --model) [ $# -ge 2 ] || usage   # an empty one means none, as before
@@ -58,6 +58,10 @@ case $cmd in
       --plugin-dir) [ $# -ge 2 ] || usage; [[ $2 == /* && $2 != *$'\n'* ]] || die "--plugin-dir takes an absolute path on the host: '$2'"
         [ "$npd" -lt 8 ] || die "--plugin-dir takes at most 8 paths"
         npd=$((npd + 1)); pdirs+="${pdirs:+$'\n'}$2"; shift 2 ;;
+      # a tackroom scope, repeatable: only its name crosses to the host, checked against tackroom's own rule before any ssh
+      --secret) [ $# -ge 2 ] || usage
+        ( LC_ALL=C; [[ $2 =~ ^[a-z][a-z0-9-]*$ && $2 != *-login ]] ) || die "--secret takes a tackroom scope name (lower-case letters, digits and -, starting with a letter, not ending in -login): '$2'"
+        [[ ,$secrets, == *",$2,"* ]] || secrets+="${secrets:+,}$2"; shift 2 ;;
       # the caller's settings, a file or inline JSON, read here and carried to the host as one compact JSON object
       --settings) [ $# -ge 2 ] || usage
         command -v python3 >/dev/null 2>&1 || die "--settings needs python3 on this machine to check the caller's settings"
@@ -71,7 +75,7 @@ case $cmd in
     [ -n "$mode" ] || die "--mode is required (auto, default, manual, acceptEdits, dontAsk, plan or bypassPermissions); nothing picks one for you"
     # Remote Control only when the caller passes --remote-control, named --title, else <host>-<session>, to be findable
     # on claude.ai and the phone.
-    remote start "$name" "$dir" "$model" "$mode" "$prompt" "$rc" "${title:-$HOST-$name}" "$allow" "$advisor" "$resume" "$tmuxname" "$sname" "$ws" "$agent" "$csettings" "$plugin" "$HOST" "$RS_ROOT" "$pdirs" ;;
+    remote start "$name" "$dir" "$model" "$mode" "$prompt" "$rc" "${title:-$HOST-$name}" "$allow" "$advisor" "$resume" "$tmuxname" "$sname" "$ws" "$agent" "$csettings" "$plugin" "$HOST" "$RS_ROOT" "$pdirs" "$secrets" ;;
   send)
     [ $# -eq 2 ] || usage; name=$1
     text=$(text_arg "$2"); [ -n "$text" ] || die "nothing to send"
@@ -164,6 +168,7 @@ case $cmd in
       --clone) [ $# -ge 2 ] || usage; clone=$2; shift 2 ;;
       --advisor) die "a cloud session cannot take an advisor; start it without --advisor" ;;
       --plugin-dir) die "--plugin-dir does not apply to a cloud session (it runs on claude.ai, not on a host)" ;;
+      --secret) die "--secret does not apply to a cloud session (it runs on claude.ai, not on a host with tackroom)" ;;
       # an alias (opus, sonnet) or a model id such as claude-opus-5-5
       --model) [ $# -ge 2 ] || usage; [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*(\[[A-Za-z0-9]+\])?$ ]] || die "--model takes an alias or a model id: '$2'"
         model=$2; shift 2 ;;

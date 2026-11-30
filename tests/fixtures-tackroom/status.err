@@ -1,0 +1,2 @@
+tackroom: scope old-one uses deprecated store onepassword; move it to proton-pass
+tackroom: store command scope bad-one: no ref is set

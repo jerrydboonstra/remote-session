@@ -20,7 +20,7 @@ claude plugin install remote-session@remote-session
 **remote-session runs over ssh: you need an ssh login to the host that asks for no password.** `ssh -o BatchMode=yes <host> true` must work. (To run sessions on the machine you are on, use the host `local` and skip ssh.)
 
 - **Host system:** Linux with GNU coreutils (or, when the host is the machine you are on, a Mac).
-- **Host tools:** `tmux`, `python3` and `claude` on the PATH of a login shell. `cloud`, `workspace`, `start --workspace` and `clean` also need `git`.
+- **Host tools:** `tmux`, `python3` and `claude` on the PATH of a login shell. `start --secret` also needs tackroom (a secrets tool, not public yet) there. `cloud`, `workspace`, `start --workspace` and `clean` also need `git`.
 - **Claude Code version:** the host's `claude` must be 2.1.296 or later: `stop`'s interrupt handling was written against that version, and older ones aren't supported. The tested version is 2.1.328. `claude --version` prints yours, and `preflight` fails below 2.1.296.
 - **Host login:** `claude` logged in with `claude auth login` (a claude.ai login). Token login works but has no Remote Control.
 - **Your machine:** `bash` 3.2 or newer (a Mac's stock bash works) and `ssh`. With the host `local` it also needs `tmux` and `python3`, and `start --settings` needs `python3` on both machines.

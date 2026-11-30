@@ -56,7 +56,7 @@ start)
   oname=$1 tn=${11:-} sname=${12:-} ws=${13:-}
   [ -z "$tn" ] || { namecheck name "$1" 5; set -- "$tn" "${@:2}"; }
   runs_folder
-  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-} udirs=${19:-}
+  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-} udirs=${19:-} secrets=${20:-}
   # the merge below needs python3 on this host; found before anything is made
   [ -z "$csettings" ] || command -v python3 >/dev/null 2>&1 || fail "--settings needs python3 on this host to merge the caller's settings; nothing was started"
   if [ -n "$ws" ]; then
@@ -73,7 +73,7 @@ start)
   # the other way round: a start without --tmux-name must not take over the records of a running --tmux-name session of that name
   [ -n "$tn" ] || ! plain_ours "$1" || fail "$1 is already running as a --tmux-name session; stop it first"
   on_default "$S" && fail "$1 is already running, on tmux's default server (started before the socket was set); stop it first"
-  check_plugin_dirs
+  check_plugin_dirs; check_secrets
   # the session's settings are built here, after every refusal above and before anything is made, so a failed merge leaves nothing behind
   install_hooks
   # --allow rules go in this session's own copy of the settings, as permissions.allow; each rule was
@@ -238,6 +238,7 @@ PY
         dropped=$udirs dwhy=${why% (disableSideloadFlags)}
         mod="" udirs=""; launch_flags ""; tm send-keys -t "=$S:" -R; tm clear-history -t "=$S:"; launch_wait; return
       fi
+      tackroom_died "$p"
       [ "$(last_event)" = SessionStart ] && grep -qE '^❯' <<<"$p" && break
       [ "$i" = 120 ] && { tm kill-session -t "=$S"; fail "claude didn't reach its prompt in 60s: $(tail -5 <<<"$p" | tr '\n' ' ')"; }
     done
@@ -597,7 +598,7 @@ reload)
         key=""; if [[ $sn == rs-* && -f "$STATE/${sn#rs-}.events" ]]; then key=${sn#rs-}; elif plain_ours "$sn" && [ -f "$STATE/$sn.events" ]; then key=$sn; fi
         if [ -n "$key" ]; then label=$key; else label="$sn:$pos"; fi
         [ -z "$srv" ] || label+=" [$srv]"
-        if ! { [ "$pcmd" = claude ] || [[ $pcmd =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }; then echo "$label: not Claude Code ($pcmd)"; continue; fi
+        if ! claude_name "$pcmd" && ! { [ -n "$key" ] && claude_foreground "$pid"; }; then echo "$label: not Claude Code ($pcmd)"; continue; fi
         PT=$pid S=$sn EV=/dev/null; [ -z "$key" ] || EV=$STATE/$key.events
         # a subshell, so a tmux failure in one pane (fail exits) is that pane's line and not the end of the run
         RL=$(reload_pane && echo "$RL") || { RL="failed (the paste was refused; nothing typed)"; rc=5; }
