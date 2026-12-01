@@ -23,6 +23,7 @@
 #                     (<name> is then only checked as a slug); --session-name T is Claude Code's own -n name for the conversation
 #   remote-session send <name> <text> | -
 #                     <name> is the session name: a lowercase slug, the one start was given (or its --tmux-name N, which later commands use instead), never host:name
+#                     exit 1: skipped, another remote-session was typing into the session for 30s, so nothing was typed
 #   remote-session idle <name> [--why]  prints idle|busy|permission|exited|missing|typed|limit|dialog (exit 0|1|2|3|4|6|7|9); typed: idle, but the prompt box holds a draft; dialog: idle, but a dialog (/help, a menu) is open; --why adds a line naming the source of the word (status, events or screen)
 #   remote-session clear <name> --older-than <seconds> [--save <file>]   empty a stale draft from the prompt box: only a draft first seen at least that long ago and unchanged since; a newer one stays (draft too new, exit 6, at once, no waiting); prints cleared <n> characters, nothing to clear for an empty box, or idle's word and code for a session that is not idle. --save <file> writes the cleared draft to a new file on this machine (the caller's, also for a session over ssh; mode 600; relative to this folder; needs python3 here), whenever the host sent the draft, however the clear ended; the draft is never printed. With --save, a box holding a pasted block, or running off the top of the screen, is left (left: <why>, exit 5). A write that fails after the clear, or a file made meanwhile, exits 5
 #   remote-session rc <name> on|off [--title T]   switch Remote Control on a live session, as the owner does by hand: acts only on an idle session with an empty prompt (idle's words and codes otherwise); exit 0 when it is already as asked; off needs the screen to show it is on (exit 5 when it can't tell); exit 5 with the reason when the screen doesn't confirm. --title names the session on claude.ai (default <host>-<name>); on only
@@ -64,6 +65,9 @@
 #               preflight --home for another account keeps <home>/runs and reads no file
 #   tmux-socket $REMOTE_SESSION_TMUX_SOCKET, else the file `tmux-socket`: the tmux server's socket name (tmux -L) the sessions
 #               run on, over ssh as well as locally; unset, tmux's default server
+#   tmux-socket-also  the file `tmux-socket-also`: more tmux socket names, one a line (# starts a comment), none by default. With
+#               it, a command about a session looks on the chosen server, tmux's default and these and acts where the session
+#               runs; a name that runs on more than one is refused (5). list shows each session's socket
 #   model       $REMOTE_SESSION_MODEL; unset, start passes no --model and preflight asks Haiku (cloud requires one)
 #   workspace   $REMOTE_SESSION_WORKSPACE, else the file `workspace`: provider-worktree makes `capabilities` also print workspace
 #               and provider-worktree. It only changes what capabilities says; workspace, clean and start --workspace work without it
@@ -80,6 +84,8 @@ CONF=${XDG_CONFIG_HOME:-$HOME/.config}/remote-session
 HOST=${REMOTE_SESSION_HOST:-$(cat "$CONF/host" 2>/dev/null || true)}
 DEFAULT_MODEL=${REMOTE_SESSION_MODEL:-}
 SOCK=${REMOTE_SESSION_TMUX_SOCKET:-$(cat "$CONF/tmux-socket" 2>/dev/null || true)}
+# the other servers a command looks on for a session: one socket name a line, blank lines and # comments left out
+ALSO=$(sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$CONF/tmux-socket-also" 2>/dev/null || true)
 
 die() { echo "remote-session: $*" >&2; exit 64; }
 # rs_root: this plugin's folder (the one holding bin/, lib/ and .claude-plugin/), found from $0 through any links: a linked file
@@ -115,6 +121,7 @@ Usage: remote-session <command> [arguments]
   capabilities | --version       the optional flags this version takes | its version
 
 The host is $REMOTE_SESSION_HOST or the file ~/.config/remote-session/host; "local" runs here.
+Sessions on other tmux servers: name each socket in ~/.config/remote-session/tmux-socket-also.
 Every flag and exit code: skills/remote-session/SKILL.md, or the comment at the top of this script.
 A bad argument prints the full synopsis to stderr and exits 64.
 HELP

@@ -18,6 +18,13 @@ Three things that surprise people:
 - **With a host configured, a command about an existing session tries a same-named local session first.** When only the file names the host and it isn't `local`, `send`, `approve`, `deny`, `idle`, `screen`, `stop` and `reload <name>` first look for that name on this machine (when it has tmux): a session remote-session started there that is up, whose pane's start command carries remote-session's scrub (the `unset $(env | awk` step, in `bin/remote-session`), so an owner's own same-named session never counts. Found, it acts on it here and says so on stderr; `REMOTE_SESSION_HOST` skips the look, and a start always goes to the host. A session in a pane of its own tmux server relies on this, since the pane drops `REMOTE_SESSION_HOST`.
 - **`reload --all` types `/reload-plugins` into every Claude Code pane on the host** that is idle with an empty prompt, not only the ones remote-session started.
 
+**More tmux servers: the file `tmux-socket-also`**, in the config folder of the machine you run remote-session from.
+
+- **What it holds:** socket names, one a line (`#` starts a comment). None by default.
+- **Looking:** a command about a session looks on the chosen server, tmux's default and these, and acts where the session runs. Only sessions remote-session started count.
+- **Two of a name:** a name running on more than one of these servers is refused (5), and the error names them. `clean` only asks whether it runs.
+- **Other commands:** `list` shows each session's socket, and `start` and `cloud` refuse a name already running there. `reload --all` does not read the file: give it `--socket`.
+
 Optional settings, both in `~/.config/remote-session/` (or `$XDG_CONFIG_HOME/remote-session/`):
 
 - **A tmux socket:** `REMOTE_SESSION_TMUX_SOCKET`, else `tmux-socket` in that same folder, names the tmux server (`tmux -L <name>`) the host's sessions run on, over ssh as well as locally. Unset, they run on tmux's default server. Use it to keep sessions apart from the server people log in to by hand; look in with `tmux -L <name> attach -r -t rs-<name>`. The value is a name, not a path (64 otherwise). A session started before the socket was set stays on the default server: `idle`, `screen`, `send`, `approve`, `deny` and `stop` still find it there, and `list` marks it `(default socket)`, but only when remote-session started it (its events file exists and its pane was started the way remote-session starts panes, which every version since 0.4.0 does); a same-named session someone made by hand is left alone, even when an old events file has its name. `start` refuses a name that's still running there.

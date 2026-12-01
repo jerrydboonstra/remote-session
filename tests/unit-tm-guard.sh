@@ -18,7 +18,7 @@ grep -q '^tm() {' <<<"$tmfn" || { echo "couldn't read tm() from $ROOT/lib"; exit
 
 # tmguard <tm arguments>: tm with a tmux that logs instead; prints rc and what reached tmux
 tmguard() {
-  bash -c 'sock=$1; shift
+  bash -c 'SOCK=$1; shift
 tmux() { echo "tmux $*" >> "$LOG"; }
 fail() { echo "fail: $*"; exit 5; }
 eval "$TMFN"; tm "$@"' tmguard "" "$@" 2>&1; echo "rc $?"
@@ -44,6 +44,17 @@ raw=$(grep -nE '(^|[;&|({]|\$\(|then|do) *tmux ' <<<"$remote" | grep -v '^[0-9]*
 envc=$(grep -n 'env -u TMUX tmux' <<<"$remote" | grep -v '^[0-9]*: *#' | grep -vE 'env -u TMUX tmux -u (list-panes|ls|has-session) ' | grep -vF 'tmux -u "$@"' || true)
 [ -z "$envc" ] && ok "every env -u TMUX tmux call is tm's own or only reads (list-panes, ls, has-session)" || bad "env -u TMUX calls: $envc"
 [ "$(grep -c 'kill-server' <<<"$remote")" = "$(grep -c 'kill-server' <<<"$tmfn")" ] && ok "kill-server appears only in the guard" || bad "kill-server outside tm: $(grep -n kill-server <<<"$remote")"
+
+echo "== nothing types text into a pane outside the typing lock"
+# two typers at once leave a command twice in the box, so the one door for text is put(), which refuses without the lock
+# typers <text>: the host functions that call put, one name a line (a call outside any function shows as -)
+typers() { awk '/^[a-z_]+\(\) *\{/ { f = $0; sub(/\(.*/, "", f) } /^\}/ { f = "" } !/^[[:space:]]*#/ && /(^|[;&|{]|then|do)[[:space:]]*put([[:space:]]|$)/ { print (f == "" ? "-" : f) }' <<<"$1" | sort -u | tr '\n' ' '; }
+[ "$(typers "$remote")" = "exit_claude paste_prompt reload_typing " ] && ok "put is called only by exit_claude, paste_prompt and reload_typing" || bad "put callers: $(typers "$remote")"
+[ "$(typers "$remote"$'\n''  put /exit')" != "$(typers "$remote")" ] && ok "a put added outside them is seen" || bad "a planted put was not seen"
+[ "$(grep -v '^[[:space:]]*#' <<<"$remote" | grep -cE '(load|paste|set)-buffer')" = 2 ] && ok "only put loads and pastes a buffer" || bad "buffer calls: $(grep -nE '(load|paste|set)-buffer' <<<"$remote")"
+putfn=$(awk '/^put\(\) \{/ { on = 1 } on { print } on && /^\}$/ { exit }' <<<"$remote")
+out=$(bash -c 'TLOCK="" S=rs-x; tm() { echo "tmux $*"; }; fail() { echo "fail: $*"; exit 5; }; eval "$1"; put hello' put "$putfn" 2>&1); rc=$?
+[ "$rc" = 5 ] && [ "$out" = "fail: put without the typing lock" ] && ok "put without the lock is refused, nothing reaches tmux" || bad "put without the lock: $rc: $out"
 
 echo "== every tmux call asks for UTF-8 output"
 # Without a UTF-8 locale tmux writes a tab in its format output as an underscore, which the script's tab splitting misreads, so

@@ -1,6 +1,7 @@
 # caller-2-commands.sh: the caller side of remote-session, part 2: checks the tmux socket name, looks for a session on this machine first, then runs the command
 # (one `case $cmd in` branch each). Sourced last by bin/remote-session, so it runs at load time with the entry's arguments; every path ends in exit.
 [ -z "$SOCK" ] || [[ $SOCK =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || die "the tmux socket is a name, not a path: '$SOCK'"
+while IFS= read -r s; do [ -z "$s" ] || [[ $s =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || die "$CONF/tmux-socket-also takes tmux socket names, one a line: '$s'"; done <<<"$ALSO"
 case $cmd in
   send|approve|deny|idle|clear|rc|screen|stop) [ $# -eq 0 ] || here_first "$1" ;;
   reload) [ $# -ne 1 ] || [[ $1 == -* ]] || here_first "$1" ;;

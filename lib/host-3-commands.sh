@@ -72,7 +72,7 @@ start)
   [ -z "$tn" ] || ! tm has-session -t "=rs-$tn" 2>/dev/null || fail "rs-$tn is already running; $tn would share its records, so stop it first"
   # the other way round: a start without --tmux-name must not take over the records of a running --tmux-name session of that name
   [ -n "$tn" ] || ! plain_ours "$1" || fail "$1 is already running as a --tmux-name session; stop it first"
-  on_default "$S" && fail "$1 is already running, on tmux's default server (started before the socket was set); stop it first"
+  no_other "$1"
   check_plugin_dirs; check_secrets
   # the session's settings are built here, after every refusal above and before anything is made, so a failed merge leaves nothing behind
   install_hooks
@@ -248,9 +248,7 @@ PY
   # installed version. /exit first, so claude ends cleanly and logs its SessionEnd; the session is killed and made again
   # only if claude is still running 10 s later. The same command line runs again, flags and records unchanged.
   if update_shown; then
-    # text in the box (someone typing already) would join the /exit: Ctrl-C clears it, as stop does
-    for i in 1 2; do [ -n "$(input_text)" ] || break; tm send-keys -t "=$S:" C-c; sleep 0.5; done
-    put /exit; sleep 0.3; tm send-keys -t "=$S:" Enter
+    exit_claude   # as stop does
     end=$(( $(date +%s) + 10 ))
     while [ "$(date +%s)" -lt "$end" ]; do sleep 0.25; [ "$(last_event)" = SessionEnd ] && ! claude_alive && break; done
     if claude_alive; then tm kill-session -t "=$S"; new_pane "$1"
@@ -304,7 +302,7 @@ cloud)
   [[ $d == "$RUNS"/* ]] || fail "$d is outside $RUNS"
   [ -f "$CF" ] && fail "$1 already names a cloud session ($(cloud_url)); stop it first"
   tm has-session -t "=$S" 2>/dev/null && fail "$1 is already running; stop it first"
-  on_default "$S" && fail "$1 is already running, on tmux's default server (started before the socket was set); stop it first"
+  no_other "$1"
   # repos named in the caller's never-github list must not reach GitHub; refuse them wherever they could
   # come in: by text in the clone URL, the origin or --github, and by content (a listed root commit)
   # a text line, like a root line below, is read past an inline # comment and the spaces (a CR included) around it, so
@@ -383,20 +381,7 @@ send)
       && grep -q 'Sent to cloud session' <<<"$out" || fail "cloud send failed: $(tail -3 <<<"$out" | tr '\n' ' ')"
     say "sent (cloud; no reply comes back here: read results from git or $url)"; exit 0
   fi
-  st=$(state)
-  case $st in missing|exited) fail "$1 is $st" ;;
-    permission) fail "$1 is at a permission prompt, where a paste and Enter would answer it; read it with screen, then approve or deny" ;;
-  esac
-  # exit 9, not fail's 5: a caller tells a dialog (read it, or stop) from a refusal it cannot act on
-  if [ "$st" = dialog ] || dialog_open; then echo "remote-session: $1 has a dialog open (a /help, a menu); read it with screen, or stop" >&2; exit 9; fi
-  own_leftover
-  # text already in the box is the owner's draft (or a message put back by an interrupt): a paste would join it, and the
-  # Enter after it would send both. Claude's own hint "Press up to edit queued messages" fills the box while a message is
-  # queued, and a busy session takes more queued messages, so that line is not a draft. The failure says how long the draft
-  # is, not what it says: the text is the owner's, and a caller may log this line
-  draft=$(draft_text); [ -z "$draft" ] || fail "$1 has a draft in its prompt box ($(printf %s "$draft" | wc -c | tr -d ' ') bytes); a paste would join it and the Enter would send both. Read it with screen, or ask the owner to clear it"
-  draft_gone   # the box is empty, so no draft's first-seen note is still true
-  QUEUED="" COMMAND=""; paste_prompt "$text"
+  send_into "$1" "$text"
   if [ -n "$QUEUED" ]; then say "queued (it was busy)"
   elif [ -n "$COMMAND" ]; then say "sent (a slash command; it fires no prompt event, so read the result with screen)"
   else say "sent"; fi ;;
@@ -553,7 +538,7 @@ clean)
   say "removed $d"; exit 0 ;;
 stop)
   # a marker whose tmux session is gone, or is someone else's now, is stale: it goes, and sess reads rs-<name>
-  slug "$1"; [ ! -f "$STATE/$1.plain" ] || plain_ours "$1" || rm -f "$STATE/$1.plain"
+  slug "$1"; stale_marker "$1"
   sess "$1"
   if [ -f "$CF" ]; then
     url=$(cloud_url); rm -f "$CF" "$STATE/$1.prompt"
@@ -574,23 +559,14 @@ stop)
   rm -f "$STATE/$1.status" "$STATE/$1.status.tmp"   # claude writes once more as it ends
   say "stopped $1 ($how)" ;;
 list)
-  { tm ls -F '#{session_name}' 2>/dev/null || true; } | sed -n 's/^rs-//p' | while read -r n; do sess "$n"; echo "$n $(state)"; done
-  # ours on the default server, from before the socket was set (sess moves to that server for each)
-  if [ -n "$sock" ]; then
-    { env -u TMUX tmux -u ls -F '#{session_name}' 2>/dev/null || true; } | sed -n 's/^rs-//p' | while read -r n; do
-      on_default "rs-$n" && ( sess "$n"; echo "$n $(state) (default socket)" ); done
-  fi
-  # sessions started with --tmux-name: a marker per name, listed when its tmux session is up
-  for f in "$STATE"/*.plain; do [ -f "$f" ] || continue; n=$(basename "$f" .plain)
-    plain_ours "$n" && { sess "$n"; echo "$n $(state)"; }; done
-  for f in "$STATE"/*.cloud; do [ -f "$f" ] && echo "$(basename "$f" .cloud) cloud $(cut -d' ' -f2 "$f")"; done; true ;;
+  list_all ;;
 reload)
   # --all: every Claude Code pane on the named server, the default server and each --socket ($2, one per line)
   if [ "$1" = --all ]; then
-    socks=$2 nodef=$3 seen=" " rc=0 cfg=$sock   # cfg: whether a socket was configured at entry, which makes the "" pass the default server
-    for srv in "$sock" "" $socks; do
+    socks=$2 nodef=$3 seen=" " rc=0 cfg=$SOCK   # cfg: whether a socket was configured at entry, which makes the "" pass the default server
+    for srv in "$SOCK" "" $socks; do
       [ -n "$srv" ] || [ -z "$nodef" ] || continue   # --no-default: never the default server
-      case $seen in *" ${srv:-default} "*) continue ;; esac; seen+="${srv:-default} "; sock=$srv; dflt=""
+      case $seen in *" ${srv:-default} "*) continue ;; esac; seen+="${srv:-default} "; SOCK=$srv; dflt=""
       [ -n "$srv" ] || [ -z "$cfg" ] || dflt=1   # the default server, reached whatever $TMUX says; with nothing configured "" is the caller's own
       while IFS=$'\t' read -r sn pid pcmd pos; do
         [ -n "$sn" ] || continue

@@ -47,9 +47,65 @@ HOOK
   echo "{\"editorMode\":\"normal\",\"promptSuggestionEnabled\":false,\"hooks\":{$hooks}}" > "$STATE/hooks.json.$$"
   mv -f "$STATE/hooks.json.$$" "$STATE/hooks.json"
 }
+# The typing lock. Two remote-sessions typing into one session at once leave one command twice, unsent, in its prompt box, so
+# every put runs under a lock: a folder under $STATE/typing, one per tmux server and session, held from the empty-box check
+# through the paste and its Enter, never through the wait for what comes of it. A lock older than 120s was left by a dead run.
+# debt: a holder stalled for over 120s loses its lock while still alive, and one that lets go just as it is broken can cost the
+# next holder its lock; upgrade: refresh the folder's time while holding it
+TLOCK="" TTOKEN=""
+type_age() { local m; m=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null) || return 1; echo $(( $(date +%s) - m )); }
+type_key() { local k; k=$(tm display-message -p -t "${PT:-=$S:}" '#{socket_path}' 2>/dev/null)/$S; k=${k//[^A-Za-z0-9._-]/_}
+  [ ${#k} -le 200 ] || k=${k: -200}; printf %s "$k"; }
+# type_break <lock>: remove a stale lock. Only the one that makes <lock>+break may, and it looks at the age again, so a second
+# waiter can't remove the lock the first has just taken
+type_break() {
+  local m=$1+break a
+  if ! mkdir "$m" 2>/dev/null; then a=$(type_age "$m") && [ "$a" -gt 120 ] && rmdir "$m" 2>/dev/null; return 0; fi
+  a=$(type_age "$1") && [ "$a" -gt 120 ] && rm -rf "$1"
+  rmdir "$m" 2>/dev/null; return 0
+}
+# type_lock <kind> [skip]: take this session's typing lock, waiting up to 30s; 1 when another still holds it, and, with skip,
+# at once when the holder is of the same kind (a second reload would only reload again). Held already: nothing to do
+type_lock() {
+  [ -z "$TLOCK" ] || return 0
+  local kind=$1 skip=${2:-} lock end held age
+  mkdir -p "$STATE/typing" || fail "couldn't make $STATE/typing"
+  lock=$STATE/typing/$(type_key); TTOKEN="$kind $$ $RANDOM$RANDOM"; end=$((SECONDS + 30))
+  until mkdir "$lock" 2>/dev/null; do
+    age=$(type_age "$lock") && [ "$age" -gt 120 ] && type_break "$lock"
+    if [ -n "$skip" ]; then held=""; read -r held _ 2>/dev/null < "$lock/owner"; [ "$held" != "$kind" ] || [ ! -d "$lock" ] || return 1; fi
+    [ "$SECONDS" -lt "$end" ] || return 1
+    sleep 0.2
+  done
+  TLOCK=$lock; printf '%s\n' "$TTOKEN" > "$lock/owner"
+  trap type_unlock EXIT   # fail exits mid-paste
+}
+# type_unlock: release the lock, unless it was taken from us as stale and is another's now
+type_unlock() {
+  local o=""; [ -n "$TLOCK" ] || return 0
+  read -r o 2>/dev/null < "$TLOCK/owner"; [ "$o" != "$TTOKEN" ] || rm -rf "$TLOCK"
+  TLOCK=""; trap - EXIT
+}
+# busy_typing: the refusal when the lock can't be had; nothing was typed. Exit 1, as reload's skipped
+busy_typing() { echo "remote-session: ${S#rs-}: skipped (another remote-session is typing into it)" >&2; exit 1; }
+# own_reloads: the box holds one or more copies of /reload-plugins and nothing else: a reload's leftover, or the same command
+# typed by hand, which the reload then runs
+own_reloads() { local b; b=$(input_text | tr -d '[:space:]'); [ -n "$b" ] && [ -z "${b//\/reload-plugins/}" ]; }
+# clear_reloads: empty a box that own_reloads; a second Ctrl-C only while it still does (on an empty box it counts toward quitting)
+clear_reloads() { local i; for i in 1 2; do own_reloads || return 0; tm send-keys -t "${PT:-=$S:}" C-c; sleep 0.5; done; ! own_reloads; }
+# exit_claude: /exit into a claude that is to leave. Text left in the box would join it: Ctrl-C clears it (on an empty box it
+# only arms a second Ctrl-C). 1, typing nothing, when another remote-session holds the lock
+exit_claude() {
+  local i
+  type_lock exit || return 1
+  for i in 1 2; do [ -n "$(input_text)" ] || break; tm send-keys -t "=$S:" C-c; sleep 0.5; done
+  put /exit; sleep 0.3; tm send-keys -t "=$S:" Enter
+  type_unlock
+}
 # put <text>: into the pane as a bracketed paste (a multi-line message stays one message), no Enter. The text goes
 # to tmux on stdin: tmux caps a client command's size, so set-buffer with a long brief as its argument fails
 put() {
+  [ -n "$TLOCK" ] || fail "put without the typing lock"
   printf '%s' "$1" | tm load-buffer -b "$S" - || fail "tmux couldn't take the text into a buffer"
   tm paste-buffer -p -d -b "$S" -t "${PT:-=$S:}" || fail "tmux couldn't paste the text into $S"
 }
@@ -76,11 +132,14 @@ save_whole() {
 # paste_prompt skip its Enter once, which is how tests/live.sh strands a message.
 # (named so as not to shadow paste(1): a function named paste once made the --allow list empty)
 paste_prompt() {
-  local was before i dropped="" retried="" retry=${2:-} pend=$STATE/${S#rs-}.pending; was=$(state); before=$(events)
+  local was before i dropped="" retried="" retry=${2:-} pend=$STATE/${S#rs-}.pending
+  type_lock send || busy_typing
+  was=$(state); before=$(events)
   printf '%s' "$1" > "$pend"
   put "$1"
   sleep 0.5
   if [ -e "$STATE/${S#rs-}.drop-enter" ]; then rm -f "$STATE/${S#rs-}.drop-enter"; dropped=1; else tm send-keys -t "=$S:" Enter; fi
+  type_unlock
   # sent while busy, Claude queues it, and its prompt event fires only when the turn reaches it. A queued message
   # leaves the box empty (Claude shows its "Press up to edit queued messages" hint there), so text still in the box
   # a second later means the Enter was lost; the record stays for the next send
@@ -98,7 +157,11 @@ paste_prompt() {
     # a start's prompt (retry): a loaded host sometimes takes the paste and drops the Enter, so with the text still in the
     # box and no prompt event after 2 seconds, the Enter goes again, once. A send to a session keeps its error instead
     # (the caller sees the lost Enter, and the next send clears the text)
-    if [ -n "$retry" ] && [ -z "$retried" ] && [ "$i" -ge 8 ] && { box_is "$1" || box_pasted; }; then tm send-keys -t "=$S:" Enter; retried=1; continue; fi
+    if [ -n "$retry" ] && [ -z "$retried" ] && [ "$i" -ge 8 ] && { box_is "$1" || box_pasted; }; then
+      # under the lock again, and the box looked at again: another caller's paste must not be what this Enter sends
+      if type_lock send; then { box_is "$1" || box_pasted; } && tm send-keys -t "=$S:" Enter; type_unlock; fi
+      retried=1; continue
+    fi
     # an event that says a turn is running (a tool, a permission prompt, a turn's end) and no prompt: the session was mid-turn
     # after all, so Claude queued it. A late SessionStart or SessionEnd says nothing of the kind; the wait goes on
     if tail -n +"$((before + 1))" "$EV" 2>/dev/null | grep -qE ' (PreToolUse|PostToolUse|Permission|Approved|Denied|Stop)$'; then
@@ -216,6 +279,7 @@ rc_close_menu() {
 # on sends /remote-control <title>; a menu opening instead means it was on already: Escape, and exit 0.
 rc_switch() {
   local want=$1 title=$2 st cur src i p
+  type_lock send || busy_typing
   st=$(state)
   # state() reads the open Remote Control menu as dialog (dialog_open includes rc_menu_open): that one dialog goes on to the menu branch below, any other still stops here
   case $st in idle) ;; dialog) rc_menu_open || { echo dialog; exit 9; } ;; *) echo "$st"; exit "$(code "$st")" ;; esac
@@ -303,14 +367,40 @@ own_leftover() {
   rm -f "$pend"
 }
 
+# send_into <name> <text>: send's checks and paste, all under the typing lock, so none of them is stale by the paste
+send_into() {
+  local st draft
+  type_lock send || busy_typing
+  st=$(state)
+  case $st in missing|exited) fail "$1 is $st" ;;
+    permission) fail "$1 is at a permission prompt, where a paste and Enter would answer it; read it with screen, then approve or deny" ;;
+  esac
+  # exit 9, not fail's 5: a caller tells a dialog (read it, or stop) from a refusal it cannot act on
+  if [ "$st" = dialog ] || dialog_open; then echo "remote-session: $1 has a dialog open (a /help, a menu); read it with screen, or stop" >&2; exit 9; fi
+  own_leftover
+  # text already in the box is the owner's draft (or a message put back by an interrupt): a paste would join it, and the
+  # Enter after it would send both. Claude's own hint "Press up to edit queued messages" fills the box while a message is
+  # queued, and a busy session takes more queued messages, so that line is not a draft. The failure says how long the draft
+  # is, not what it says: the text is the owner's, and a caller may log this line
+  draft=$(draft_text); [ -z "$draft" ] || fail "$1 has a draft in its prompt box ($(printf %s "$draft" | wc -c | tr -d ' ') bytes); a paste would join it and the Enter would send both. Read it with screen, or ask the owner to clear it"
+  draft_gone   # the box is empty, so no draft's first-seen note is still true
+  QUEUED="" COMMAND=""; paste_prompt "$2"
+}
+
 # reload_pane: /reload-plugins into the claude in the pane PT (session $S, hook log $EV, /dev/null for a session
 # remote-session didn't start), only while it is idle with an empty prompt: never over a draft, into a dialog or
-# mid-turn. Sets RL to "reloaded", "skipped (why)" or "unconfirmed". A session whose reload can't be seen is never typed
+# mid-turn. A box holding only /reload-plugins, once or more, is a reload's own leftover and is cleared. Sets RL to "reloaded", "skipped (why)" or "unconfirmed". A session whose reload can't be seen is never typed
 # into twice: it reports unconfirmed and the caller looks at the screen. Confirmed by a new "Reloaded" on the screen
 # (the slash command fires no hook). A session with no hook log is read by its screen alone, so one that has not yet
 # finished a turn reads busy and is skipped.
 # debt: "Reloaded" is Claude Code's wording (2.1.296); a screen where an old one scrolls off as the new one lands reads unconfirmed
 reload_pane() {
+  type_lock reload skip || { RL="skipped (another remote-session is typing into it)"; return 0; }
+  reload_typing
+  type_unlock
+}
+# reload_typing: reload_pane's body, run with the typing lock held; it lets go once the Enter is sent
+reload_typing() {
   local st before i
   if [ -f "$EV" ]; then st=$(state)
   elif at_prompt; then st=permission
@@ -319,6 +409,7 @@ reload_pane() {
   case $st in idle) ;; permission) RL="skipped (at a permission prompt)"; return 0 ;; dialog) RL="skipped (a dialog is open; retry later)"; return 0 ;; busy) RL="skipped (busy; retry later)"; return 0 ;;
     *) RL="skipped ($st)"; return 0 ;; esac
   dialog_open && { RL="skipped (a dialog is open; retry later)"; return 0; }
+  ! own_reloads || clear_reloads || true
   [ -z "$(input_text)" ] || { RL="skipped (a draft is in the prompt; retry later)"; return 0; }
   before=$(pane | grep -c Reloaded)
   put /reload-plugins
@@ -334,8 +425,10 @@ reload_pane() {
   done
   # someone typing in the pane since the check would have their text sent along: Enter only on exactly what was pasted
   box=$(input_text)
+  if [ "$box" != /reload-plugins ] && own_reloads && clear_reloads; then RL="unconfirmed (/reload-plugins was not in the box just once; cleared it, nothing sent)"; return 0; fi
   [ "$box" = /reload-plugins ] || { RL="unconfirmed (someone typed during the reload; /reload-plugins left in the box, not sent) box=[$(printf %s "$box" | head -c 200 | tr '\n' '|')]"; return 0; }
   tm send-keys -t "${PT:-=$S:}" Enter
+  type_unlock
   for i in $(seq 1 80); do sleep 0.25; [ "$(pane | grep -c Reloaded)" -gt "$before" ] && { RL=reloaded; return 0; }; done
   RL="unconfirmed (typed once, not again; read it with screen)"
 }

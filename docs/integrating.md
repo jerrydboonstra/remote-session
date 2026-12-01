@@ -44,7 +44,7 @@ A zero means the command did what you asked. The other codes are small and fixed
 | `limit` | 7 | The session stopped at its usage limit and stays there until the limit resets. |
 | `dialog` | 9 | The session is idle, but a dialog (a menu such as `/help`) is open. |
 
-`send` and `rc` also exit 9 when they refuse to type into a dialog. `rc <name> state` exits 0 for on, 1 for off, 2 when it cannot tell, and 4 for a missing session. `reload <name>` exits 0 when it reloaded, 1 when it skipped, and 5 when it could not confirm.
+`send` and `rc` also exit 9 when they refuse to type into a dialog. `send`, `rc <name> on|off` and `start`'s prompt exit 1, with `skipped (another remote-session is typing into it)`, when another remote-session was still typing into the session after 30s; they have typed nothing. `rc <name> state` exits 0 for on, 1 for off, 2 when it cannot tell, and 4 for a missing session. `reload <name>` exits 0 when it reloaded, 1 when it skipped, and 5 when it could not confirm.
 
 ## How to wait on a session
 
