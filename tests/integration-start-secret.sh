@@ -69,16 +69,16 @@ done
 
 echo "== refused before anything is made"
 rs start bad run --mode default --secret nosuch
-[ "$rc" = 5 ] && [ "$(grep -c . <<<"$out")" = 1 ] && grep -qF -- "--secret nosuch: tackroom on fake-host has no usable scope of that name; nothing was started" <<<"$out" && nothing_made bad \
+[ "$rc" = 5 ] && [ "$(grep -vc "^remote-session: start-left: " <<<"$out")" = 1 ] && [ "$(tail -n 1 <<<"$out")" = "remote-session: start-left: none" ] && grep -qF -- "--secret nosuch: tackroom on fake-host has no usable scope of that name; nothing was started" <<<"$out" && nothing_made bad \
   && ok "a scope status doesn't list: one line naming the host and scope" || bad "nosuch: exit $rc: $out"
 rs start bad run --mode default --secret bad-one
-[ "$rc" = 5 ] && [ "$(grep -c . <<<"$out")" = 1 ] && grep -qF "fake-host has no usable scope of that name (tackroom: store command scope bad-one: no ref is set)" <<<"$out" && nothing_made bad \
+[ "$rc" = 5 ] && [ "$(grep -vc "^remote-session: start-left: " <<<"$out")" = 1 ] && [ "$(tail -n 1 <<<"$out")" = "remote-session: start-left: none" ] && grep -qF "fake-host has no usable scope of that name (tackroom: store command scope bad-one: no ref is set)" <<<"$out" && nothing_made bad \
   && ok "a scope set up wrong: tackroom's own line with it" || bad "bad-one: exit $rc: $out"
 rs start bad run --mode default --secret gh-push --secret broke
 [ "$rc" = 5 ] && grep -qF -- "--secret broke: " <<<"$out" && grep -qF "(broke proton-pass moved-failed)" <<<"$out" && nothing_made bad && ok "a moved scope that fails: refused" || bad "broke: exit $rc: $out"
 rm -f "$t/bin/tackroom"
 rs start bad run --mode default --secret gh-push
-[ "$rc" = 5 ] && [ "$(grep -c . <<<"$out")" = 1 ] && grep -qF -- "--secret gh-push: no tackroom on fake-host's login shell PATH; nothing was started" <<<"$out" && nothing_made bad \
+[ "$rc" = 5 ] && [ "$(grep -vc "^remote-session: start-left: " <<<"$out")" = 1 ] && [ "$(tail -n 1 <<<"$out")" = "remote-session: start-left: none" ] && grep -qF -- "--secret gh-push: no tackroom on fake-host's login shell PATH; nothing was started" <<<"$out" && nothing_made bad \
   && ok "no tackroom: one line naming the host and scope" || bad "no tackroom: exit $rc: $out"
 rs start none run --mode default
 [ "$rc" = 0 ] && ok "no tackroom and no --secret: starts" || bad "none: exit $rc: $out"

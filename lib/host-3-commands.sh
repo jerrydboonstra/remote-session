@@ -54,9 +54,11 @@ start)
   # tells sess so. $1 becomes N here, so the records below (events, settings) are N's too
   # oname: the <name> the caller gave, which workspace printed the folder for; --tmux-name replaces $1 just below
   oname=$1 tn=${11:-} sname=${12:-} ws=${13:-}
-  [ -z "$tn" ] || { namecheck name "$1" 5; set -- "$tn" "${@:2}"; }
+  [ -z "$tn" ] || { slug "$1"; set -- "$tn" "${@:2}"; }
   runs_folder
-  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-} udirs=${19:-} secrets=${20:-}
+  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-} udirs=${19:-} secrets=${20:-} swait=${21:-180}
+  # the caller checked it (10 to 900); an older caller sends none, and a hand-built body is held to the same range
+  [[ $swait =~ ^[1-9][0-9]{1,2}$ ]] && [ "$swait" -ge 10 ] && [ "$swait" -le 900 ] || swait=180
   # the merge below needs python3 on this host; found before anything is made
   [ -z "$csettings" ] || command -v python3 >/dev/null 2>&1 || fail "--settings needs python3 on this host to merge the caller's settings; nothing was started"
   if [ -n "$ws" ]; then
@@ -178,7 +180,11 @@ PY
   # new_pane: the session's pane, a scrubbed login shell in the start folder, and a --tmux-name session's marker; a restart
   # that had to kill the session makes it again
   new_pane() {
-    tm new-session -d -s "$S" -x 200 -y 50 -c "$d" "$(cd_or_gone "$d")${scrub}exec bash -l" </dev/null >/dev/null 2>&1
+    # MADE only once new-session has made it, on each call (a restart's too): one of that name another start made is not ours to stop
+    MADE=""
+    tm new-session -d -s "$S" -x 200 -y 50 -c "$d" "$(cd_or_gone "$d")${scrub}exec bash -l" </dev/null >/dev/null 2>&1 ||
+      fail "couldn't make the tmux session $S (another start may have just made one of that name); this start made nothing"
+    MADE=$S   # from here on, a failed start stops this session (start_left)
     sleep 0.5
     if [ -n "$tn" ]; then tm display-message -p -t "=$S:" '#{session_id} #{session_created}' > "$STATE/$1.plain" || fail "couldn't read the id of $S"; else rm -f "$STATE/$1.plain"; fi   # one name, one kind: a later rs-<name> start must not read N's marker
   }
@@ -208,12 +214,16 @@ PY
   stf=$STATE/$1.status mod="" dropped="" why=""
   ! mod_on "$cv" || { install_mod "$STATE/mod" && mod=1; }
   launch_flags "$mod"
-  # launch_wait: type the claude command line into the pane's shell, and wait for claude's prompt and its SessionStart
+  # launch_wait: type the claude command line into the pane's shell, and wait up to swait seconds (REMOTE_SESSION_START_WAIT) for
+  # claude's prompt and its SessionStart. The wait holds only while claude is alive: once its process has been seen, its going
+  # fails the start at once. Each call (a restart after a refused --plugin-dir or an update) gets the whole wait again
   launch_wait() {
+    local t0 seen="" gone=0 now
     rm -f "$stf" "$stf.tmp"   # never an earlier claude's status file
     tm send-keys -t "=$S:" -l "$launch"
     tm send-keys -t "=$S:" Enter
-    for i in $(seq 1 120); do
+    t0=$(date +%s)
+    while :; do
       sleep 0.5; p=$(pane)
       grep -qiE 'trust the files|Yes, I trust' <<<"$p" && { tm kill-session -t "=$S"; fail "stopped at a folder-trust prompt (run preflight)"; }
       grep -qiE 'Select login method|Choose the text style' <<<"$p" && { tm kill-session -t "=$S"; fail "stopped at onboarding (run preflight)"; }
@@ -240,7 +250,15 @@ PY
       fi
       tackroom_died "$p"
       [ "$(last_event)" = SessionStart ] && grep -qE '^❯' <<<"$p" && break
-      [ "$i" = 120 ] && { tm kill-session -t "=$S"; fail "claude didn't reach its prompt in 60s: $(tail -5 <<<"$p" | tr '\n' ' ')"; }
+      now=$(date +%s)
+      # claude seen, then gone on two polls in a row: it exited during the wait. The second poll's fresh pane goes through every
+      # refusal above first, so a claude that printed its refusal and exited after this poll's capture still gets its own message
+      if claude_alive; then seen=1 gone=0
+      elif [ -n "$seen" ]; then
+        gone=$((gone + 1))
+        [ "$gone" -lt 2 ] || { tm kill-session -t "=$S"; fail "claude exited $((now - t0))s into the ${swait}s wait for its prompt: $(tail -5 <<<"$p" | tr '\n' ' ')"; }
+      fi
+      [ $((now - t0)) -ge "$swait" ] && { tm kill-session -t "=$S"; fail "claude didn't reach its prompt in ${swait}s: $(start_missing "$p"); $(tail -5 <<<"$p" | tr '\n' ' ')"; }
     done
   }
   launch_wait
@@ -251,7 +269,8 @@ PY
     exit_claude   # as stop does
     end=$(( $(date +%s) + 10 ))
     while [ "$(date +%s)" -lt "$end" ]; do sleep 0.25; [ "$(last_event)" = SessionEnd ] && ! claude_alive && break; done
-    if claude_alive; then tm kill-session -t "=$S"; new_pane "$1"
+    # a failed kill leaves the session this start made running: fail with MADE still naming it, so the line says so
+    if claude_alive; then tm kill-session -t "=$S" || fail "couldn't stop $S to restart it after the update"; new_pane "$1"
     # the shell's screen still shows the old claude, notice included: clear it (update_shown reads only below the last
     # launch line in any case)
     else tm send-keys -t "=$S:" -R; tm clear-history -t "=$S:"; fi

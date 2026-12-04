@@ -1,5 +1,13 @@
 # remote-session changelog
 
+## 0.5.33 (2026-12-04)
+
+### Commands
+
+- `start` now waits `REMOTE_SESSION_START_WAIT` seconds (10 to 900, default 180, up from a fixed 60) for claude's prompt. It fails at once when a claude it saw running exits, and when the wait runs out it names the missing sign, the last event and the load average.
+- A failed `start` now stops the session it made and ends stderr with one last line: `remote-session: start-left: none`, `running` (it couldn't stop the session) or `unknown` (the ssh connection failed). Exit codes are unchanged, and `capabilities` lists `start-left`.
+- `start` with a prompt exits 0 only once the prompt was seen to go in. A prompt that starts with `/` is exempt, since it fires no event.
+
 ## 0.5.32 (2026-11-30)
 
 ### Commands

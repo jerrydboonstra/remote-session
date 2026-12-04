@@ -32,13 +32,31 @@ RUNS=${REMOTE_SESSION_RUNS:-$HOME/runs}
 # every session's records; start_dir_ok refuses it, anything below it and anything above it, so no session runs there
 STATE=$HOME/.local/state/remote-session
 say() { echo "$*"; }
-fail() { echo "remote-session: $*" >&2; exit 5; }
+fail() { echo "remote-session: $*" >&2; start_left; exit 5; }
+# start's outcome contract: MADE is the tmux session this start made (new_pane sets it). On any failed start, start_left (from
+# fail and busy_typing) stops that session if it is still up, then ends stderr with one line: start-left: none (no session this
+# start made is running) or running (it made one and couldn't stop it). Once, and only in the start command's own shell: a fail
+# inside a $( ) is not start's end
+MADE="" SLDONE=""
+start_left() {
+  [ "${cmd:-}" = start ] && [ -z "$SLDONE" ] && [ "$BASH_SUBSHELL" = 0 ] || return 0
+  SLDONE=1
+  # a fail with the typing lock held (a fail in put) releases it now, so nothing the EXIT trap would do follows the line
+  [ -z "${TLOCK:-}" ] || type_unlock
+  local v=none
+  if [ -n "$MADE" ] && tm has-session -t "=$MADE" 2>/dev/null; then
+    tm kill-session -t "=$MADE" >/dev/null 2>&1
+    ! tm has-session -t "=$MADE" 2>/dev/null || v=running
+  fi
+  echo "remote-session: start-left: $v" >&2
+}
 # plain_ours N: a --tmux-name marker names its tmux session by id and creation time (written at start), so a marker left
 # by a crash does not claim an owner's later session of the same name
 plain_ours() { local want; [ -f "$STATE/$1.plain" ] || return 1; IFS= read -r want < "$STATE/$1.plain"
   [ -n "$want" ] && [ "$want" = "$(tm display-message -p -t "=$1:" '#{session_id} #{session_created}' 2>/dev/null)" ]; }
 # slug <name>: refuse anything but a lowercase slug, before a name reaches a path or a tmux target
-slug() { namecheck name "$1" 5; }
+# namecheck exits by itself: it runs in a subshell here, so its refusal ends through fail (and a start's through its start-left line)
+slug() { local m; m=$( (namecheck name "$1" 5) 2>&1 ) || fail "${m#remote-session: }"; }
 sess() { dflt=""; slug "$1"; S="rs-$1"; ! plain_ours "$1" || S=$1; EV=$STATE/$1.events; CF=$STATE/$1.cloud; RCREC=$STATE/$1.rc
   # a session started before the socket was set is still on tmux's default server: every command but a start acts on it
   # there, but only when remote-session started it: its events file exists and its pane's start command carries scrub
@@ -275,6 +293,29 @@ nodim() {
 # per event to $EV: the programmatic record of what it is doing. The screen is only a fallback.
 ev_file() { EV=$STATE/$1.events; }
 last_event() { tail -1 "$EV" 2>/dev/null | cut -d' ' -f2; }
+# uptime_load: the 1-minute figure from uptime's text on stdin, a Mac's "load averages: 11.02 9.8 8.1" or Linux's "load average:
+# 0.10, 0.20, 0.30", a decimal comma kept ("1,23 1,45" on a Mac, "0,10, 0,20" on Linux): the first field, less a trailing comma
+uptime_load() { sed -n 's/.*load averages*: *//p' | awk '{print $1}' | sed 's/,$//'; }
+# load_avg: the host's 1-minute load average, a number alone, from /proc/loadavg (Linux) or uptime (a Mac), or "unknown"; the
+# caller writes its own label
+load_avg() {
+  local l=""
+  if [ -r /proc/loadavg ]; then l=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null)
+  else l=$(uptime 2>/dev/null | uptime_load); fi
+  [[ $l =~ ^[0-9]+([.,][0-9]+)?$ ]] || l=unknown
+  echo "$l"
+}
+# start_missing <pane text>: why a start's wait ran out: which of its two signs was missing (the SessionStart event, the ❯
+# prompt, or both), the last event seen and the load average
+start_missing() {
+  local ev=no pr=no le what; le=$(last_event)
+  [ "$le" = SessionStart ] && ev=yes
+  grep -qE '^❯' <<<"$1" && pr=yes
+  # a SessionStart that came, followed by another event, is not the one start waits for; say so rather than "no SessionStart"
+  what='no SessionStart event'; [ "$ev" = yes ] || ! grep -q ' SessionStart$' "$EV" 2>/dev/null || what="SessionStart not the last event"
+  case $ev$pr in noyes) printf '%s' "$what" ;; yesno) printf 'no ❯ prompt' ;; *) printf '%s and no ❯ prompt' "$what" ;; esac
+  printf '; last event: %s; load average: %s' "${le:-none}" "$(load_avg)"
+}
 last_time() { tail -1 "$EV" 2>/dev/null | cut -d' ' -f1; }
 events() { [ -f "$EV" ] && wc -l < "$EV" | tr -d ' ' || echo 0; }
 # turn_ended: the last line above the prompt box is a finished-turn line ("✻ <any word> for 2s ·

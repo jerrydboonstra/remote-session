@@ -87,7 +87,7 @@ type_unlock() {
   TLOCK=""; trap - EXIT
 }
 # busy_typing: the refusal when the lock can't be had; nothing was typed. Exit 1, as reload's skipped
-busy_typing() { echo "remote-session: ${S#rs-}: skipped (another remote-session is typing into it)" >&2; exit 1; }
+busy_typing() { echo "remote-session: ${S#rs-}: skipped (another remote-session is typing into it)" >&2; start_left; exit 1; }
 # own_reloads: the box holds one or more copies of /reload-plugins and nothing else: a reload's leftover, or the same command
 # typed by hand, which the reload then runs
 own_reloads() { local b; b=$(input_text | tr -d '[:space:]'); [ -n "$b" ] && [ -z "${b//\/reload-plugins/}" ]; }
@@ -138,14 +138,24 @@ paste_prompt() {
   printf '%s' "$1" > "$pend"
   put "$1"
   sleep 0.5
-  if [ -e "$STATE/${S#rs-}.drop-enter" ]; then rm -f "$STATE/${S#rs-}.drop-enter"; dropped=1; else tm send-keys -t "=$S:" Enter; fi
+  if [ -e "$STATE/${S#rs-}.drop-enter" ]; then rm -f "$STATE/${S#rs-}.drop-enter"; dropped=1
+  else tm send-keys -t "=$S:" Enter || fail "the text was pasted, but tmux couldn't send its Enter; check with screen"; fi
   type_unlock
   # sent while busy, Claude queues it, and its prompt event fires only when the turn reaches it. A queued message
   # leaves the box empty (Claude shows its "Press up to edit queued messages" hint there), so text still in the box
   # a second later means the Enter was lost; the record stays for the next send
   if [ "$was" = busy ]; then
     sleep 1; { box_is "$1" || box_pasted; } && fail "sent while busy, but the Enter was lost: the text is still in the prompt box; the next send, once the turn has ended, clears it"
-    rm -f "$pend"; QUEUED=1; return 0
+    rm -f "$pend"; QUEUED=1
+    # a start's brief (retry) went in only when something shows it: its UserPromptSubmit, or a turn's event after the paste. An
+    # empty box alone is not enough. A slash command fires no UserPromptSubmit, so it is taken as sent, as before
+    [ -n "$retry" ] && [[ $1 != /* ]] || return 0
+    for i in $(seq 1 120); do
+      tail -n +"$((before + 1))" "$EV" 2>/dev/null | grep -qE ' (UserPromptSubmit|PreToolUse|PostToolUse|Permission|Approved|Denied|Stop)$' && return 0
+      [ "$(state)" = exited ] && fail "claude exited"
+      sleep 0.25
+    done
+    fail "sent while busy, but the prompt wasn't seen to go in within 30s (no prompt or turn event after the paste; claude holds a message typed while busy until its turn ends); check with screen"
   fi
   # a slash command runs locally: no prompt event (/clear fires SessionEnd and SessionStart,
   # /help none at all), so there is nothing to wait for
@@ -159,7 +169,10 @@ paste_prompt() {
     # (the caller sees the lost Enter, and the next send clears the text)
     if [ -n "$retry" ] && [ -z "$retried" ] && [ "$i" -ge 8 ] && { box_is "$1" || box_pasted; }; then
       # under the lock again, and the box looked at again: another caller's paste must not be what this Enter sends
-      if type_lock send; then { box_is "$1" || box_pasted; } && tm send-keys -t "=$S:" Enter; type_unlock; fi
+      if type_lock send; then
+        if box_is "$1" || box_pasted; then tm send-keys -t "=$S:" Enter || fail "the prompt's Enter was lost, and tmux couldn't send it again; check with screen"; fi
+        type_unlock
+      fi
       retried=1; continue
     fi
     # an event that says a turn is running (a tool, a permission prompt, a turn's end) and no prompt: the session was mid-turn

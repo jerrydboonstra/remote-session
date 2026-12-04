@@ -21,12 +21,29 @@ namecheck() {
 # ssh's own failures (255) become 5, so no caller mistakes them for a session state
 # The arguments ride on stdin, in a `set --` line ahead of the script, never in a command line: Linux caps one
 # argument at 128 KB (MAX_ARG_STRLEN), and a long prompt is an argument. Local mode takes the same path.
+# remote_run <body>: the host's half, over ssh or (local mode) in a bash here. Under start, inside remote()'s filter, it writes its
+# exit code to $sl.rc, since the pipeline's own status is the filter's
+remote_run() {
+  local r=0
+  if [ "$HOST" = local ]; then "$BASH" -s <<<"$1" || r=$?
+  else ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "bash -s" <<<"$1" || r=$?; fi
+  [ -z "${sl:-}" ] || echo "$r" > "$sl.rc"
+  return "$r"
+}
 remote() {
-  local rc=0 body
+  local rc=0 body v
   body="set -- $(printf '%q ' "$SOCK" "$@")"$'\n'"NAME_RE='$NAME_RE'"$'\n'"ALSO=$(printf %q "$ALSO")"$'\n'"$(declare -f namecheck)"$'\n'"$REMOTE"
-  if [ "$HOST" = local ]; then "$BASH" -s <<<"$body" || rc=$?; return "$rc"; fi
-  ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "bash -s" <<<"$body" || rc=$?
-  [ "$rc" = 255 ] && { echo "remote-session: ssh to $HOST failed" >&2; rc=5; }
+  # start's outcome contract: the host prints its start-left line when it fails. Its stderr goes through a filter that holds that
+  # line back and keeps its value, so the line the caller prints at exit (start_left_exit, in the entry) is the only one, and
+  # last, whatever ssh does after it. Until the host has said, what it left is unknown
+  if [ "${cmd:-}" = start ]; then
+    local sl; sl=$(mktemp "${TMPDIR:-/tmp}/rs-start-left.XXXXXX"); SLEFT=unknown
+    { remote_run "$body" 2>&1 1>&3 3>&- | awk -v f="$sl" '/^remote-session: start-left: [a-z]+$/ { print $3 > f; close(f); next } { print; fflush() }' >&2; } 3>&1 || true
+    rc=$(cat "$sl.rc" 2>/dev/null || echo 255); v=$(cat "$sl" 2>/dev/null || true); rm -f "$sl" "$sl.rc"
+    [ -z "$v" ] || SLEFT=$v
+  else remote_run "$body" || rc=$?
+  fi
+  [ "$rc" = 255 ] && [ "$HOST" != local ] && { echo "remote-session: ssh to $HOST failed" >&2; rc=5; }
   return "$rc"
 }
 # save_draft <file>: decodes the base64 on stdin into a new file, mode 600, never one that is there (exit 3). A write that fails
