@@ -53,7 +53,7 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
 - **`start` restarts claude once when it shows `✔ Update installed · Restart to apply`** on its first screen, before the prompt is sent, so the session runs the installed version: `/exit`, up to 10 s for claude to end (the tmux session is killed and made again only if it hasn't), then the same command line. It prints `restarted <name>: Claude Code had installed an update` before `started`, and a second notice is a warning (`still shows the update notice after one restart`), not a third launch. `tests/integration-start-restart-on-update.sh` checks it.
 - **`--resume ID` starts the session on an earlier conversation** (`claude --resume ID`), with everything a fresh start sets up: the plain editor, prompt suggestions off, the send-confirm hooks, `DISABLE_AUTOUPDATER`, `--allow` rules and the mode check. It needs no prompt; a prompt after it is sent once the session is idle, as on any start. An id that is not a uuid is exit 64, before any ssh. Claude looks for the conversation under `<dir>`, so give the directory it ran in. `capabilities` lists `resume` for a caller that must know the flag exists.
 - **Default model.** `start` and `preflight` take `--model`, else `$REMOTE_SESSION_MODEL`. With neither, `start` passes no `--model` to claude, so the session runs on the default a session started by hand on that host would get; the script never picks a model for `start`, Haiku included. `preflight` differs: with neither, it picks Haiku (`model haiku answers`), so name the model you'll start with to check that one.
-- **Less common start options are in `sections/start-options.md`; read it before using `--settings`, `--agent`, `--advisor`, `--tmux-name`, `--session-name` or `--workspace provider-worktree` (and `clean`).** `--settings FILE|JSON` passes the caller's settings to the session (merged, never a second `--settings`), `--agent NAME` runs it as an agent, `--advisor M` gives it an advisor model, and `--workspace` gives it a worktree of a base clone.
+- **Less common start options are in `sections/start-options.md`; read it before using `--settings`, `--agent`, `--advisor`, `--tmux-name`, `--session-name` or `--workspace provider-worktree` (and `clean`), or `$REMOTE_SESSION_START_WAIT` (default 180 s).** `--settings FILE|JSON` passes the caller's settings to the session, `--agent NAME` runs it as an agent, `--advisor M` gives it an advisor model, and `--workspace` gives it a worktree of a base clone.
 - **`rc`'s menu, record and "was off" cases are in `sections/remote-control.md`; read it before using `rc off` on a session whose banner may have scrolled away.**
 - **`reload`, `clear` and `screen`'s dim-text handling are in `sections/session-details.md`; read it before using `reload`, `reload --all` or `clear`, or when `screen` or `idle` shows a draft or ghost text.** `reload` sends `/reload-plugins` only to an idle session with an empty prompt; `clear <name> --older-than <seconds>` empties a stale draft and never waits; `screen` leaves out dim text in the prompt box (`--ghost` shows it).
 - **A status mod is read first** (Claude Code 2.1.287+; `sections/session-details.md`); `idle --why` names the source; below is its fallback.
@@ -120,13 +120,13 @@ output that isn't exactly one state word), so a failure never reads as idle (an 
 failure, so bound it); usage errors 64. Name the launcher only in `.git/config` or an environment
 variable, never in a committed file.
 
+**A failed `start` ends stderr with one last line, `remote-session: start-left: none`, `running` or `unknown`** (every exit but 0 and 64): none if no session it made is running, running if it couldn't stop the one it made, unknown if ssh failed first. With a prompt, exit 0 means it went in; `sections/start-options.md` has the rest.
+
 ## Remote Control is off by default
 
 **`start` passes `--remote-control` only when you pass `--remote-control`** (since 0.4.6; before it was the other way round, and every probe and test session sent the owner a "ready" notice). `--no-remote-control` is still accepted and does nothing. With it on, the session is named `--title`, else `<host>-<session>`, so it is findable on claude.ai, and `start` prints the banner's remote-control line: watch for `/rc connecting…` becoming `/remote-control is active · … https://claude.ai/code/session_…`, which is the link to hand the user. `screen` still works, and is the fallback when Remote Control has not connected.
 
-Turn it on for a session the owner will talk to from claude.ai or the phone. A session another session drives, a measured run and every probe or test session leave it off.
-
-It needs a full `claude auth login` on the host. Under token auth (`CLAUDE_CODE_OAUTH_TOKEN`) the banner says `/rc failed` and `/usage` shows no limit bars. `/usage` needs more than 5 seconds to render before a `screen` catches it.
+When to turn it on and the login it needs: `sections/remote-control.md`.
 
 ## Cloud sessions (claude.ai/code)
 

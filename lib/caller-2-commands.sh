@@ -74,9 +74,12 @@ case $cmd in
       -) prompt=$(cat); shift ;; -*) usage ;; *) prompt=$1; shift ;; esac; done
     # Always name a mode: a host's shell may wrap claude with a mode of its own
     [ -n "$mode" ] || die "--mode is required (auto, default, manual, acceptEdits, dontAsk, plan or bypassPermissions); nothing picks one for you"
+    # the wait for claude's prompt, in whole seconds; checked here, before any ssh, so a bad value starts nothing
+    swait=${REMOTE_SESSION_START_WAIT:-180}
+    [[ $swait =~ ^[1-9][0-9]*$ ]] && [ "$swait" -ge 10 ] && [ "$swait" -le 900 ] || die "REMOTE_SESSION_START_WAIT takes a whole number of seconds from 10 to 900: '$swait'"
     # Remote Control only when the caller passes --remote-control, named --title, else <host>-<session>, to be findable
     # on claude.ai and the phone.
-    remote start "$name" "$dir" "$model" "$mode" "$prompt" "$rc" "${title:-$HOST-$name}" "$allow" "$advisor" "$resume" "$tmuxname" "$sname" "$ws" "$agent" "$csettings" "$plugin" "$HOST" "$RS_ROOT" "$pdirs" "$secrets" ;;
+    remote start "$name" "$dir" "$model" "$mode" "$prompt" "$rc" "${title:-$HOST-$name}" "$allow" "$advisor" "$resume" "$tmuxname" "$sname" "$ws" "$agent" "$csettings" "$plugin" "$HOST" "$RS_ROOT" "$pdirs" "$secrets" "$swait" ;;
   send)
     [ $# -eq 2 ] || usage; name=$1
     text=$(text_arg "$2"); [ -n "$text" ] || die "nothing to send"

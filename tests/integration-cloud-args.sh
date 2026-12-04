@@ -34,8 +34,10 @@ git -C "$HOME/runs/probe" remote add origin https://github.com/example/example.g
 # the host-side script, exactly as bin/remote-session sends it over ssh
 . "$here/tests/lib/host-body.sh"
 remote=$(rs_host_body "$here")
+# remote() sends NAME_RE and namecheck ahead of the script, and the host's slug runs namecheck: the same lines go here
+pre=$(. "$here/lib/caller-1-helpers.sh"; printf "NAME_RE='%s'\n%s\n" "$NAME_RE" "$(declare -f namecheck)")
 # the first argument is the tmux socket name, empty for the default server (this test runs its own via TMUX_TMPDIR)
-run() { bash -s -- "" "$@" <<<"$remote"; }
+run() { bash -s -- "" "$@" <<<"$pre"$'\n'"$remote"; }
 
 echo "== no --label: the name is the title"
 out=$(run cloud probe probe "do the thing" "" "" "" "" sonnet 2>&1)

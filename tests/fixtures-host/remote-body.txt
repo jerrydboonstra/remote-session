@@ -279,13 +279,31 @@ RUNS=${REMOTE_SESSION_RUNS:-$HOME/runs}
 # every session's records; start_dir_ok refuses it, anything below it and anything above it, so no session runs there
 STATE=$HOME/.local/state/remote-session
 say() { echo "$*"; }
-fail() { echo "remote-session: $*" >&2; exit 5; }
+fail() { echo "remote-session: $*" >&2; start_left; exit 5; }
+# start's outcome contract: MADE is the tmux session this start made (new_pane sets it). On any failed start, start_left (from
+# fail and busy_typing) stops that session if it is still up, then ends stderr with one line: start-left: none (no session this
+# start made is running) or running (it made one and couldn't stop it). Once, and only in the start command's own shell: a fail
+# inside a $( ) is not start's end
+MADE="" SLDONE=""
+start_left() {
+  [ "${cmd:-}" = start ] && [ -z "$SLDONE" ] && [ "$BASH_SUBSHELL" = 0 ] || return 0
+  SLDONE=1
+  # a fail with the typing lock held (a fail in put) releases it now, so nothing the EXIT trap would do follows the line
+  [ -z "${TLOCK:-}" ] || type_unlock
+  local v=none
+  if [ -n "$MADE" ] && tm has-session -t "=$MADE" 2>/dev/null; then
+    tm kill-session -t "=$MADE" >/dev/null 2>&1
+    ! tm has-session -t "=$MADE" 2>/dev/null || v=running
+  fi
+  echo "remote-session: start-left: $v" >&2
+}
 # plain_ours N: a --tmux-name marker names its tmux session by id and creation time (written at start), so a marker left
 # by a crash does not claim an owner's later session of the same name
 plain_ours() { local want; [ -f "$STATE/$1.plain" ] || return 1; IFS= read -r want < "$STATE/$1.plain"
   [ -n "$want" ] && [ "$want" = "$(tm display-message -p -t "=$1:" '#{session_id} #{session_created}' 2>/dev/null)" ]; }
 # slug <name>: refuse anything but a lowercase slug, before a name reaches a path or a tmux target
-slug() { namecheck name "$1" 5; }
+# namecheck exits by itself: it runs in a subshell here, so its refusal ends through fail (and a start's through its start-left line)
+slug() { local m; m=$( (namecheck name "$1" 5) 2>&1 ) || fail "${m#remote-session: }"; }
 sess() { dflt=""; slug "$1"; S="rs-$1"; ! plain_ours "$1" || S=$1; EV=$STATE/$1.events; CF=$STATE/$1.cloud; RCREC=$STATE/$1.rc
   # a session started before the socket was set is still on tmux's default server: every command but a start acts on it
   # there, but only when remote-session started it: its events file exists and its pane's start command carries scrub
@@ -522,6 +540,29 @@ nodim() {
 # per event to $EV: the programmatic record of what it is doing. The screen is only a fallback.
 ev_file() { EV=$STATE/$1.events; }
 last_event() { tail -1 "$EV" 2>/dev/null | cut -d' ' -f2; }
+# uptime_load: the 1-minute figure from uptime's text on stdin, a Mac's "load averages: 11.02 9.8 8.1" or Linux's "load average:
+# 0.10, 0.20, 0.30", a decimal comma kept ("1,23 1,45" on a Mac, "0,10, 0,20" on Linux): the first field, less a trailing comma
+uptime_load() { sed -n 's/.*load averages*: *//p' | awk '{print $1}' | sed 's/,$//'; }
+# load_avg: the host's 1-minute load average, a number alone, from /proc/loadavg (Linux) or uptime (a Mac), or "unknown"; the
+# caller writes its own label
+load_avg() {
+  local l=""
+  if [ -r /proc/loadavg ]; then l=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null)
+  else l=$(uptime 2>/dev/null | uptime_load); fi
+  [[ $l =~ ^[0-9]+([.,][0-9]+)?$ ]] || l=unknown
+  echo "$l"
+}
+# start_missing <pane text>: why a start's wait ran out: which of its two signs was missing (the SessionStart event, the ❯
+# prompt, or both), the last event seen and the load average
+start_missing() {
+  local ev=no pr=no le what; le=$(last_event)
+  [ "$le" = SessionStart ] && ev=yes
+  grep -qE '^❯' <<<"$1" && pr=yes
+  # a SessionStart that came, followed by another event, is not the one start waits for; say so rather than "no SessionStart"
+  what='no SessionStart event'; [ "$ev" = yes ] || ! grep -q ' SessionStart$' "$EV" 2>/dev/null || what="SessionStart not the last event"
+  case $ev$pr in noyes) printf '%s' "$what" ;; yesno) printf 'no ❯ prompt' ;; *) printf '%s and no ❯ prompt' "$what" ;; esac
+  printf '; last event: %s; load average: %s' "${le:-none}" "$(load_avg)"
+}
 last_time() { tail -1 "$EV" 2>/dev/null | cut -d' ' -f1; }
 events() { [ -f "$EV" ] && wc -l < "$EV" | tr -d ' ' || echo 0; }
 # turn_ended: the last line above the prompt box is a finished-turn line ("✻ <any word> for 2s ·
@@ -867,7 +908,7 @@ type_unlock() {
   TLOCK=""; trap - EXIT
 }
 # busy_typing: the refusal when the lock can't be had; nothing was typed. Exit 1, as reload's skipped
-busy_typing() { echo "remote-session: ${S#rs-}: skipped (another remote-session is typing into it)" >&2; exit 1; }
+busy_typing() { echo "remote-session: ${S#rs-}: skipped (another remote-session is typing into it)" >&2; start_left; exit 1; }
 # own_reloads: the box holds one or more copies of /reload-plugins and nothing else: a reload's leftover, or the same command
 # typed by hand, which the reload then runs
 own_reloads() { local b; b=$(input_text | tr -d '[:space:]'); [ -n "$b" ] && [ -z "${b//\/reload-plugins/}" ]; }
@@ -918,14 +959,24 @@ paste_prompt() {
   printf '%s' "$1" > "$pend"
   put "$1"
   sleep 0.5
-  if [ -e "$STATE/${S#rs-}.drop-enter" ]; then rm -f "$STATE/${S#rs-}.drop-enter"; dropped=1; else tm send-keys -t "=$S:" Enter; fi
+  if [ -e "$STATE/${S#rs-}.drop-enter" ]; then rm -f "$STATE/${S#rs-}.drop-enter"; dropped=1
+  else tm send-keys -t "=$S:" Enter || fail "the text was pasted, but tmux couldn't send its Enter; check with screen"; fi
   type_unlock
   # sent while busy, Claude queues it, and its prompt event fires only when the turn reaches it. A queued message
   # leaves the box empty (Claude shows its "Press up to edit queued messages" hint there), so text still in the box
   # a second later means the Enter was lost; the record stays for the next send
   if [ "$was" = busy ]; then
     sleep 1; { box_is "$1" || box_pasted; } && fail "sent while busy, but the Enter was lost: the text is still in the prompt box; the next send, once the turn has ended, clears it"
-    rm -f "$pend"; QUEUED=1; return 0
+    rm -f "$pend"; QUEUED=1
+    # a start's brief (retry) went in only when something shows it: its UserPromptSubmit, or a turn's event after the paste. An
+    # empty box alone is not enough. A slash command fires no UserPromptSubmit, so it is taken as sent, as before
+    [ -n "$retry" ] && [[ $1 != /* ]] || return 0
+    for i in $(seq 1 120); do
+      tail -n +"$((before + 1))" "$EV" 2>/dev/null | grep -qE ' (UserPromptSubmit|PreToolUse|PostToolUse|Permission|Approved|Denied|Stop)$' && return 0
+      [ "$(state)" = exited ] && fail "claude exited"
+      sleep 0.25
+    done
+    fail "sent while busy, but the prompt wasn't seen to go in within 30s (no prompt or turn event after the paste; claude holds a message typed while busy until its turn ends); check with screen"
   fi
   # a slash command runs locally: no prompt event (/clear fires SessionEnd and SessionStart,
   # /help none at all), so there is nothing to wait for
@@ -939,7 +990,10 @@ paste_prompt() {
     # (the caller sees the lost Enter, and the next send clears the text)
     if [ -n "$retry" ] && [ -z "$retried" ] && [ "$i" -ge 8 ] && { box_is "$1" || box_pasted; }; then
       # under the lock again, and the box looked at again: another caller's paste must not be what this Enter sends
-      if type_lock send; then { box_is "$1" || box_pasted; } && tm send-keys -t "=$S:" Enter; type_unlock; fi
+      if type_lock send; then
+        if box_is "$1" || box_pasted; then tm send-keys -t "=$S:" Enter || fail "the prompt's Enter was lost, and tmux couldn't send it again; check with screen"; fi
+        type_unlock
+      fi
       retried=1; continue
     fi
     # an event that says a turn is running (a tool, a permission prompt, a turn's end) and no prompt: the session was mid-turn
@@ -1269,9 +1323,11 @@ start)
   # tells sess so. $1 becomes N here, so the records below (events, settings) are N's too
   # oname: the <name> the caller gave, which workspace printed the folder for; --tmux-name replaces $1 just below
   oname=$1 tn=${11:-} sname=${12:-} ws=${13:-}
-  [ -z "$tn" ] || { namecheck name "$1" 5; set -- "$tn" "${@:2}"; }
+  [ -z "$tn" ] || { slug "$1"; set -- "$tn" "${@:2}"; }
   runs_folder
-  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-} udirs=${19:-} secrets=${20:-}
+  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-} udirs=${19:-} secrets=${20:-} swait=${21:-180}
+  # the caller checked it (10 to 900); an older caller sends none, and a hand-built body is held to the same range
+  [[ $swait =~ ^[1-9][0-9]{1,2}$ ]] && [ "$swait" -ge 10 ] && [ "$swait" -le 900 ] || swait=180
   # the merge below needs python3 on this host; found before anything is made
   [ -z "$csettings" ] || command -v python3 >/dev/null 2>&1 || fail "--settings needs python3 on this host to merge the caller's settings; nothing was started"
   if [ -n "$ws" ]; then
@@ -1393,7 +1449,11 @@ PY
   # new_pane: the session's pane, a scrubbed login shell in the start folder, and a --tmux-name session's marker; a restart
   # that had to kill the session makes it again
   new_pane() {
-    tm new-session -d -s "$S" -x 200 -y 50 -c "$d" "$(cd_or_gone "$d")${scrub}exec bash -l" </dev/null >/dev/null 2>&1
+    # MADE only once new-session has made it, on each call (a restart's too): one of that name another start made is not ours to stop
+    MADE=""
+    tm new-session -d -s "$S" -x 200 -y 50 -c "$d" "$(cd_or_gone "$d")${scrub}exec bash -l" </dev/null >/dev/null 2>&1 ||
+      fail "couldn't make the tmux session $S (another start may have just made one of that name); this start made nothing"
+    MADE=$S   # from here on, a failed start stops this session (start_left)
     sleep 0.5
     if [ -n "$tn" ]; then tm display-message -p -t "=$S:" '#{session_id} #{session_created}' > "$STATE/$1.plain" || fail "couldn't read the id of $S"; else rm -f "$STATE/$1.plain"; fi   # one name, one kind: a later rs-<name> start must not read N's marker
   }
@@ -1423,12 +1483,16 @@ PY
   stf=$STATE/$1.status mod="" dropped="" why=""
   ! mod_on "$cv" || { install_mod "$STATE/mod" && mod=1; }
   launch_flags "$mod"
-  # launch_wait: type the claude command line into the pane's shell, and wait for claude's prompt and its SessionStart
+  # launch_wait: type the claude command line into the pane's shell, and wait up to swait seconds (REMOTE_SESSION_START_WAIT) for
+  # claude's prompt and its SessionStart. The wait holds only while claude is alive: once its process has been seen, its going
+  # fails the start at once. Each call (a restart after a refused --plugin-dir or an update) gets the whole wait again
   launch_wait() {
+    local t0 seen="" gone=0 now
     rm -f "$stf" "$stf.tmp"   # never an earlier claude's status file
     tm send-keys -t "=$S:" -l "$launch"
     tm send-keys -t "=$S:" Enter
-    for i in $(seq 1 120); do
+    t0=$(date +%s)
+    while :; do
       sleep 0.5; p=$(pane)
       grep -qiE 'trust the files|Yes, I trust' <<<"$p" && { tm kill-session -t "=$S"; fail "stopped at a folder-trust prompt (run preflight)"; }
       grep -qiE 'Select login method|Choose the text style' <<<"$p" && { tm kill-session -t "=$S"; fail "stopped at onboarding (run preflight)"; }
@@ -1455,7 +1519,15 @@ PY
       fi
       tackroom_died "$p"
       [ "$(last_event)" = SessionStart ] && grep -qE '^❯' <<<"$p" && break
-      [ "$i" = 120 ] && { tm kill-session -t "=$S"; fail "claude didn't reach its prompt in 60s: $(tail -5 <<<"$p" | tr '\n' ' ')"; }
+      now=$(date +%s)
+      # claude seen, then gone on two polls in a row: it exited during the wait. The second poll's fresh pane goes through every
+      # refusal above first, so a claude that printed its refusal and exited after this poll's capture still gets its own message
+      if claude_alive; then seen=1 gone=0
+      elif [ -n "$seen" ]; then
+        gone=$((gone + 1))
+        [ "$gone" -lt 2 ] || { tm kill-session -t "=$S"; fail "claude exited $((now - t0))s into the ${swait}s wait for its prompt: $(tail -5 <<<"$p" | tr '\n' ' ')"; }
+      fi
+      [ $((now - t0)) -ge "$swait" ] && { tm kill-session -t "=$S"; fail "claude didn't reach its prompt in ${swait}s: $(start_missing "$p"); $(tail -5 <<<"$p" | tr '\n' ' ')"; }
     done
   }
   launch_wait
@@ -1466,7 +1538,8 @@ PY
     exit_claude   # as stop does
     end=$(( $(date +%s) + 10 ))
     while [ "$(date +%s)" -lt "$end" ]; do sleep 0.25; [ "$(last_event)" = SessionEnd ] && ! claude_alive && break; done
-    if claude_alive; then tm kill-session -t "=$S"; new_pane "$1"
+    # a failed kill leaves the session this start made running: fail with MADE still naming it, so the line says so
+    if claude_alive; then tm kill-session -t "=$S" || fail "couldn't stop $S to restart it after the update"; new_pane "$1"
     # the shell's screen still shows the old claude, notice included: clear it (update_shown reads only below the last
     # launch line in any case)
     else tm send-keys -t "=$S:" -R; tm clear-history -t "=$S:"; fi
