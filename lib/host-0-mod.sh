@@ -28,10 +28,9 @@ launch_flags() {
 # code also covers scopes not asked for, so only the asked scopes' lines count
 check_secrets() {
   [ -n "${secrets:-}" ] || return 0
-  local s st why tmo=""
+  local s st why
   bash -lc 'command -v tackroom' >/dev/null 2>&1 </dev/null || fail "--secret $secrets: no tackroom on $callhost's login shell PATH; nothing was started"
-  command -v timeout >/dev/null 2>&1 && tmo="timeout 60"
-  st=$($tmo bash -lc 'tackroom status' 2>&1 </dev/null) || true
+  st=$(bounded 60 bash -lc 'tackroom status' 2>&1 </dev/null) || true
   for s in ${secrets//,/ }; do
     ! grep -qE "^$s [a-z0-9-]+ (ok|deprecated|moved-ok)\$" <<<"$st" || continue
     why=$(grep -m1 -E "^$s [a-z0-9-]+ moved-failed\$|^tackroom: .*scope ($s|-)(:| |\$)" <<<"$st") || why=""

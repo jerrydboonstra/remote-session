@@ -209,8 +209,7 @@ PY
   [ -z "$agent" ] || mflag+=" --agent $(printf %q "$agent")"
   # the host's claude version, read before the launch: it decides the status mod, and the live.sh warning below names it.
   # bounded where timeout exists, and the first line that holds a version, in case a profile prints a banner first
-  tmo=""; command -v timeout >/dev/null 2>&1 && tmo="timeout 20"
-  cv=$($tmo bash -lc 'claude --version' 2>/dev/null </dev/null | grep -m1 -E '[0-9]+\.[0-9]+\.[0-9]+') || cv=""
+  cv=$(bounded 20 bash -lc 'claude --version' 2>/dev/null </dev/null | grep -m1 -E '[0-9]+\.[0-9]+\.[0-9]+') || cv=""
   stf=$STATE/$1.status mod="" dropped="" why=""
   ! mod_on "$cv" || { install_mod "$STATE/mod" && mod=1; }
   launch_flags "$mod"
@@ -267,7 +266,7 @@ PY
   # only if claude is still running 10 s later. The same command line runs again, flags and records unchanged.
   if update_shown; then
     exit_claude   # as stop does
-    end=$(( $(date +%s) + 10 ))
+    now=$(date +%s); end=$(( now + 10 ))
     while [ "$(date +%s)" -lt "$end" ]; do sleep 0.25; [ "$(last_event)" = SessionEnd ] && ! claude_alive && break; done
     # a failed kill leaves the session this start made running: fail with MADE still naming it, so the line says so
     if claude_alive; then tm kill-session -t "=$S" || fail "couldn't stop $S to restart it after the update"; new_pane "$1"
