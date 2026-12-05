@@ -1,5 +1,9 @@
 # remote-session changelog
 
+## 0.5.34 (2026-12-05)
+
+No change in behaviour: a test guard now checks every way `start` can exit.
+
 ## 0.5.33 (2026-12-04)
 
 ### Commands

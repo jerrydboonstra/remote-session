@@ -53,7 +53,7 @@ HOOK
 # debt: a holder stalled for over 120s loses its lock while still alive, and one that lets go just as it is broken can cost the
 # next holder its lock; upgrade: refresh the folder's time while holding it
 TLOCK="" TTOKEN=""
-type_age() { local m; m=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null) || return 1; echo $(( $(date +%s) - m )); }
+type_age() { local m now; m=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null) || return 1; now=$(date +%s); echo $(( now - m )); }
 type_key() { local k; k=$(tm display-message -p -t "${PT:-=$S:}" '#{socket_path}' 2>/dev/null)/$S; k=${k//[^A-Za-z0-9._-]/_}
   [ ${#k} -le 200 ] || k=${k: -200}; printf %s "$k"; }
 # type_break <lock>: remove a stale lock. Only the one that makes <lock>+break may, and it looks at the age again, so a second

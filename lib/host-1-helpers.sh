@@ -10,6 +10,10 @@ tm() { case ${1:-} in
     kill-server) fail "remote-session never ends a tmux server" ;;
     kill-session) [[ " $* " == *" -t ="* && " $* " != *" -a "* ]] || fail "remote-session ends only the one session it names, by its exact name" ;;
   esac; if [ -n "${dflt:-}" ]; then env -u TMUX tmux -u "$@"; else tmux -u ${SOCK:+-L "$SOCK"} "$@"; fi; }
+# bounded <seconds> <program> [args...]: run a program (never a builtin or a shell function: timeout and env both run only
+# programs) under timeout where this host has it, else as it is. It keeps a variable out of command position, which start's
+# guard refuses
+bounded() { local s=$1; shift; if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"; else env "$@"; fi; }
 # scrub: a pane gets the tmux server's environment, and a server started from a Claude session (in local mode, the
 # caller often is one) holds that session's variables: CLAUDECODE, CLAUDE_CODE_SESSION_ID, its messaging token. A pane's
 # command drops them first, so a new claude never inherits another's identity; a login shell then sets back whatever
@@ -466,7 +470,7 @@ status_state() {
   SW="" SPS="" SNOTE="no status file"
   [ "${REMOTE_SESSION_STATE_SOURCE:-auto}" != screen ] || { SNOTE="status file off"; return 0; }
   [[ ${EV:-} == *.events && -f $EV ]] || return 0
-  local f=${EV%.events}.status a b k v st="" written="" prompts="" pid="" aborted="" seq="" count last endt lt lk
+  local f=${EV%.events}.status a b k v st="" written="" prompts="" pid="" aborted="" seq="" count last endt lt lk now
   [ -f "$f" ] || return 0
   SNOTE="status file not usable"
   # two reads that agree, and end= equal to seq= on the last line: one whole snapshot
@@ -477,7 +481,7 @@ status_state() {
       permission_source) SPS=$v ;; seq) seq=$v ;; esac
   done <<<"$a"
   [[ $seq =~ ^[0-9]+$ && ${a##*$'\n'} == "end=$seq" && $written =~ ^[0-9]+$ ]] || return 0
-  SNOTE="status file age $(( $(date +%s) - written ))s"
+  now=$(date +%s); SNOTE="status file age $(( now - written ))s"
   pane_has_claude "$pid" || return 0
   case $st in idle|busy|permission) ;; *) return 0 ;; esac
   # the journal: prompts since the last SessionStart or SessionEnd, the last SessionEnd's time, and the last line
@@ -526,8 +530,8 @@ events_state() {
     UserPromptSubmit|PreToolUse|PostToolUse|Approved|Denied)
       # an interrupt (Esc, Ctrl-C) fires no hook: once the turn is a few seconds old, a
       # finished-turn line at the bottom means it ended, so record that and say idle
-      t=$(last_time)
-      if [ $(( $(date +%s) - t )) -ge 5 ] && ! at_prompt && ended_twice "$t"; then
+      t=$(last_time); local now; now=$(date +%s)
+      if [ $(( now - t )) -ge 5 ] && ! at_prompt && ended_twice "$t"; then
         echo "$(date +%s) Interrupted" >> "$EV"; idle_or_dialog
       else echo busy; fi ;;
     Permission)
