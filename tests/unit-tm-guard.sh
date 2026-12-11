@@ -32,6 +32,33 @@ for args in "kill-server" "kill-session" "kill-session -a" "kill-session -a -t =
 done
 rm -f "$LOG"; out=$(tmguard kill-session -t =rs-x)
 grep -q 'rc 0' <<<"$out" && grep -qx 'tmux -u kill-session -t =rs-x' "$LOG" && ok "tm kill-session -t =rs-x reaches tmux" || bad "named kill-session: $out"
+rm -f "$LOG"; out=$(tmguard kill-session -t '$3')
+grep -q 'rc 5' <<<"$out" && [ ! -e "$LOG" ] && ok 'a bare numeric id cannot bypass the saved identity check' || bad "unguarded id: $out"
+expr='#{==:#{pid}/#{session_id}/#{session_created},700/$3/1700}'
+rm -f "$LOG"; out=$(tmguard if-shell -F -t '$3' "$expr" 'kill-session -t $3' '')
+grep -q 'rc 0' <<<"$out" && [ -s "$LOG" ] && ok 'the exact server/id/creation conditional kill reaches tmux' || bad "conditional kill: $out"
+marked='#{==:#{@rs_cli}/#{pid}/#{session_id}/#{session_created},codex/700/$3/1700}'
+rm -f "$LOG"; out=$(tmguard if-shell -F -t '$3' "$marked" 'kill-session -t $3' '')
+grep -q 'rc 0' <<<"$out" && [ -s "$LOG" ] && ok 'the exact marked identity condition reaches tmux' || bad "marked kill: $out"
+for mixed in '#{==:#{@rs_cli}/#{pid}/#{session_id}/#{session_created},700/$3/1700}' '#{==:#{pid}/#{session_id}/#{session_created},codex/700/$3/1700}'; do
+  rm -f "$LOG"; out=$(tmguard if-shell -F -t '$3' "$mixed" 'kill-session -t $3' '')
+  grep -q 'rc 5' <<<"$out" && [ ! -e "$LOG" ] && ok 'mismatched mark forms are refused' || bad "mixed mark condition: $out"
+done
+for kind in target command false-arm extra condition; do
+  rm -f "$LOG"
+  case $kind in
+    target) out=$(tmguard if-shell -F -t '$4' "$expr" 'kill-session -t $3' '') ;;
+    command) out=$(tmguard if-shell -F -t '$3' "$expr" 'kill-session -a' '') ;;
+    false-arm) out=$(tmguard if-shell -F -t '$3' "$expr" 'kill-session -t $3' 'kill-session -t $4') ;;
+    extra) out=$(tmguard if-shell -F -t '$3' "$expr" 'kill-session -t $3' '' extra) ;;
+    condition) out=$(tmguard if-shell -F -t '$3' '1' 'kill-session -t $3' '') ;;
+  esac
+  grep -q 'rc 5' <<<"$out" && [ ! -e "$LOG" ] && ok "conditional $kind mismatch stays refused" || bad "unsafe conditional $kind: $out"
+done
+for id in '$x' '$3suffix' 'rs-x'; do
+  rm -f "$LOG"; out=$(tmguard kill-session -t "$id")
+  grep -q 'rc 5' <<<"$out" && [ ! -e "$LOG" ] && ok 'a non-id bare target stays refused' || bad "unsafe session id: $out"
+done
 # tmux takes a bare -t rs-x as any session whose name starts with rs-x when no rs-x runs, so every target is exact
 bare=$(grep -nE -- '-t "?\$S"?( |:|;|$)' <<<"$remote" || true)
 [ -z "$bare" ] && ok "every tmux target names its session exactly (=\$S, or =\$S: for a pane)" || bad "bare targets: $bare"
@@ -49,7 +76,7 @@ echo "== nothing types text into a pane outside the typing lock"
 # two typers at once leave a command twice in the box, so the one door for text is put(), which refuses without the lock
 # typers <text>: the host functions that call put, one name a line (a call outside any function shows as -)
 typers() { awk '/^[a-z_]+\(\) *\{/ { f = $0; sub(/\(.*/, "", f) } /^\}/ { f = "" } !/^[[:space:]]*#/ && /(^|[;&|{]|then|do)[[:space:]]*put([[:space:]]|$)/ { print (f == "" ? "-" : f) }' <<<"$1" | sort -u | tr '\n' ' '; }
-[ "$(typers "$remote")" = "exit_claude paste_prompt reload_typing " ] && ok "put is called only by exit_claude, paste_prompt and reload_typing" || bad "put callers: $(typers "$remote")"
+[ "$(typers "$remote")" = "codex_prompt exit_claude paste_prompt reload_typing " ] && ok "put is called only by codex_prompt, exit_claude, paste_prompt and reload_typing" || bad "put callers: $(typers "$remote")"
 [ "$(typers "$remote"$'\n''  put /exit')" != "$(typers "$remote")" ] && ok "a put added outside them is seen" || bad "a planted put was not seen"
 [ "$(grep -v '^[[:space:]]*#' <<<"$remote" | grep -cE '(load|paste|set)-buffer')" = 2 ] && ok "only put loads and pastes a buffer" || bad "buffer calls: $(grep -nE '(load|paste|set)-buffer' <<<"$remote")"
 putfn=$(awk '/^put\(\) \{/ { on = 1 } on { print } on && /^\}$/ { exit }' <<<"$remote")

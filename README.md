@@ -2,69 +2,90 @@
 
 # remote-session
 
-[![CI](https://github.com/jerrydboonstra/remote-session/actions/workflows/tests.yml/badge.svg)](https://github.com/jerrydboonstra/remote-session/actions/workflows/tests.yml) [![license: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![release](https://img.shields.io/github/v/release/jerrydboonstra/remote-session)](https://github.com/jerrydboonstra/remote-session/releases) [![CodeQL](https://github.com/jerrydboonstra/remote-session/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/jerrydboonstra/remote-session/actions/workflows/github-code-scanning/codeql) [![neckbeard: 0.5.26 · read in full](https://img.shields.io/badge/neckbeard-0.5.26%20%C2%B7%20read%20in%20full-brightgreen?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPG1hc2sgaWQ9Im0iPjxyZWN0IHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik02LjYgOC4yIDEwLjkgOS42IDEwLjYgMTAuNiA2LjMgOS4yWiBNMTcuNCA4LjIgMTMuMSA5LjYgMTMuNCAxMC42IDE3LjcgOS4yWiIgZmlsbD0iIzAwMCIvPjxyZWN0IHg9IjgiIHk9IjExLjEiIHdpZHRoPSIyLjIiIGhlaWdodD0iMS4xIiBmaWxsPSIjMDAwIi8%2BPHJlY3QgeD0iMTMuOCIgeT0iMTEuMSIgd2lkdGg9IjIuMiIgaGVpZ2h0PSIxLjEiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNOS44IDE2LjIgQzExIDE1LjQgMTMgMTUuNCAxNC4yIDE2LjIgTDEzLjkgMTYuOSBDMTIuOCAxNi4zIDExLjIgMTYuMyAxMC4xIDE2LjlaIiBmaWxsPSIjMDAwIi8%2BPC9tYXNrPjxnIG1hc2s9InVybCgjbSkiIGZpbGw9IiNmZmYiPjxjaXJjbGUgY3g9IjciIGN5PSI3LjIiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEwLjMiIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEzLjciIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjE3IiBjeT0iNy4yIiByPSIzLjQiLz48ZWxsaXBzZSBjeD0iMTIiIGN5PSIxMC41IiByeD0iNi44IiByeT0iNi44Ii8%2BPHBhdGggZD0iTTQuNiAxMS41IEM0LjIgMTYgNS44IDE5LjYgOC4yIDIxLjQgTDkuNiAyMyAxMSAyMiAxMiAyMy42IDEzIDIyIDE0LjQgMjMgMTUuOCAyMS40IEMxOC4yIDE5LjYgMTkuOCAxNiAxOS40IDExLjUgWiIvPjwvZz48L3N2Zz4%3D)](docs/neckbeard-report.md)
+[![release](https://img.shields.io/github/v/release/jerrydboonstra/remote-session)](https://github.com/jerrydboonstra/remote-session/releases) [![license: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![CI](https://github.com/jerrydboonstra/remote-session/actions/workflows/tests.yml/badge.svg)](https://github.com/jerrydboonstra/remote-session/actions/workflows/tests.yml) [![CodeQL](https://github.com/jerrydboonstra/remote-session/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/jerrydboonstra/remote-session/actions/workflows/github-code-scanning/codeql) [![neckbeard: 0.5.26 · read in full](https://img.shields.io/badge/neckbeard-0.5.26%20%C2%B7%20read%20in%20full-brightgreen?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPG1hc2sgaWQ9Im0iPjxyZWN0IHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik02LjYgOC4yIDEwLjkgOS42IDEwLjYgMTAuNiA2LjMgOS4yWiBNMTcuNCA4LjIgMTMuMSA5LjYgMTMuNCAxMC42IDE3LjcgOS4yWiIgZmlsbD0iIzAwMCIvPjxyZWN0IHg9IjgiIHk9IjExLjEiIHdpZHRoPSIyLjIiIGhlaWdodD0iMS4xIiBmaWxsPSIjMDAwIi8%2BPHJlY3QgeD0iMTMuOCIgeT0iMTEuMSIgd2lkdGg9IjIuMiIgaGVpZ2h0PSIxLjEiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNOS44IDE2LjIgQzExIDE1LjQgMTMgMTUuNCAxNC4yIDE2LjIgTDEzLjkgMTYuOSBDMTIuOCAxNi4zIDExLjIgMTYuMyAxMC4xIDE2LjlaIiBmaWxsPSIjMDAwIi8%2BPC9tYXNrPjxnIG1hc2s9InVybCgjbSkiIGZpbGw9IiNmZmYiPjxjaXJjbGUgY3g9IjciIGN5PSI3LjIiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEwLjMiIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjEzLjciIGN5PSI0LjYiIHI9IjMuNCIvPjxjaXJjbGUgY3g9IjE3IiBjeT0iNy4yIiByPSIzLjQiLz48ZWxsaXBzZSBjeD0iMTIiIGN5PSIxMC41IiByeD0iNi44IiByeT0iNi44Ii8%2BPHBhdGggZD0iTTQuNiAxMS41IEM0LjIgMTYgNS44IDE5LjYgOC4yIDIxLjQgTDkuNiAyMyAxMSAyMiAxMiAyMy42IDEzIDIyIDE0LjQgMjMgMTUuOCAyMS40IEMxOC4yIDE5LjYgMTkuOCAxNiAxOS40IDExLjUgWiIvPjwvZz48L3N2Zz4%3D)](docs/neckbeard-report.md)
 
-**remote-session lets one Claude Code session start, message, watch and stop another on a second machine, over ssh.** The other session runs in tmux, so a long job keeps going while your laptop sleeps.
+**remote-session is a Claude Code plugin that starts Claude Code or Codex sessions on your own machines, and Claude Code sessions in the cloud.**
 
-Use it for a long job, a review or a test run that should happen on a second computer.
+**Let one agent run the others.** It starts sessions, sends them work, sees which are idle or stuck, and stops them. Use it to have a second session review your work, or for long jobs, tests and repeatable evals. We run our own work on it, about a dozen sessions at a time.
 
-What changed in each release: [CHANGELOG.md](CHANGELOG.md)
+We think a session that didn't write the work checks it better than the one that did. One on another platform is better still, because it doesn't share the first one's habits. That is why Codex is here. In one real run, Codex reviewed a six-file change in under three minutes and found a real bug. It missed three smaller faults that our own review found.
+
+- **Your own machines:** Claude Code runs in tmux, locally or over ssh. Your laptop can sleep while a job runs on another host.
+- **Codex, on the same machines:** it takes one task per session for now, and gives no signal when it is done.
+- **The cloud:** `cloud` starts a claude.ai/code session on Anthropic's machines, so none of yours has to stay awake. It takes messages by name and reports by pushing to git.
 
 ## Set up
 
-Paste this into Claude Code (in the terminal, or in the Code tab of the Claude desktop app):
+Paste this into Claude Code (terminal, or the Code tab of the Claude desktop app):
 
-> Install the plugin remote-session from the marketplace jerrydboonstra/remote-session: run `claude plugin marketplace add jerrydboonstra/remote-session`, then `claude plugin install remote-session@remote-session`. Then ask me to type /reload-plugins and wait. After I have, run `REMOTE_SESSION_HOST=local remote-session preflight` (or the same with the host I mean to use) (it makes one small paid model call, on Haiku) and tell me in plain words what is missing and how to fix each item.
+> Install the plugin remote-session from the marketplace jerrydboonstra/remote-session: run `claude plugin marketplace add jerrydboonstra/remote-session`, then `claude plugin install remote-session@remote-session`. Then ask me to type /reload-plugins and wait. After I have, run `REMOTE_SESSION_HOST=local remote-session preflight` (or use the host I mean to use; it makes one small paid call on Haiku) and tell me in plain words what is missing and how to fix each item.
 
-The host needs `tmux`, `python3` and a logged-in `claude`, version 2.1.296 or later (tested on 2.1.328). A remote host also needs an ssh login that asks for no password; `local`, the machine you are on, needs no ssh. [More setup](#more-setup) has the rest.
+The host needs `tmux`, `python3` and a logged-in `claude`, 2.1.296 or later (tested on 2.1.337). A remote host must run Linux with passwordless ssh; `local` runs on Linux or a Mac with no ssh. [More setup](#more-setup) has the rest.
 
 ## Use it from your agent
 
-**An agent can call every command in this plugin.** Five ways people use it:
+**An agent can call every command in this plugin.** For example, have Codex review a branch:
 
-- **A second opinion:** start a reviewer on another machine, send it a diff, and read its verdict.
-- **Long jobs off the laptop:** start the job on a host, close the lid, and come back to the result.
-- **A launcher for a program that runs many sessions:** it calls `start`, `send` and `idle` instead of driving tmux itself.
-- **Clean, repeatable runs and evals:** each run starts a fresh session in a fresh folder, so no run inherits another's state.
-- **Steering from anywhere:** `send`, `screen` and `approve` work from any shell, and `rc` turns on Remote Control for an idle session (Claude Code's way to steer a session from claude.ai or the phone app). `rc <name> on|off|state` takes the session's short name (`review-1`), not its tmux name. [The skill's Remote Control page](skills/remote-session/sections/remote-control.md) has the edge cases.
+```bash
+remote-session start review-1 my-project --cli codex --mode auto \
+  "Review git diff main...my-branch. Change no file except review.md. Write each finding there with its file and line, then a last line: VERDICT: ACCEPT or VERDICT: SEND BACK."
+```
 
-| Command | What it does |
-|---|---|
-| `preflight` | Checks the host before a run that costs something. It makes one small paid call itself, on Haiku unless you name a model. |
-| `start` | Begins a session. `--mode` is required, so nothing picks a permission mode for you. |
-| `send` | Gives a running session a message. |
-| `idle` | Says whether the session has finished. |
-| `screen` | Shows what the session shows. |
-| `approve`, `deny` | Answer a permission prompt. |
-| `stop` | Ends the session. |
-| `cloud`, `reload`, `list` | `cloud` starts a Claude Code session on claude.ai/code from a folder on the host, `reload` sends `/reload-plugins` to idle sessions, and `list` shows what is running. |
+`my-project` is the project's folder under `~/runs` on the host; a full path under the home folder works too. `start` returns once the task is sent. Codex writes `review.md` in the project folder on the host. When it ends in a verdict, read it and run `remote-session stop review-1`.
 
-**To test a plugin without installing it, start a session with `--plugin-dir PATH`.** PATH is an absolute folder or `.zip` on the host the session runs on. For that session it silently replaces an installed plugin of the same name.
+The commands, in the order you use them:
 
-`remote-session help` lists every command. [skills/remote-session/SKILL.md](skills/remote-session/SKILL.md) is the full contract: every option, exit code and refusal. [docs/integrating.md](docs/integrating.md) has the exit codes an agent reads, how to wait on a session, and a launcher example.
+- **Check first:** `preflight` checks the host for Claude Code. It makes one small paid call, on Haiku unless you name a model.
+- **Start:** `start` begins a host session. It requires `--mode`, so nothing picks a permission mode for you. `cloud` begins a cloud session from a host folder.
+- **Talk to it:** `send` messages a session. `approve` and `deny` answer a permission prompt. `rc` switches [Remote Control](skills/remote-session/sections/remote-control.md), for claude.ai or the phone app.
+- **Watch it:** `idle` says if a session is idle, busy, waiting for permission or stuck. `screen` shows its screen, and `list` shows what is running.
+- **Finish:** `stop` ends a host session. For a cloud session it only forgets the record; the session runs until you archive it on claude.ai.
+
+`remote-session help` lists every command. [SKILL.md](skills/remote-session/SKILL.md) is the full contract, and [integrating.md](docs/integrating.md) covers exit codes, waiting and a launcher example.
+
+## Features
+
+- **Git worktrees** ([start-options.md](skills/remote-session/sections/start-options.md), [cleanup.md](docs/cleanup.md)):
+  - `start --workspace provider-worktree` runs a session in its own worktree of a base clone in the host's `bases` file. `workspace <name> <main>` prints that path.
+  - `clean <dir>` removes it, and refuses while its session runs or work is uncommitted, untracked or unpushed.
+- **One-session settings and plugins** ([start-options.md](skills/remote-session/sections/start-options.md)):
+  - `--settings FILE|JSON` adds your hooks and permissions to one session and leaves global settings alone.
+  - `--allow RULE` (like `Bash(make test)`) pre-approves a tool, and `--agent NAME` runs a named agent.
+  - `--plugin-dir PATH` (absolute folder or `.zip` on the host) tests a plugin without installing it. It silently replaces one of the same name, unless a managed `enabledPlugins` lock wins.
+- **Opening prompts, stdin and queuing:** `start ... <prompt>` sends an opening prompt. Pass `-` to `start` or `send` to read stdin without shell quoting. `send` queues text while a session is busy ([integrating.md](docs/integrating.md)).
+- **Stuck states and `clear`** ([integrating.md](docs/integrating.md), [session-details.md](skills/remote-session/sections/session-details.md)):
+  - `idle` gives each state its own exit code: a draft left in the box, a usage limit, an open menu, an exited or missing session.
+  - `clear <name> --older-than S` empties a draft unchanged for `S` whole seconds. `--save F` keeps a private copy on your machine.
+- **Codex sessions:** `start`, `screen`, `list` and `stop` work; other session commands refuse Codex without typing. The host needs Codex installed and signed in ([options](skills/remote-session/sections/start-options.md#codex-starts)).
+- **Cloud sessions** ([cloud.md](skills/remote-session/sections/cloud.md)):
+  - They send no reply. Watch git for pushes, and follow up with `send`.
+  - `idle`, `approve`, `deny` and `screen` refuse cloud names (exit 5).
+  - A host with no GitHub login clones a private repo from a reachable copy with `--clone <URL> --github <GitHub URL>`.
+  - `never-github` blocks listed repos, origins or root commits.
 
 ## How it works
 
-**remote-session is two programs in one plugin.** One runs on your machine and the other is sent to the host each time, so no part of the plugin is installed there: the host needs only what [the setup page](docs/setup.md#what-the-host-needs) lists. [lib/README.md](lib/README.md) says what each file does.
+**remote-session is two programs in one plugin.** One runs on your machine and sends the host script to the host on every command, so you install nothing there ahead of time (`start` loads each Claude session's hooks and status mod). The host needs only what [the setup page](docs/setup.md#what-the-host-needs) lists. [lib/README.md](lib/README.md) describes each file.
 
-<img src="assets/how-it-works-light.svg#gh-light-mode-only" alt="How it works. On your machine, bin/remote-session loads lib/caller-1-helpers.sh and then lib/caller-2-commands.sh, and joins lib/host-0-mod.sh, lib/host-1-helpers.sh, lib/host-2-screen.sh and lib/host-3-commands.sh into one script. The script is sent over ssh to the host, where bash runs it and drives tmux." width="400"><img src="assets/how-it-works-dark.svg#gh-dark-mode-only" alt="How it works. On your machine, bin/remote-session loads lib/caller-1-helpers.sh and then lib/caller-2-commands.sh, and joins lib/host-0-mod.sh, lib/host-1-helpers.sh, lib/host-2-screen.sh and lib/host-3-commands.sh into one script. The script is sent over ssh to the host, where bash runs it and drives tmux." width="400">
+<img src="assets/how-it-works-light.svg#gh-light-mode-only" alt="How it works. On your machine, bin/remote-session loads lib/caller-1-helpers.sh and then lib/caller-2-commands.sh, and joins lib/host-0-mod.sh, lib/host-1-helpers.sh, lib/host-2-codex.sh, lib/host-2-screen.sh and lib/host-3-commands.sh into one script. It sends the script over ssh (or runs it on local), and bash drives tmux." width="400"><img src="assets/how-it-works-dark.svg#gh-dark-mode-only" alt="How it works. On your machine, bin/remote-session loads lib/caller-1-helpers.sh and then lib/caller-2-commands.sh, and joins lib/host-0-mod.sh, lib/host-1-helpers.sh, lib/host-2-codex.sh, lib/host-2-screen.sh and lib/host-3-commands.sh into one script. It sends the script over ssh (or runs it on local), and bash drives tmux." width="400">
 
-On Claude Code 2.1.287 or later, sessions that `start` makes also load a small mod that records what they are doing, and `idle` reads that before the events file and the screen. `REMOTE_SESSION_STATE_SOURCE=screen` on the host leaves it out. `idle <name> --why` says which source answered.
+`start` loads a small mod into each Claude session to record its state, and `idle` reads it before the events file and screen. Set `REMOTE_SESSION_STATE_SOURCE=screen` on the host to skip it; `idle <name> --why` names which source answered.
 
 ## Why not just ssh and tmux?
 
-You could script it by hand. remote-session adds the parts that are tedious to get right:
+You could script it by hand. remote-session handles these parts:
 
-- **A permission mode you choose, and a check before you spend:** `start` needs `--mode`, so nothing picks one for you, and `preflight` checks the host before a run that costs money (with one small paid call of its own, on Haiku unless you name a model).
-- **Knowing when a session is done:** `idle` reads the session and prints one word (`idle`, `busy`, `permission` and more), with an exit code for each, so a script can wait on it.
-- **One contract:** `start`, `send` and `stop` take the same arguments and give the same exit codes on any host.
+- **A chosen permission mode and a preflight check:** `start` requires `--mode`, and `preflight` checks the host before a paid run.
+- **Knowing why a session stopped:** `idle` separates `idle`, `busy`, `permission` and stuck states (`typed`, `dialog`, `limit`, `exited`, `missing`) by exit code, and `clear` removes stale drafts.
+- **One contract:** host sessions use the same arguments and exit codes for `start`, `send` and `stop` on any supported host (Linux over ssh or `local`).
+- **Clean failed starts:** a failed `start` stops any session it made and ends stderr with `start-left: none|running|unknown`, except a usage error (exit 64). Set `REMOTE_SESSION_START_WAIT` (10 to 900 seconds, default 180) to change how long `start` waits for a prompt.
 - **Tests that run offline:** the test suite drives a fake `claude`, so it needs no network and makes no paid call.
 
 ## More setup
 
 - [Install from a shell](docs/setup.md#install-from-a-shell) (the two commands, then /reload-plugins)
 - [What the host needs](docs/setup.md#what-the-host-needs) (ssh with no password, Linux, tmux, python3, claude logged in, no Mac over ssh)
-- [The runs folder](docs/setup.md#the-runs-folder) (first run and folder trust, or your own folder)
+- [The runs folder](docs/setup.md#the-runs-folder) (first run and folder trust, or the `runs` file)
 - [Point it at a host and check it](docs/setup.md#point-it-at-a-host-and-check-it) (the host file, then preflight)
 - [Sessions on more than one tmux server](skills/remote-session/sections/setup.md): name each extra socket in the `tmux-socket-also` file
 
@@ -77,19 +98,19 @@ You could script it by hand. remote-session adds the parts that are tedious to g
 
 ## Safety
 
-- Every `preflight` makes one small paid call, on Haiku unless `--model` or `REMOTE_SESSION_MODEL` names another. `start` uses Claude Code's own default model unless you pass `--model` or set `REMOTE_SESSION_MODEL`. `cloud` refuses to start without `--model`.
-- Remote Control stays off unless you pass `--remote-control`, and remote-session hands a session no secret value unless you pass `--secret SCOPE`: `claude` then runs under tackroom (a secrets tool, not public yet) on its host, and only the scope's name leaves your machine. The session can print or save the value and nothing is masked, so give it only what its work needs.
-- On the host, remote-session keeps its state in `~/.local/state/remote-session`. `start` makes the start folder if missing, and `start` and `cloud` record trust for the session's folder in `~/.claude.json`. `stop` never deletes your work. [What it leaves and how to remove it](docs/cleanup.md).
-- `approve` answers "Yes" to a permission prompt, so use it only for a prompt you have read and agreed to.
+- Every `preflight` makes one small paid call, on Haiku unless `--model` or `REMOTE_SESSION_MODEL` names another. `start` without `--cli codex` uses Claude Code's default model unless you set one. `cloud` requires `--model`.
+- Remote Control stays off unless you pass `--remote-control`. With `--secret SCOPE`, `claude` runs under [tackroom](https://github.com/jerrydboonstra/tackroom) (a secrets tool) on the host; only the scope name leaves your machine. The session can print or save values and nothing is masked, so pass only what it needs.
+- On the host, remote-session stores state in `~/.local/state/remote-session`. `start` makes a missing session folder, and Claude `start` and `cloud` record trust in `~/.claude.json`. `stop` never deletes your work, but killing `claude` writes `<name>.last-screen`, which can hold printed secrets. [What it leaves and how to remove it](docs/cleanup.md).
+- `approve` answers "Yes" to a permission prompt; use it only for prompts you read and agreed to, or pass `--expect TEXT` to match the open prompt.
 - To report a security problem, read [SECURITY.md](SECURITY.md).
 
 ## Contributing and license
 
-Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how to run the tests.
+Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how to run the tests. What changed in each release: [CHANGELOG.md](CHANGELOG.md).
 
-remote-session is released under the Apache License 2.0 ([LICENSE](LICENSE)).
+remote-session uses the Apache License 2.0 ([LICENSE](LICENSE)).
 
-neckbeard, by the same author, reads a plugin the way a stranger would. It read all of remote-session; [its report](docs/neckbeard-report.md) lists what the plugin adds to a session.
+neckbeard, by the same author, reports what a plugin adds to a session. [Its report](docs/neckbeard-report.md) covers remote-session version 0.5.26 in full.
 
 <p>
   <a href="https://github.com/jerrydboonstra/imagegen">

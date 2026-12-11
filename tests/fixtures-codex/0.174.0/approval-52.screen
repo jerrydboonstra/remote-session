@@ -1,0 +1,46 @@
+
+  >_ OpenAI Codex (v0.174.0)
+     ~/demo/52/b
+
+
+› Create the file note.txt holding the word hi. Ask
+  for permission if you need it.
+
+
+• The workspace is read only, so I’ll request the
+  smallest write permission needed to create
+  note.txt.
+
+    ▸ Running printf 'hi' > note.txt
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: May I create note.txt in the workspace
+  with the word hi?
+
+  $ printf 'hi' > note.txt
+
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that
+     start with `printf 'hi' > note.txt` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel

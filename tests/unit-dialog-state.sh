@@ -51,6 +51,9 @@ check() { # <what> <got> <want>
   [ "$2" = "$3" ] && ok "$1: $2" || bad "$1: got '$2', want '$3'"
 }
 
+echo "== a fresh start on 2.1.337, no prompt sent, reads idle"
+check "start-idle-2.1.337, last event SessionStart" "$(state_of "$FX/start-idle-2.1.337.screen" SessionStart)" idle
+
 echo "== a dialog open reads dialog, in every arm that would say idle"
 for s in help help-2.1.327 model askuserquestion; do
   check "$s dialog, last event Stop" "$(state_of "$FX/$s.screen" Stop)" dialog

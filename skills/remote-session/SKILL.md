@@ -5,14 +5,12 @@ description: "Start, message, watch, read and stop an interactive Claude Code se
 
 # remote-session
 
-One entry script does the work, with its parts in `lib/` beside `bin/`: `${CLAUDE_PLUGIN_ROOT}/bin/remote-session` (on PATH while this plugin
-is enabled). Each command is at most one ssh call to the configured host (see Setup). Sessions
-are tmux sessions named `rs-<name>`, each running `claude` in a login shell, launched with `DISABLE_AUTOUPDATER=1`. (A login shell is no longer what supplies auth: every shell gets that from `~/.claude/.credentials.json`.)
+Entry: `${CLAUDE_PLUGIN_ROOT}/bin/remote-session`, on PATH while enabled. For Codex starts and command limits, read `sections/start-options.md`.
 
 ```
 remote-session preflight [--model M] [--home DIR]
 remote-session start <name> <dir> --mode P|--permission-mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
-  [--plugin-dir PATH]... [--secret SCOPE]...
+  [--plugin-dir PATH]... [--secret SCOPE]... [--cli claude|codex] [--effort E] [--add-dir PATH]... [--network]
 remote-session send <name> <text> | -
 remote-session idle <name> [--why]  idle|busy|permission|exited|missing|typed|limit|dialog, exit 0|1|2|3|4|6|7|9
 remote-session clear <name> --older-than <seconds>   empty a draft left in the prompt box for that long; never waits (exit 6 while it is newer)

@@ -6,12 +6,13 @@ flowchart LR
     c2["lib/caller-2-commands.sh"]
     h0["lib/host-0-mod.sh"]
     h1["lib/host-1-helpers.sh"]
+    cx["lib/host-2-codex.sh"]
     h2["lib/host-2-screen.sh"]
     h3["lib/host-3-commands.sh"]
     script["one script"]
     entry --> c1 --> c2
-    entry --> h0 & h1 & h2 & h3
-    h0 & h1 & h2 & h3 --> script
+    entry --> h0 & h1 & cx & h2 & h3
+    h0 & h1 & cx & h2 & h3 --> script
   end
   subgraph host["Host"]
     run["bash runs the script and drives tmux"]

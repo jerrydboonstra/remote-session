@@ -37,7 +37,7 @@ done
 
 echo "== capabilities, answered with no host"
 out=$(env -u REMOTE_SESSION_HOST XDG_CONFIG_HOME=$t/noconf "$RS" capabilities 2>&1); rc=$?
-[ "$rc" = 0 ] && [ "$out" = "$(printf 'advisor\nagent\nclear\nclear-save\nplugin-dir\nrc\nrc-state\nreload\nresume\nscreen-ghost\nsecret\nsettings\nstart-left\nstart-names\nversion')" ] && ok "lists advisor, agent, clear, clear-save, plugin-dir, rc, rc-state, reload, resume, screen-ghost, secret, settings, start-left, start-names and version, one per line, with no host set" || bad "capabilities: exit $rc: $out"
+[ "$rc" = 0 ] && [ "$out" = "$(printf 'advisor\nagent\nclear\nclear-save\ncli-codex\nplugin-dir\nrc\nrc-state\nreload\nresume\nscreen-ghost\nsecret\nsettings\nstart-left\nstart-names\nversion')" ] && ok "lists advisor, agent, clear, clear-save, plugin-dir, rc, rc-state, reload, resume, screen-ghost, secret, settings, start-left, start-names and version, one per line, with no host set" || bad "capabilities: exit $rc: $out"
 rs capabilities extra
 [ "$rc" = 64 ] && ok "takes no arguments (64)" || bad "capabilities extra: exit $rc: $out"
 
@@ -79,8 +79,8 @@ clash=$(for f in $fns; do case " $used " in (*" $f "*) echo "$f" ;; esac; done)
 [ -n "$fns" ] && [ -z "$clash" ] && ok "none of its $(wc -w <<<"$fns" | tr -d ' ') functions shadows a command it runs" || bad "shadowed: ${clash:-no functions found}"
 
 echo "== start's synopsis matches its parser"
-# --mode is required, so the synopsis must not bracket it, and every flag the start parser takes is named in the full synopsis
-flags=$(awk '/^  start\)$/ { on = 1; next } /^  send\)$/ { on = 0 } on' <<<"$all" | grep -v 'alias: removed in step 2' | grep -oE -- '--[a-z-]+[)|]' | tr -d ')|' | sort -u)
+# Read the option parser, excluding its earlier CLI-specific refusal scan; every flag it takes is named in the full synopsis, and --mode is required.
+flags=$(awk '/^  start\)$/ { start = 1; next } start && /^    while / { on = 1 } /^  send\)$/ { start = on = 0 } on' <<<"$all" | grep -v 'alias: removed in step 2' | grep -oE -- '--[a-z-]+[)|]' | tr -d ')|' | sort -u)
 grep -qx -- --mode <<<"$flags" && grep -qx -- --model <<<"$flags" && grep -qx -- --allow <<<"$flags" && ok "the start parser's flags are found" || bad "parser flags: $flags"
 syn=$("$RS" nosuchcommand 2>&1 | awk '/^ *remote-session start / { on = 1; print; next } /^ *remote-session / { on = 0 } on' | tr '\n' ' ')
 if grep -qE -- '\[--mode( |\||\])' <<<"$syn" || ! grep -q -- '--mode P' <<<"$syn"; then bad "--mode shown as optional: $syn"; else ok "--mode is not shown as optional"; fi

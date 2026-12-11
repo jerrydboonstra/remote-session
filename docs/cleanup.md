@@ -11,6 +11,8 @@ The [neckbeard report](neckbeard-report.md#what-it-adds) names the files that sh
 | File | What it holds | After `stop` |
 |---|---|---|
 | `hook.sh`, `hooks.json` | the hook script, and the settings that run it | stay |
+| `<name>.startfail` | visible Codex screen after an unknown-startup timeout | removed when the session still exists; after a failed start it stays until the next start of that name |
+| `<name>.codex-exit` | the Codex command's exit code, written by its shell | removed when the session still exists; after a failed start it stays until the next start of that name |
 | `<name>.events` | one line per session event: the time and the kind | stays |
 | `<name>.status`, `<name>.status.tmp` | what the status mod says the session is doing: state, times, counts, last tool, session id, process id, version and model | removed |
 | `mod` | the status mod (a folder of three files), which only sessions started by `start` load | stays |
@@ -39,6 +41,8 @@ If the session was already gone when you ran `stop`, `<name>.settings.json` stay
 | clone | `<dir>`, with `cloud --clone` | stays |
 | folder trust | an entry for the folder in `~/.claude.json`, from `start` and `cloud` | stays, a worktree's too after `clean` |
 | plugin setting | `<folder>/.claude/settings.local.json`, only with the deprecated `--with-plugin` | stays |
+
+Codex trust is passed for one launch only; remote-session does not write `~/.codex/config.toml`. Codex may keep its own bookkeeping there and session records under `~/.codex`, which remote-session leaves alone.
 
 Claude Code keeps its own records of each session, such as transcripts and prompt history under `~/.claude`, and the host's shell may keep the `claude` command line in its history. remote-session removes neither.
 

@@ -20,11 +20,13 @@ claude plugin install remote-session@remote-session
 **remote-session runs over ssh: you need an ssh login to the host that asks for no password.** `ssh -o BatchMode=yes <host> true` must work. (To run sessions on the machine you are on, use the host `local` and skip ssh.)
 
 - **Host system:** Linux with GNU coreutils (or, when the host is the machine you are on, a Mac).
-- **Host tools:** `tmux`, `python3` and `claude` on the PATH of a login shell. `start --secret` also needs tackroom (a secrets tool, not public yet) there. `cloud`, `workspace`, `start --workspace` and `clean` also need `git`.
-- **Claude Code version:** the host's `claude` must be 2.1.296 or later: `stop`'s interrupt handling was written against that version, and older ones aren't supported. The tested version is 2.1.328. `claude --version` prints yours, and `preflight` fails below 2.1.296.
+- **Host tools:** `tmux`, `python3` and `claude` on the PATH of a login shell. `start --secret` also needs [tackroom](https://github.com/jerrydboonstra/tackroom) (a secrets tool) there. `cloud`, `workspace`, `start --workspace` and `clean` also need `git`.
+- **Claude Code version:** the host's `claude` must be 2.1.296 or later: `stop`'s interrupt handling was written against that version, and older ones aren't supported. The tested version is 2.1.337. `claude --version` prints yours, and `preflight` fails below 2.1.296.
 - **Host login:** `claude` logged in with `claude auth login` (a claude.ai login). Token login works but has no Remote Control.
 - **Your machine:** `bash` 3.2 or newer (a Mac's stock bash works) and `ssh`. With the host `local` it also needs `tmux` and `python3`, and `start --settings` needs `python3` on both machines.
 - **No Mac over ssh:** remote-session does not support a Mac as an ssh host. It does not check for one, so `preflight` can pass and a command can still fail on a Mac's missing GNU tools. A Mac can run sessions on itself (host `local`).
+
+For `start --cli codex`, install and sign in to Codex on the host, with `codex` on the login shell's PATH (screen contracts tested on 0.169.0 and 0.174.0). `preflight` checks Claude only; Codex starts use Codex's own model defaults and [launch-only folder trust](../skills/remote-session/sections/start-options.md#codex-starts).
 
 ## The runs folder
 

@@ -88,7 +88,7 @@ for f in logo-light.png logo-dark.png; do
   a=$(alts "$f")
   [[ $a == *'alt="A pair of white 3D glasses with see-through red and blue gel lenses."'* && $a != *reflection* && $a != *surface* ]] && ok "$f's alt describes the glasses alone" || bad "$f's alt is not the glasses alone"
 done
-grep -q 'img.shields.io/github/v/release/jerrydboonstra/remote-session' "$r" && ok "and the latest-release badge sits after the license badge" || bad "README lacks the latest-release badge"
+grep -q 'img.shields.io/github/v/release/jerrydboonstra/remote-session' "$r" && ok "and the latest-release badge is there" || bad "README lacks the latest-release badge"
 
 echo "== How it works is a drawn light and dark picture, and the logo credit is imagegen's tile"
 grep -q '^```mermaid' "$r" && bad "README still has a mermaid block (GitHub's zoom buttons cover it)" || ok "no mermaid block"
@@ -98,26 +98,42 @@ for v in light dark; do
     && ok "How it works shows the $v picture, with alt text" || bad "How it works lacks the $v picture, its alt text or its file"
 done
 [ -f "$here/assets/how-it-works.mmd" ] && ok "the diagram's mermaid source is kept" || bad "assets/how-it-works.mmd is missing"
+alts=$(grep -o 'alt="How it works\.[^"]*"' <<<"$sec")
+gone=$(for f in "$here"/lib/*.sh; do
+  l=lib/${f##*/}
+  for p in assets/how-it-works.mmd assets/how-it-works-light.svg assets/how-it-works-dark.svg; do grep -qF -- "$l" "$here/$p" || printf '%s:%s ' "$p" "$l"; done
+  [ "$(grep -cF -- "$l" <<<"$alts")" = 2 ] || printf 'README-alt:%s ' "$l"
+done)
+[ -z "$gone" ] && ok "the drawing, its source and both alt texts name every lib file" || bad "the drawing leaves out: $gone"
 tile=$(grep -o 'https://raw\.githubusercontent\.com/jerrydboonstra/imagegen/[^"]*' "$r")
 n=$(grep -c '/imagegen-v0\.3\.0/docs/assets/built-with-imagegen-' <<<"$tile")
 [ "$n" = 2 ] && ! grep -q '/main/' <<<"$tile" && ok "the tile's two pictures come from imagegen-v0.3.0" || bad "the tile's pictures: $n under imagegen-v0.3.0: $tile"
 
-# one badge row, in the standard order: CI, license, release, CodeQL, then the neckbeard report last
-order=$(grep -m1 '^\[!\[CI\]' "$r" | grep -o '\[!\[[A-Za-z]*' | sed 's/^\[!\[//' | paste -sd'|' -)
-[ "$order" = 'CI|license|release|CodeQL|neckbeard' ] && ok "the badge row is CI, license, release, CodeQL, neckbeard" || bad "badge row: $order"
+# one badge row, in this order: release, license, CI, CodeQL, then the neckbeard report last
+order=$(grep -m1 '^\[!\[release\]' "$r" | grep -o '\[!\[[A-Za-z]*' | sed 's/^\[!\[//' | paste -sd'|' -)
+[ "$order" = 'release|license|CI|CodeQL|neckbeard' ] && ok "the badge row is release, license, CI, CodeQL, neckbeard" || bad "badge row: $order"
 cq='https://github.com/jerrydboonstra/remote-session/actions/workflows/github-code-scanning/codeql'
 grep -qF "[![CodeQL]($cq/badge.svg)]($cq)" "$r" && ok "the CodeQL badge shows and links the code scanning workflow" || bad "README lacks the CodeQL badge"
 
 echo "== the README's sections, their order and its length"
-want='Set up|Use it from your agent|How it works|Why not just ssh and tmux?|More setup|Next steps|Safety|Contributing and license'
+want='Set up|Use it from your agent|Features|How it works|Why not just ssh and tmux?|More setup|Next steps|Safety|Contributing and license'
 got=$(sed -n 's/^## //p' "$here/README.md" | paste -sd'|' -)
-[ "$got" = "$want" ] && ok "the ## headings are the eight, in order" || bad "## headings: $got"
+[ "$got" = "$want" ] && ok "the ## headings are the nine, in order" || bad "## headings: $got"
 n=$(wc -l < "$here/README.md" | tr -d ' ')
 [ "$n" -ge 90 ] && [ "$n" -le 125 ] && ok "$n lines (90 to 125)" || bad "README.md is $n lines, not 90 to 125"
 sec=$(awk '/^## Use it from your agent$/ {on=1; next} /^## / {on=0} on' "$here/README.md")
-for row in '`preflight`' '`start`' '`send`' '`idle`' '`screen`' '`approve`, `deny`' '`stop`' '`cloud`, `reload`, `list`'; do
-  grep -qF -- "| $row |" <<<"$sec" && ok "the commands table has $row" || bad "the commands table lacks a row: $row"
+bullets=$(grep '^- ' <<<"$sec")
+labels=$(sed -n 's/^- \*\*\([^*]*\)\*\*.*/\1/p' <<<"$bullets" | paste -sd'|' -)
+[ "$labels" = 'Check first:|Start:|Talk to it:|Watch it:|Finish:' ] && [ "$(grep -c . <<<"$bullets")" = 5 ] && ok "the commands are five bullets, by phase, in order" || bad "command bullets: $labels"
+for c in preflight start cloud send approve deny idle screen list stop; do
+  grep -qF -- "\`$c\`" <<<"$bullets" && ok "the command bullets name $c" || bad "the command bullets do not name $c"
 done
+grep -q '^|' <<<"$sec" && bad "Use it from your agent still has a table" || ok "and no table"
+feat=$(awk '/^## Features$/ {on=1; next} /^## / {on=0} on' "$here/README.md" | sed -n 's/^- \*\*\([^*]*\)\*\*.*/\1/p' | paste -sd'|' -)
+case "$(tr -cd '|' <<<"$feat" | wc -c | tr -d ' ') $feat" in
+  "5 Git worktrees"*"|One-session settings and plugins"*"|Opening prompts"*"|Stuck states"*"|Codex sessions"*"|Cloud sessions"*) ok "Features has its six bullets, in order" ;;
+  *) bad "Features bullets: $feat" ;;
+esac
 for l in skills/remote-session/SKILL.md docs/integrating.md; do
   grep -qF -- "]($l)" <<<"$sec" && ok "Use it from your agent links $l" || bad "Use it from your agent does not link $l"
 done

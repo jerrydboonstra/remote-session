@@ -43,6 +43,18 @@ chmod +x "$t/bin/ssh" "$t/bin/claude"
 rs() { "$here/remote-session" "$@" 2>&1; }
 after() { grep -A1 -x -- "$1" "$t/args" 2>/dev/null | tail -1; }   # the argument after $1
 
+echo '== explicit --cli claude preserves the default launch line byte for byte'
+for cli in default explicit; do
+  opts=(); [ "$cli" != explicit ] || opts=(--cli claude)
+  out=$(rs start parity run --mode default --model demo --no-remote-control "${opts[@]}"); rc=$?
+  [ "$rc" = 0 ] && ok "$cli Claude launch" || bad "$cli: exit $rc: $out"
+  cp "$t/args" "$t/$cli.args"
+  tmux -u capture-pane -p -J -S - -t '=rs-parity:' | awk 'index($0, "RS_EVENTS=") { sub(/^.*RS_EVENTS=/, "RS_EVENTS="); print; exit }' > "$t/$cli.launch"
+  rs stop parity >/dev/null
+done
+cmp -s "$t/default.args" "$t/explicit.args" && [ -s "$t/default.launch" ] && cmp -s "$t/default.launch" "$t/explicit.launch" \
+  && ok 'default and explicit Claude launch bytes match' || bad 'explicit --cli claude changed the launch'
+
 echo "== --remote-control turns it on, and --title names the session in Remote Control"
 out=$(rs start titled run --mode default --remote-control --title "Session A · lead · my-project"); rc=$?
 [ "$rc" = 0 ] && [ "$(after --remote-control)" = "Session A · lead · my-project" ] && ok "--remote-control gets the title" || bad "start: exit $rc: $out; args: $(tr '\n' ' ' 2>/dev/null < "$t/args")"

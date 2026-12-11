@@ -1,0 +1,319 @@
+#!/usr/bin/env bash
+# Simpler-stop contract. Terminal, process and signal effects are mocked; no session is started.
+set -uo pipefail
+. "$(dirname "$0")/lib/common.sh"
+root=$(cd "$(dirname "$0")/.." && pwd)
+rs_tmpdir
+check() { local title=$1; shift; if ( "$@" ); then ok "$title"; else bad "$title"; fi; }
+adapter() {
+  . "$root/lib/host-2-codex.sh"
+  STATE=$t/state HOME=$t/home RUNS=$t/home/runs RCF=$t/home/.config/remote-session S=rs-demo SOCK=chosen dflt=''
+  mkdir -p "$STATE" "$RUNS/demo" "$RCF"
+  owner='700/$3/1700' current='rs-demo|codex|700|$3|1700'
+  fail() { echo "refused: $*" >&2; exit 5; }
+  canon() { python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }; start_dir_ok() { :; }
+  sleep() { :; }; ps() { return 1; }; kill() { echo "$*" >> "$t/signals"; }
+  rm -f "$t/signals" "$t/ended" "$t/condition"
+  codex_query() { [ ! -e "$t/ended" ] || return 1; printf '%s\n' "$current"; }
+  tm() { case $1 in if-shell) echo "$*" > "$t/condition"; touch "$t/ended" ;; esac; }
+}
+creation() {
+  adapter
+  d=$RUNS/demo scrub='' MADE='' CODEX_CREATED=''
+  cd_or_gone() { :; }
+  tm() { [[ $* == *'set-option'*'@rs_cli codex'* ]] || return 1; echo '700/$3/1700'; }
+  codex_create demo
+  [ "$CODEX_CREATED" = "$owner" ] && [ "$MADE" = rs-demo ]
+}
+check 'creation returns session identity and sets the kind together' creation
+early() {
+  local kind=$1 can_end=$2 out
+  out=$(bash -s -- "$root" "$t/early-$1-$2" "$kind" "$can_end" 2>&1 <<'SH'
+root=$1 STATE=$2 kind=$3 can_end=$4
+mkdir -p "$STATE"
+. "$root/lib/host-2-codex.sh"
+eval "$(sed -n '/^start_left() {/,/^}/p' "$root/lib/host-1-helpers.sh")"
+cmd=start cli=codex CODEX_NAME=demo CODEX_CREATED='' MADE='' S=rs-demo SLDONE='' TLOCK='' d=/demo scrub=''
+cd_or_gone() { :; }; codex_snapshot() { :; }; sleep() { :; }
+codex_query() { [ ! -e "$STATE/ended" ] || return 1; echo 'rs-demo||700|$3|1700'; }
+tm() {
+  case $1 in
+    new-*) echo '700/$3/1700'; [ "$kind" != mark ] ;;
+    if-shell) [ "$can_end" = 0 ] || touch "$STATE/ended" ;;
+  esac
+}
+fail() { echo "failure: $*" >&2; start_left; exit 5; }
+codex_create demo
+fail "$kind"
+SH
+  ); rc=$?
+  local want=none; [ "$can_end" = 1 ] || want=running
+  [ "$rc" = 5 ] && [ "${out##*$'\n'}" = "remote-session: start-left: $want" ]
+}
+for kind in mark events launched; do
+  for can_end in 1 0; do check "early $kind failure ends only its created session ($can_end)" early "$kind" "$can_end"; done
+done
+
+ending() {
+  local why=$1
+  adapter
+  codex_snapshot() { printf '200\told\t/helper\n'; }
+  codex_identity() { echo old; }
+  out=$(codex_end demo "$owner" "$why" 2>&1); rc=$?
+  local condition='#{==:#{pid}/#{session_id}/#{session_created},700/$3/1700}'
+  [ "$why" != stop ] || condition='#{==:#{@rs_cli}/#{pid}/#{session_id}/#{session_created},codex/700/$3/1700}'
+  grep -qF "$condition" "$t/condition" && [ "$rc" = 0 ] && [[ $out == *'still running after demo ended: 200 (helper)'* ]] && [ ! -e "$t/signals" ] &&
+    grep -qF '700/$3/1700' "$t/condition"
+}
+check 'stop reports a surviving process without signalling it' ending stop
+check 'failed start reports a survivor without signalling it' ending start
+failed_start_files() {
+  adapter
+  touch "$STATE/demo.plain" "$STATE/demo.events"
+  codex_snapshot() { :; }
+  codex_end demo "$owner" start || return 1
+  [ -e "$STATE/demo.plain" ] && [ -e "$STATE/demo.events" ]
+}
+check 'failed start retains plain and events files like Claude' failed_start_files
+
+uncertain() {
+  local expected_query_status=$1
+  adapter
+  codex_snapshot() { return 1; }
+  codex_query() { return "$expected_query_status"; }
+  tm() { :; }
+  out=$(codex_end demo "$owner" stop 2>&1); rc=$?
+  if [ "$expected_query_status" = 1 ]; then [ "$rc" = 0 ] && [[ $out == *"couldn't check for processes left by demo"* ]]
+  else [ "$rc" != 0 ] && [[ $out == *"couldn't end"* ]]; fi
+}
+check 'an unavailable snapshot is reported after an ended session' uncertain 1
+check 'an unreadable post-kill identity is not reported as ended' uncertain 2
+replacement() {
+  local field=$1
+  adapter
+  case $field in session) current='rs-demo|codex|700|$4|1800' ;; server) current='rs-demo|codex|800|$3|1700' ;; esac
+  codex_snapshot() { :; }
+  tm() { echo "$*" > "$t/condition"; } # conditional mismatch: replacement stays alive
+  codex_end demo "$owner" start || return 1
+  [ ! -e "$t/ended" ] && [ ! -e "$t/signals" ]
+}
+check 'a replacement session is not the failed start identity' replacement session
+check 'a restarted server cannot reuse the saved identity' replacement server
+split_identity() {
+  adapter
+  codex_snapshot() { :; }; codex_identity() { return 1; }
+  codex_end demo "$owner" start || return 1
+  [ -e "$t/ended" ] && ! grep -q pane_pid "$t/condition"
+}
+check 'split or respawned panes do not change session ownership' split_identity
+state_before_wait() {
+  adapter
+  for f in plain settings.json pending drop-enter draft rc status status.tmp last-screen startfail codex-exit; do touch "$STATE/demo.$f"; done
+  touch "$STATE/demo.events"
+  codex_snapshot() { printf '200\told\thelper\n'; }
+  codex_identity() { echo old; }
+  sleep() { [ ! -e "$STATE/demo.plain" ] && [ ! -e "$STATE/demo.last-screen" ] || touch "$t/late-cleanup"; touch "$STATE/demo.status"; }
+  rm -f "$t/late-cleanup"
+  codex_end demo "$owner" stop >/dev/null 2>&1 || return 1
+  [ ! -e "$t/late-cleanup" ] && [ -e "$STATE/demo.status" ] && [ -e "$STATE/demo.events" ]
+}
+check 'state cleanup precedes the wait and never deletes successor state' state_before_wait
+snapshot() {
+  adapter
+  tm() { printf '200\n300\n'; }
+  ps() { echo "$*" > "$t/ps-args"; printf '%s\n' '1 0 Mon Jan  1 00:00:00 2024 /init' '200 1 Mon Jan  1 00:00:01 2024 /shell' '201 200 Mon Jan  1 00:00:02 2024 /codex' '300 1 Mon Jan  1 00:00:03 2024 /second' '301 300 Mon Jan  1 00:00:04 2024 /worker' '999 1 Mon Jan  1 00:00:05 2024 /unrelated'; }
+  out=$(codex_snapshot "$owner") || return 1
+  [ "$(cut -f1 <<<"$out" | sort -n | tr '\n' ' ')" = '200 201 300 301 ' ] && ! grep -q args "$t/ps-args"
+}
+check 'one reporting snapshot covers every pane and excludes siblings' snapshot
+report_contract() {
+  adapter
+  tm() { echo 10000; }; ps() { cat "$root/tests/fixtures-codex/ps-macos.snapshot"; }
+  out=$(codex_snapshot "$owner") || return 1
+  [ "$out" = $'10000\tMon Dec 7 15:34:20 2026\tps' ]
+}
+check 'real ps reporting contract reads pid start time and command without arguments' report_contract
+
+gate() {
+  local how=$1
+  adapter
+  cmd=idle NAME_RE='^[a-z0-9][a-z0-9-]{0,40}$'
+  sess() { SOCK=default dflt=1 S=rs-demo; }
+  case $how in missing) current='other|codex|700|$4|1800' ;; unmarked) current='rs-demo||700|$3|1700' ;; error) codex_query() { return 2; } ;; esac
+  if [ "$how" = error ] || [ "$how" = marked ]; then
+    out=$(codex_gate demo 2>&1); rc=$?
+    [ "$rc" = 5 ] && [ ! -e "$t/signals" ]
+  else codex_gate demo && [ "$SOCK/$dflt/$S" = chosen//rs-demo ]; fi
+}
+check 'the gate refuses unsupported commands on a marked session' gate marked
+check 'kind read failure never falls through to Claude' gate error
+check 'missing name cannot adopt the attached marked session' gate missing
+check 'an unmarked lookup leaves session-routing variables untouched' gate unmarked
+list_error() {
+  adapter
+  eval "$(sed -n '/^list_all() {/,/^}/p' "$root/lib/host-1-helpers.sh")"
+  ALSO='' SOCK='' cmd=list
+  sess() { S=rs-$1; }; tm() { echo rs-demo; }; codex_query() { return 2; }
+  out=$(list_all 2>&1); rc=$?
+  [ "$rc" = 5 ] && [[ $out == *"kind couldn't be read"* ]] && ! grep -qx 'demo ' <<<"$out"
+}
+check 'list propagates a failed kind read rather than printing an empty state' list_error
+
+query_shutdown() {
+  local message=$1 how=$2 expected calls out rc
+  adapter
+  . "$root/lib/host-2-codex.sh"
+  rm -f "$t/queries" "$t/query-sleeps"
+  sleep() { echo "$1" >> "$t/query-sleeps"; }
+  tm() {
+    local calls=0; [ ! -e "$t/queries" ] || calls=$(wc -l < "$t/queries")
+    echo query >> "$t/queries"
+    if [ "$how" = forever ] || [ "$calls" = 0 ]; then echo "$message" >&2; return 1; fi
+    echo 'no server running' >&2; return 1
+  }
+  out=$(codex_query '=rs-demo:' 2>&1); rc=$?
+  calls=$(wc -l < "$t/queries")
+  case $how in
+    once) [ "$rc" = 1 ] && [ "$calls" = 2 ] ;;
+    forever) [ "$rc" = 2 ] && [ "$calls" = 21 ] && [ "$(wc -l < "$t/query-sleeps")" = 20 ] ;;
+  esac || return 1
+  if [ "$how" = forever ]; then
+    sess() { S=rs-demo; }; cmd=idle NAME_RE='^[a-z0-9-]+$'
+    out=$(codex_gate demo 2>&1); rc=$?
+    [ "$rc" = 5 ] && [[ $out == *"kind couldn't be read"* ]]
+  fi
+}
+for message in 'server exited unexpectedly' 'lost server'; do
+  check "transient $message gets a definite missing-session answer" query_shutdown "$message" once
+  check "persistent $message stays unreadable after a bounded retry" query_shutdown "$message" forever
+done
+query_other_error() {
+  adapter
+  . "$root/lib/host-2-codex.sh"
+  rm -f "$t/queries"
+  tm() { echo query >> "$t/queries"; echo 'permission denied' >&2; return 1; }
+  out=$(codex_query '=rs-demo:' 2>&1); rc=$?
+  [ "$rc" = 2 ] && [ "$(wc -l < "$t/queries")" = 1 ]
+}
+check 'a non-shutdown kind-read error is never retried' query_other_error
+list_continues() {
+  local which=$1 out rc
+  adapter
+  eval "$(sed -n '/^list_all() {/,/^}/p' "$root/lib/host-1-helpers.sh")"
+  eval "$(sed -n '/^list_servers() {/,/^}/p' "$root/lib/host-1-helpers.sh")"
+  ALSO='' SOCK='' cmd=list
+  sess() { S=rs-$1; }; tm() { printf 'rs-broken\nrs-readable\n'; }
+  state() { echo idle; }
+  codex_query() { [ "$1" != '=rs-broken:' ] || return 2; echo 'rs-readable||700|$3|1700'; }
+  if [ "$which" = plain ]; then
+    tm() { :; }; touch "$STATE/broken.plain" "$STATE/readable.plain"; plain_ours() { return 0; }
+  elif [ "$which" = default ]; then
+    SOCK=chosen
+    tm() { :; }; env() { printf 'rs-broken\nrs-readable\n'; }; on_default() { return 0; }
+  elif [ "$which" = also ]; then
+    ALSO=second
+    servers() { echo first; }; use_server() { :; }
+    panes_of() { printf 'rs-broken\t$1 1700\t/tmp/first\tx\nrs-readable\t$2 1700\t/tmp/first\tx\n'; }
+  fi
+  echo 'id https://example.invalid demo' > "$STATE/last.cloud"
+  out=$(list_all 2>&1); rc=$?
+  [ "$rc" = 5 ] && [[ $out == *"kind couldn't be read"* ]] &&
+    grep -q '^readable idle' <<<"$out" && grep -q '^last cloud ' <<<"$out"
+}
+for which in normal plain default also; do check "list continues after a $which kind-read failure, then exits 5" list_continues "$which"; done
+sess_refusal() {
+  local actual expected actual_rc expected_rc
+  adapter
+  # find_server is byte-for-byte the base's function. Compare its normal refusal with the gated path.
+  eval "$(sed -n '/^find_server() {/,/^}/p' "$root/lib/host-1-helpers.sh")"
+  touch "$STATE/demo.events"
+  servers() { printf 'first\nsecond\n'; }; on_server() { echo "/tmp/$1"; }
+  sess() { find_server "$1"; }
+  fail() { echo "remote-session: $*" >&2; exit 5; }
+  cmd=idle NAME_RE='^[a-z0-9-]+$'
+  expected=$( (sess demo) 2>&1); expected_rc=$?
+  actual=$( (codex_gate demo; sess demo) 2>&1); actual_rc=$?
+  [ "$actual_rc" = "$expected_rc" ] && [ "$actual_rc" = 5 ] && [ "$actual" = "$expected" ] &&
+    [[ $actual == 'remote-session: demo runs on more than one tmux server (first and second)'* ]]
+}
+check 'a routing refusal matches the base refusal once, without a kind-read error' sess_refusal
+
+folder() {
+  local kind=$1
+  adapter
+  local target=$STATE
+  [ "$kind" != outside ] || target=$t/outside
+  mkdir -p "$target" "$RUNS/base/.claude"
+  rm -f "$RUNS/base/.claude/worktrees"; ln -s "$target" "$RUNS/base/.claude/worktrees"
+  d=$RUNS/base/.claude/worktrees/new adirs=''
+  canon() { python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
+  bounded() { :; }
+  start_dir_ok() { [[ $1 == "$RUNS"/* ]] && [[ $1 != "$STATE"/* ]] || fail 'canonical folder refused'; }
+  out=$(codex_check 2>&1); rc=$?
+  [ "$rc" = 5 ] && [ ! -e "$target/new" ]
+}
+check 'workspace parent linked into state is refused before creation' folder state
+check 'workspace parent linked outside allowed roots is refused before creation' folder outside
+aliases() {
+  adapter
+  HOME=$t/alias-home RUNS=$t/alias-home/runs RCF=$t/alias-home/.config/remote-session STATE=$t/alias-home/.local/state/remote-session d=$t/alias-home/runs/demo
+  mkdir -p "$d" "$HOME/.ssh/child" "$HOME/.SSH/child" "$HOME/.codex" "$HOME/.CODEX" "$RCF" "$HOME/.CONFIG/REMOTE-SESSION" "$STATE" "$HOME/.LOCAL/STATE/REMOTE-SESSION"
+  bounded() { return 0; }; canon() { echo "$1"; }; fail() { echo "$*" >&2; exit 5; }
+  # Linux does not supply a case-insensitive volume; emulate only -ef alias identity, leaving string checks real.
+  [() { if builtin [ "${2:-}" = -ef ]; then builtin [ "$(printf %s "$1" | tr '[:upper:]' '[:lower:]')" = "$(printf %s "$3" | tr '[:upper:]' '[:lower:]')" ]; else builtin [ "$@"; fi; }
+  for a in "$HOME/.SSH" "$HOME/.SSH/child" "$HOME/.CODEX" "$HOME/.CONFIG" "$HOME/.CONFIG/REMOTE-SESSION" "$HOME/.LOCAL/STATE/REMOTE-SESSION"; do
+    adirs=$a
+    ( codex_check ) >/dev/null 2>&1; rc=$?
+    builtin [ "$rc" = 5 ] || return 1
+  done
+}
+check 'H4 filesystem identity rejects protected alternate-case ancestry' aliases
+canonical_newline() {
+  local which=$1 out rc
+  adapter
+  bounded() { return 0; }
+  canon() { python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
+  local target=$RUNS/prefix$'\n'$HOME/.ssh
+  mkdir -p "$target"; rm -f "$RUNS/alias"; ln -s "$target" "$RUNS/alias"
+  d=$RUNS/demo adirs=$RUNS/alias
+  if [ "$which" = start ]; then d=$(canon "$RUNS/alias"); adirs=""; fi
+  out=$(codex_check 2>&1); rc=$?
+  [ "$rc" = 5 ] && [[ $out == *control* ]]
+}
+check 'A canonical extra-folder target cannot inject a newline' canonical_newline extra
+check 'A canonical start folder cannot hold a newline' canonical_newline start
+
+
+trailing_newline() {
+  local which=$1 out rc
+  adapter
+  bounded() { :; }
+  local target=$RUNS/trailing$'\n'
+  mkdir -p "$target" "$RUNS/trailing"
+  rm -f "$RUNS/end-alias"; ln -s "$target" "$RUNS/end-alias"
+  d=$RUNS/demo adirs=$RUNS/end-alias
+  if [ "$which" = start ]; then d=$RUNS/end-alias; adirs=''; fi
+  out=$(codex_check 2>&1); rc=$?
+  [ "$rc" = 5 ] && [[ $out == *control* ]]
+}
+check 'canonical extra folder ending in newline is refused without trimming it' trailing_newline extra
+check 'canonical start folder ending in newline is refused without trimming it' trailing_newline start
+# Source guard is deliberately independent of runtime mocks: all process signal commands, even signal zero, are forbidden.
+python3 - "$root" <<'PY'
+from pathlib import Path
+import re,shlex,sys
+root=Path(sys.argv[1]); text=(root/'lib/host-2-codex.sh').read_text()
+def signals(s):
+    lex=shlex.shlex(s,posix=True);lex.whitespace_split=True;lex.commenters='#'
+    return [x for x in lex if re.search(r'(^|[;&|()\s])(?:[^\s]*/)?(?:kill|pkill|killall)(?=\s|$)', x)]
+if signals(text): raise SystemExit('FAIL no-signal guard: Codex adapter contains a process signal command')
+for planted in ('kill -0 200','pkill codex','killall codex','/bin/kill -0 200',"bash -c 'kill -TERM 200'"):
+    if not signals(text+'\n'+planted): raise SystemExit('FAIL signal guard missed planted command')
+sl=(root/'lib/host-1-helpers.sh').read_text().split('start_left() {',1)[1].split('\n}',1)[0]
+branch=sl.split('elif',1)[0]
+if 'codex_end' not in branch or 'tm kill-session' in branch or signals(branch):
+    raise SystemExit('FAIL Codex start_left must end only through codex_end')
+print('ok no-signal source guard, including planted signal commands')
+PY
+[ "$?" = 0 ] && ok 'Done 8 no process signal is reachable from Codex cleanup' || bad 'Done 8 no-signal source guard'
+rs_summary
