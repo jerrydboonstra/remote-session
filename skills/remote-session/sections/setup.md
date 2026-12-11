@@ -2,7 +2,7 @@
 
 Do these once, in order. Steps 1 to 4 are needed; steps 5 and 6 are optional.
 
-1. **Know where it runs.** It works in Claude Code only: the plugin's top-level `bin/` keeps it out of claude.ai Chat and Cowork, which refuse a plugin that has one. Tested on Claude Code 2.1.328 (the newest screens the tests hold); the samples in `docs/first-run.md` come from 2.1.327.
+1. **Know where it runs.** It works in Claude Code only: the plugin's top-level `bin/` keeps it out of claude.ai Chat and Cowork, which refuse a plugin that has one. Tested on Claude Code 2.1.337 (the newest screens the tests hold); the samples in `docs/first-run.md` come from 2.1.327.
    Claude Code 2.1.296 or later is required; older versions aren't supported.
 2. **The calling machine** (the one that runs `remote-session`): bash 3.2 or newer (a Mac's stock bash works) and ssh, and python3 for `--settings`. With the host `local` it also needs tmux.
 3. **The host** (the machine the sessions run on): Linux with GNU coreutils, over ssh or as `local`; a Mac only as `local` (the machine you are on), not as an ssh host. It needs tmux, python3 and `claude` on a login shell's PATH, logged in with `claude auth login` (a claude.ai login; token auth works but has no Remote Control). `remote-session preflight` names whatever is missing. Name the host in one of two ways:

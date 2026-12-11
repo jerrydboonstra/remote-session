@@ -1,30 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 618" width="360" height="618">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 666" width="360" height="666">
 <defs><marker id="head" markerWidth="8" markerHeight="8" refX="7" refY="4" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#9198a1"/></marker></defs>
-<rect x="6" y="6" width="348" height="474" rx="6" fill="#161b22" stroke="#59636e"/>
+<rect x="6" y="6" width="348" height="522" rx="6" fill="#161b22" stroke="#59636e"/>
 <text x="18" y="28" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#f0f6fc">Your machine</text>
 <rect x="56" y="40" width="248" height="34" rx="6" fill="#0d1117" stroke="#59636e"/><text x="180.0" y="62" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">bin/remote-session</text>
 <rect x="56" y="98" width="248" height="34" rx="6" fill="#0d1117" stroke="#59636e"/><text x="180.0" y="120" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">lib/caller-1-helpers.sh</text>
 <rect x="56" y="156" width="248" height="34" rx="6" fill="#0d1117" stroke="#59636e"/><text x="180.0" y="178" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">lib/caller-2-commands.sh</text>
 <rect x="56" y="224" width="248" height="34" rx="6" fill="#0d1117" stroke="#59636e"/><text x="180.0" y="246" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">lib/host-0-mod.sh</text>
 <rect x="56" y="272" width="248" height="34" rx="6" fill="#0d1117" stroke="#59636e"/><text x="180.0" y="294" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">lib/host-1-helpers.sh</text>
-<rect x="56" y="320" width="248" height="34" rx="6" fill="#0d1117" stroke="#59636e"/><text x="180.0" y="342" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">lib/host-2-screen.sh</text>
-<rect x="56" y="368" width="248" height="34" rx="6" fill="#0d1117" stroke="#59636e"/><text x="180.0" y="390" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">lib/host-3-commands.sh</text>
-<rect x="56" y="432" width="248" height="34" rx="6" fill="#0d1117" stroke="#59636e"/><text x="180.0" y="454" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#f0f6fc">one script</text>
+<rect x="56" y="320" width="248" height="34" rx="6" fill="#0d1117" stroke="#59636e"/><text x="180.0" y="342" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">lib/host-2-codex.sh</text>
+<rect x="56" y="368" width="248" height="34" rx="6" fill="#0d1117" stroke="#59636e"/><text x="180.0" y="390" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">lib/host-2-screen.sh</text>
+<rect x="56" y="416" width="248" height="34" rx="6" fill="#0d1117" stroke="#59636e"/><text x="180.0" y="438" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">lib/host-3-commands.sh</text>
+<rect x="56" y="480" width="248" height="34" rx="6" fill="#0d1117" stroke="#59636e"/><text x="180.0" y="502" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#f0f6fc">one script</text>
 <path d="M180 74V97" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
 <path d="M180 132V155" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
-<path d="M56 57H30V385" fill="none" stroke="#9198a1" stroke-width="1.5"/>
+<path d="M56 57H30V433" fill="none" stroke="#9198a1" stroke-width="1.5"/>
 <path d="M30 241H55" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
 <path d="M30 289H55" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
 <path d="M30 337H55" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
 <path d="M30 385H55" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
+<path d="M30 433H55" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
 <path d="M304 241H330" fill="none" stroke="#9198a1" stroke-width="1.5"/>
 <path d="M304 289H330" fill="none" stroke="#9198a1" stroke-width="1.5"/>
 <path d="M304 337H330" fill="none" stroke="#9198a1" stroke-width="1.5"/>
 <path d="M304 385H330" fill="none" stroke="#9198a1" stroke-width="1.5"/>
-<path d="M330 241V449H305" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
-<rect x="6" y="532" width="348" height="80" rx="6" fill="#161b22" stroke="#59636e"/>
-<text x="18" y="554" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#f0f6fc">Host</text>
-<rect x="24" y="566" width="312" height="34" rx="6" fill="#0d1117" stroke="#59636e"/><text x="180.0" y="588" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#f0f6fc">bash runs the script and drives tmux</text>
-<path d="M180 466V565" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
-<text x="192" y="510" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="400" text-anchor="start" fill="#f0f6fc">sent over ssh</text>
+<path d="M304 433H330" fill="none" stroke="#9198a1" stroke-width="1.5"/>
+<path d="M330 241V497H305" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
+<rect x="6" y="580" width="348" height="80" rx="6" fill="#161b22" stroke="#59636e"/>
+<text x="18" y="602" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#f0f6fc">Host</text>
+<rect x="24" y="614" width="312" height="34" rx="6" fill="#0d1117" stroke="#59636e"/><text x="180.0" y="636" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#f0f6fc">bash runs the script and drives tmux</text>
+<path d="M180 514V613" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="192" y="558" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="400" text-anchor="start" fill="#f0f6fc">sent over ssh</text>
 </svg>

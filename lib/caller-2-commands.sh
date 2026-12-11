@@ -15,8 +15,34 @@ case $cmd in
     remote preflight "$model" ${home:+"$home"} ;;
   start)
     [ $# -ge 2 ] || usage; name=$1 dir=$2; shift 2
+    # Resolve the CLI before reading CLI-specific options, regardless of their order.
+    cli=claude scan=("$@")
+    for ((ci=0; ci<${#scan[@]}; ci++)); do
+      case ${scan[ci]} in
+        --cli) [ "$((ci + 1))" -lt "${#scan[@]}" ] || die "--cli takes claude or codex"; ci=$((ci + 1)); cli=${scan[ci]} ;;
+        --model|--advisor|--mode|--permission-mode|--title|--tmux-name|--session-name|--workspace|--resume|--allow|--agent|--plugin-dir|--secret|--settings|--effort|--add-dir) ci=$((ci + 1)) ;;
+      esac
+    done
+    case $cli in claude|codex) ;; *) die "--cli takes claude or codex: '$cli'" ;; esac
+    for ((ci=0; ci<${#scan[@]}; ci++)); do
+      option=${scan[ci]}
+      case $cli:$option in
+        codex:--advisor|codex:--agent|codex:--allow|codex:--settings|codex:--plugin-dir|codex:--with-plugin|codex:--remote-control|codex:--title|codex:--session-name|codex:--secret|codex:--resume) die "$option doesn't support --cli codex" ;;
+        claude:--effort|claude:--add-dir|claude:--network) die "$option requires --cli codex" ;;
+      esac
+      case $option in --cli|--model|--advisor|--mode|--permission-mode|--title|--tmux-name|--session-name|--workspace|--resume|--allow|--agent|--plugin-dir|--secret|--settings|--effort|--add-dir) ci=$((ci + 1)) ;; esac
+    done
+    effort="" adirs="" nad=0 network=""
     model=$DEFAULT_MODEL mode="" prompt="" rc=off allow="" title="" plugin=off advisor="" resume="" tmuxname="" sname="" ws="" agent="" csettings="" pdirs="" npd=0 secrets=""
+    [ "$cli" != codex ] || model=""
     while [ $# -gt 0 ]; do case $1 in
+      --cli) shift 2 ;;
+      --effort) [ $# -ge 2 ] || die "--effort takes lower-case letters"; [[ $2 =~ ^[a-z]+$ ]] || die "--effort takes lower-case letters: '$2'"; effort=$2; shift 2 ;;
+      --add-dir) [ $# -ge 2 ] || die "--add-dir takes an absolute path on the host"
+        [[ $2 == /* && $2 != *$'\n'* ]] || die "--add-dir takes an absolute path on the host: '$2'"
+        [ "$nad" -lt 8 ] || die "--add-dir takes at most 8 paths"
+        nad=$((nad + 1)); adirs+="${adirs:+$'\n'}$2"; shift 2 ;;
+      --network) network=1; shift ;;
       # an alias or a model id, as cloud takes it; a value that is neither is refused here, before ssh
       --model) [ $# -ge 2 ] || usage   # an empty one means none, as before
         [ -z "$2" ] || [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*(\[[A-Za-z0-9]+\])?$ ]] || die "--model takes an alias or a model id: '$2'"
@@ -26,7 +52,11 @@ case $cmd in
         advisor=$2; shift 2 ;;
       --mode|--permission-mode) [ $# -ge 2 ] || usage
         # the modes claude's --permission-mode takes (manual and dontAsk in the newer ones, default in the older)
-        case $2 in auto|default|manual|acceptEdits|dontAsk|plan|bypassPermissions) ;; *) die "--mode is auto, default, manual, acceptEdits, dontAsk, plan or bypassPermissions: '$2'" ;; esac
+        if [ "$cli" = codex ]; then
+          case $2 in auto|default|plan) ;; *) die "--mode for Codex is auto, default or plan: '$2'" ;; esac
+        else
+          case $2 in auto|default|manual|acceptEdits|dontAsk|plan|bypassPermissions) ;; *) die "--mode is auto, default, manual, acceptEdits, dontAsk, plan or bypassPermissions: '$2'" ;; esac
+        fi
         mode=$2; shift 2 ;;
       # off unless asked: every session it starts would otherwise register with Remote Control and send the owner a "ready" notice
       --remote-control) rc=on; shift ;; --no-remote-control) rc=off; shift ;;
@@ -74,12 +104,18 @@ case $cmd in
       -) prompt=$(cat); shift ;; -*) usage ;; *) prompt=$1; shift ;; esac; done
     # Always name a mode: a host's shell may wrap claude with a mode of its own
     [ -n "$mode" ] || die "--mode is required (auto, default, manual, acceptEdits, dontAsk, plan or bypassPermissions); nothing picks one for you"
+    if [ "$cli" = codex ]; then
+      [ "$mode" != plan ] || { [ -z "$adirs" ] || die "--add-dir is not supported with --mode plan"; [ -z "$network" ] || die "--network is not supported with --mode plan"; }
+      case $prompt in /*|!*) die "Codex prompt may not start with / or !" ;; esac
+      clean=${prompt//$'\n'/}; clean=${clean//$'\t'/}
+      [[ $clean != *[[:cntrl:]]* ]] || die "Codex prompt may not hold control characters other than newline and tab"
+    fi
     # the wait for claude's prompt, in whole seconds; checked here, before any ssh, so a bad value starts nothing
     swait=${REMOTE_SESSION_START_WAIT:-180}
     [[ $swait =~ ^[1-9][0-9]*$ ]] && [ "$swait" -ge 10 ] && [ "$swait" -le 900 ] || die "REMOTE_SESSION_START_WAIT takes a whole number of seconds from 10 to 900: '$swait'"
     # Remote Control only when the caller passes --remote-control, named --title, else <host>-<session>, to be findable
     # on claude.ai and the phone.
-    remote start "$name" "$dir" "$model" "$mode" "$prompt" "$rc" "${title:-$HOST-$name}" "$allow" "$advisor" "$resume" "$tmuxname" "$sname" "$ws" "$agent" "$csettings" "$plugin" "$HOST" "$RS_ROOT" "$pdirs" "$secrets" "$swait" ;;
+    remote start "$name" "$dir" "$model" "$mode" "$prompt" "$rc" "${title:-$HOST-$name}" "$allow" "$advisor" "$resume" "$tmuxname" "$sname" "$ws" "$agent" "$csettings" "$plugin" "$HOST" "$RS_ROOT" "$pdirs" "$secrets" "$swait" "$cli" "$effort" "$adirs" "$network" ;;
   send)
     [ $# -eq 2 ] || usage; name=$1
     text=$(text_arg "$2"); [ -n "$text" ] || die "nothing to send"

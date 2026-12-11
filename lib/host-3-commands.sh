@@ -1,3 +1,4 @@
+codex_gate "$@"
 case $cmd in
 preflight)
   model=$1 home=${2:-$HOME} bad=0
@@ -56,7 +57,9 @@ start)
   oname=$1 tn=${11:-} sname=${12:-} ws=${13:-}
   [ -z "$tn" ] || { slug "$1"; set -- "$tn" "${@:2}"; }
   runs_folder
-  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-} udirs=${19:-} secrets=${20:-} swait=${21:-180}
+  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-} udirs=${19:-} secrets=${20:-} swait=${21:-180} cli=${22:-claude} effort=${23:-} adirs=${24:-} network=${25:-}
+  CODEX_NAME=$1 CODEX_CREATED=""
+  rm -f "$STATE/$1.startfail" "$STATE/$1.codex-exit"
   # the caller checked it (10 to 900); an older caller sends none, and a hand-built body is held to the same range
   [[ $swait =~ ^[1-9][0-9]{1,2}$ ]] && [ "$swait" -ge 10 ] && [ "$swait" -le 900 ] || swait=180
   # the merge below needs python3 on this host; found before anything is made
@@ -67,14 +70,15 @@ start)
     d=$BASE/.claude/worktrees/$oname
   else
     case $dir in /*) d=$dir ;; *) d=$RUNS/$dir ;; esac
-    d=$(canon "$d")
+    [ "$cli" = codex ] || d=$(canon "$d")
   fi
-  start_dir_ok "$d"
+  if [ "$cli" = codex ]; then codex_start_dir; else start_dir_ok "$d"; fi
   tm has-session -t "=$S" 2>/dev/null && fail "$S is already running; stop it first"
   [ -z "$tn" ] || ! tm has-session -t "=rs-$tn" 2>/dev/null || fail "rs-$tn is already running; $tn would share its records, so stop it first"
   # the other way round: a start without --tmux-name must not take over the records of a running --tmux-name session of that name
   [ -n "$tn" ] || ! plain_ours "$1" || fail "$1 is already running as a --tmux-name session; stop it first"
   no_other "$1"
+  if [ "$cli" = codex ]; then codex_check "$1"; else
   check_plugin_dirs; check_secrets
   # the session's settings are built here, after every refusal above and before anything is made, so a failed merge leaves nothing behind
   install_hooks
@@ -119,6 +123,7 @@ PY
     settings=$STATE/$1.settings.json
     sed "s#}\$#,\"permissions\":{\"allow\":[$list]}}#" "$STATE/hooks.json" > "$settings"
   fi
+  fi   # Claude-only settings
   if [ -n "$ws" ]; then
     # a folder already there is reused only when it is a worktree of this base; any other is left as it is. Every refusal above ran first
     if [ -e "$d" ]; then
@@ -136,7 +141,7 @@ PY
     mkdir -p "$STATE"; printf '%s\t%s\n' "$d" "$BASE" > "$STATE/$1.workspace"
   fi
   mkdir -p "$d"
-  trust "$d"
+  [ "$cli" = codex ] || trust "$d"
   # --with-plugin (deprecated alias), after the last refusal above and the worktree, as close to the tmux start as it goes: a refused start leaves no file.
   # The id comes only from this host's with-plugin file, one <name>@<marketplace> line; a bad file or a settings file that isn't a JSON object warns and changes nothing.
   # The id, the folder and the file go to python3 as arguments, never into its text.
@@ -182,15 +187,24 @@ PY
   new_pane() {
     # MADE only once new-session has made it, on each call (a restart's too): one of that name another start made is not ours to stop
     MADE=""
+    if [ "$cli" = codex ]; then codex_create "$1"
+    else
     tm new-session -d -s "$S" -x 200 -y 50 -c "$d" "$(cd_or_gone "$d")${scrub}exec bash -l" </dev/null >/dev/null 2>&1 ||
       fail "couldn't make the tmux session $S (another start may have just made one of that name); this start made nothing"
     MADE=$S   # from here on, a failed start stops this session (start_left)
+    fi
     sleep 0.5
-    if [ -n "$tn" ]; then tm display-message -p -t "=$S:" '#{session_id} #{session_created}' > "$STATE/$1.plain" || fail "couldn't read the id of $S"; else rm -f "$STATE/$1.plain"; fi   # one name, one kind: a later rs-<name> start must not read N's marker
+    if [ -n "$tn" ] && [ "$cli" = codex ]; then
+      local server id created
+      IFS=/ read -r server id created <<<"$CODEX_CREATED"
+      printf '%s %s\n' "$id" "$created" > "$STATE/$1.plain" || fail "couldn't write the id of $S"
+    elif [ -n "$tn" ]; then tm display-message -p -t "=$S:" '#{session_id} #{session_created}' > "$STATE/$1.plain" || fail "couldn't read the id of $S"; else rm -f "$STATE/$1.plain"; fi   # one name, one kind: a later rs-<name> start must not read N's marker
   }
+  mkdir -p "$STATE" || fail "couldn't make the session state folder $STATE"
   new_pane "$1"
-  ev_file "$1"; : > "$EV"
+  ev_file "$1"; : > "$EV" || fail "couldn't create the session events file $EV"
   rm -f "$STATE/$1.draft"   # a session that ended without stop leaves its first-seen record; the submit count restarts at 0 here, so a stale record could match again
+  if [ "$cli" = codex ]; then codex_start "$1"; exit 0; fi
   # Remote Control is off unless the caller passed --remote-control (see the local start): it needs a full
   # claude.ai login; under token auth (CLAUDE_CODE_OAUTH_TOKEN) the banner prints "/rc failed".
   rcflag=""
@@ -586,18 +600,19 @@ reload)
       [ -n "$srv" ] || [ -z "$nodef" ] || continue   # --no-default: never the default server
       case $seen in *" ${srv:-default} "*) continue ;; esac; seen+="${srv:-default} "; SOCK=$srv; dflt=""
       [ -n "$srv" ] || [ -z "$cfg" ] || dflt=1   # the default server, reached whatever $TMUX says; with nothing configured "" is the caller's own
-      while IFS=$'\t' read -r sn pid pcmd pos; do
+      while IFS=$'\t' read -r sn pid pcmd pos mark; do
         [ -n "$sn" ] || continue
         if [ "$sn" = NOSERVER ]; then [ -z "$srv" ] || { echo "[$srv]: no tmux server there"; rc=5; }; continue; fi
         key=""; if [[ $sn == rs-* && -f "$STATE/${sn#rs-}.events" ]]; then key=${sn#rs-}; elif plain_ours "$sn" && [ -f "$STATE/$sn.events" ]; then key=$sn; fi
         if [ -n "$key" ]; then label=$key; else label="$sn:$pos"; fi
         [ -z "$srv" ] || label+=" [$srv]"
+        if [ "$mark" = codex ]; then echo "$label: not Claude Code ($pcmd)"; continue; fi
         if ! claude_name "$pcmd" && ! { [ -n "$key" ] && claude_foreground "$pid"; }; then echo "$label: not Claude Code ($pcmd)"; continue; fi
         PT=$pid S=$sn EV=/dev/null; [ -z "$key" ] || EV=$STATE/$key.events
         # a subshell, so a tmux failure in one pane (fail exits) is that pane's line and not the end of the run
         RL=$(reload_pane && echo "$RL") || { RL="failed (the paste was refused; nothing typed)"; rc=5; }
         echo "$label: $RL"; [[ $RL == unconfirmed* ]] && rc=5
-      done < <(tm list-panes -a -F "#{session_name}"$'\t'"#{pane_id}"$'\t'"#{pane_current_command}"$'\t'"#{window_index}.#{pane_index}" 2>/dev/null || echo NOSERVER)
+      done < <(tm list-panes -a -F "#{session_name}"$'\t'"#{pane_id}"$'\t'"#{pane_current_command}"$'\t'"#{window_index}.#{pane_index}"$'\t'"#{@rs_cli}" 2>/dev/null || echo NOSERVER)
     done
     exit "$rc"
   fi

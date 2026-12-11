@@ -9,7 +9,7 @@ src=$(cd "$(dirname "$0")/.." && pwd)
 rs_tmpdir
 mkdir -p "$t/conf/remote-session"
 run() { out=$(env -u REMOTE_SESSION_HOST -u REMOTE_SESSION_WORKSPACE XDG_CONFIG_HOME=$t/conf PATH=/usr/bin:/bin "$@" 2>&1); rc=$?; }
-old=$'advisor\nagent\nclear\nclear-save\nplugin-dir\nrc\nrc-state\nreload\nresume\nscreen-ghost\nsecret\nsettings\nstart-left\nstart-names\nversion'
+old=$'advisor\nagent\nclear\nclear-save\ncli-codex\nplugin-dir\nrc\nrc-state\nreload\nresume\nscreen-ghost\nsecret\nsettings\nstart-left\nstart-names\nversion'
 new=$old$'\nworkspace\nprovider-worktree'
 
 echo "== no setting: today's words, one per line, in today's order (a guard)"

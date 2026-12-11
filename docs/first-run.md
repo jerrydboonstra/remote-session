@@ -1,5 +1,7 @@
 # A first run
 
+This walkthrough uses the default Claude CLI. For opt-in Codex starts and their current command limits, see [Codex start options](../skills/remote-session/sections/start-options.md#codex-starts).
+
 Run these commands in a Claude Code session that has the plugin enabled. Ask Claude to run them, or type each one after Claude Code's `!` prefix (`! remote-session idle firstrun`). A plain terminal does not have the command. Each command runs in a fresh shell, so an `export` would not reach the next one. This run keeps its settings in two files instead.
 
 This run uses the machine you are on as the host, so it needs no ssh. Sessions live on a tmux server of their own, apart from any tmux you use by hand. The sample output below is from a real run, with host details trimmed: a log line, a warning (the one described under the start step), blank lines, and the host's home folder and name. The throwaway session name is shortened to `firstrun`.

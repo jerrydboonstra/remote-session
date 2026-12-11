@@ -9,6 +9,13 @@ dflt=""
 tm() { case ${1:-} in
     kill-server) fail "remote-session never ends a tmux server" ;;
     kill-session) [[ " $* " == *" -t ="* && " $* " != *" -a "* ]] || fail "remote-session ends only the one session it names, by its exact name" ;;
+    if-shell)
+      local marked='^#\{==:#\{@rs_cli\}/#\{pid\}/#\{session_id\}/#\{session_created\},codex/([0-9]+)/([\$][0-9]+)/([0-9]+)\}$'
+      local early='^#\{==:#\{pid\}/#\{session_id\}/#\{session_created\},([0-9]+)/([\$][0-9]+)/([0-9]+)\}$'
+      [[ $# = 7 && $2 = -F && $3 = -t && $4 =~ ^\$[0-9]+$ && $6 = "kill-session -t $4" && -z $7 ]] || fail "refused conditional tmux termination"
+      if [[ $5 =~ $marked ]] || [[ $5 =~ $early ]]; then
+        [ "${BASH_REMATCH[2]}" = "$4" ] || fail "conditional tmux identity differs from its target"
+      else fail "refused conditional tmux identity"; fi ;;
   esac; if [ -n "${dflt:-}" ]; then env -u TMUX tmux -u "$@"; else tmux -u ${SOCK:+-L "$SOCK"} "$@"; fi; }
 # bounded <seconds> <program> [args...]: run a program (never a builtin or a shell function: timeout and env both run only
 # programs) under timeout where this host has it, else as it is. It keeps a variable out of command position, which start's
@@ -48,7 +55,9 @@ start_left() {
   # a fail with the typing lock held (a fail in put) releases it now, so nothing the EXIT trap would do follows the line
   [ -z "${TLOCK:-}" ] || type_unlock
   local v=none
-  if [ -n "$MADE" ] && tm has-session -t "=$MADE" 2>/dev/null; then
+  if [ -n "$MADE" ] && [ "${cli:-}" = codex ]; then
+    [ -n "${CODEX_CREATED:-}" ] && codex_end "${CODEX_NAME:-${S#rs-}}" "$CODEX_CREATED" start || v=running
+  elif [ -n "$MADE" ] && tm has-session -t "=$MADE" 2>/dev/null; then
     tm kill-session -t "=$MADE" >/dev/null 2>&1
     ! tm has-session -t "=$MADE" 2>/dev/null || v=running
   fi
@@ -113,24 +122,36 @@ no_other() {
 }
 # list_all: the sessions, one a line with its state; cloud records last
 list_all() {
-  local f n
-  if [ -n "${ALSO:-}" ]; then list_servers; else
-    { tm ls -F '#{session_name}' 2>/dev/null || true; } | sed -n 's/^rs-//p' | while read -r n; do sess "$n"; echo "$n $(state)"; done
+  local f n failed=0
+  if [ -n "${ALSO:-}" ]; then list_servers || failed=5; else
+    { tm ls -F '#{session_name}' 2>/dev/null || true; } | sed -n 's/^rs-//p' | (
+      failed=0
+      while read -r n; do sess "$n"; codex_list_line "$n" || failed=5; done
+      return "$failed"
+    ) || failed=5
     # ours on the default server, from before the socket was set (sess moves to that server for each)
     if [ -n "$SOCK" ]; then
-      { env -u TMUX tmux -u ls -F '#{session_name}' 2>/dev/null || true; } | sed -n 's/^rs-//p' | while read -r n; do
-        on_default "rs-$n" && ( sess "$n"; echo "$n $(state) (default socket)" ); done
+      { env -u TMUX tmux -u ls -F '#{session_name}' 2>/dev/null || true; } | sed -n 's/^rs-//p' | (
+        failed=0
+        while read -r n; do
+          if on_default "rs-$n"; then ( sess "$n"; codex_list_line "$n" '(default socket)' ) || failed=5; fi
+        done
+        return "$failed"
+      ) || failed=5
     fi
     # sessions started with --tmux-name: a marker per name, listed when its tmux session is up
-    for f in "$STATE"/*.plain; do [ -f "$f" ] || continue; n=$(basename "$f" .plain)
-      plain_ours "$n" && { sess "$n"; echo "$n $(state)"; }; done
+    for f in "$STATE"/*.plain; do
+      [ -f "$f" ] || continue; n=$(basename "$f" .plain)
+      if plain_ours "$n"; then sess "$n"; codex_list_line "$n" || failed=5; fi
+    done
   fi
-  for f in "$STATE"/*.cloud; do [ -f "$f" ] && echo "$(basename "$f" .cloud) cloud $(cut -d' ' -f2 "$f")"; done; true
+  for f in "$STATE"/*.cloud; do [ -f "$f" ] && echo "$(basename "$f" .cloud) cloud $(cut -d' ' -f2 "$f")"; done
+  return "$failed"
 }
 # list_servers: each server's sessions with its socket's name. The chosen server shows every rs- session, as before; the others
 # only those remote-session started. A server reached by two names is read once
 list_servers() {
-  local srv panes p s idc start n want seen=" " chosen=1
+  local srv panes p s idc start n want seen=" " chosen=1 failed=0
   while IFS= read -r srv; do
     panes=$(panes_of "$srv" | awk -F'\t' '!x[$1]++') || panes=""
     p=$(awk -F'\t' 'NR == 1 { print $3 }' <<<"$panes")
@@ -141,12 +162,14 @@ list_servers() {
         if [ -n "$want" ] && [ "$want" = "$idc" ]; then n=$s
         elif [[ $s == rs-* ]] && { [ -n "$chosen" ] || { [ -f "$STATE/${s#rs-}.events" ] && [[ $start == *'unset $(env | awk'* ]]; }; }; then n=${s#rs-}
         else continue; fi
-        ( use_server "$srv"; S=$s; EV=$STATE/$n.events; echo "$n $(state) (${p##*/} socket)" ) </dev/null
+        ( use_server "$srv"; S=$s; EV=$STATE/$n.events; codex_list_line "$n" "(${p##*/} socket)" ) </dev/null || failed=5
       done <<<"$panes"
     fi
     chosen=""
   done < <(servers)
+  return "$failed"
 }
+
 # A cloud session is a record, not a tmux session: $CF holds "<session id> <url> <dir>".
 cloud_url() { cut -d' ' -f2 "$CF"; }
 no_cloud() { [ -f "$CF" ] && fail "$1 is a cloud session ($(cloud_url)); there is no API to $2 it, so read its results from git or the page"; return 0; }

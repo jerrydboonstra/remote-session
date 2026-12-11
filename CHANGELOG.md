@@ -1,5 +1,17 @@
 # remote-session changelog
 
+## 0.5.35 (2026-12-11)
+
+### Codex
+
+- `start --cli codex` starts an interactive Codex session in tmux, on a host with Codex installed and signed in. `--mode` is `auto`, `default` or `plan`; `--model`, `--effort`, `--add-dir` (up to eight) and `--network` are optional.
+- `screen`, `list` and `stop` work with Codex sessions. `idle`, `send`, `clear`, `rc`, `approve`, `deny` and a named `reload` refuse them without typing anything, and `preflight` still checks Claude only.
+- `capabilities` lists `cli-codex`. Claude sessions start exactly as before.
+
+### Docs
+
+- The README leads with one agent running other sessions, with review as the first use, groups the commands by phase, and lists the features in place of the command table. It also links tackroom, which is public now.
+
 ## 0.5.34 (2026-12-05)
 
 No change in behaviour: a test guard now checks every way `start` can exit.

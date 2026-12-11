@@ -444,6 +444,12 @@ TMKILL = {'kill-server', 'kill-session'}
 # a tm call is plain when its first word is an unquoted subcommand (no option, no quote) that is not a kill, and no argument
 # is or ends in ; (tmux's own command separator, \; on a shell line). Any other tm call counts as reaching fail
 def tm_plain(args): return arg1(args) is not None and not arg1(args).startswith('-') and arg1(args) not in TMKILL and not any(a.endswith(';') for a, q in args)
+def creation(args, own):
+    return (own == 'codex_create' and arg1(args) == ('new-' 'session')
+            # This lexer discards quoted contents; the target is one quoted argument.
+            and [a for a, q in args][-5:] == ['set-option', '-t', '', '@rs_cli', 'codex']
+            and args[-3][1]
+            and sum(a.endswith(';') for a, q in args) == 1)
 EX = {e[4] for e in events if e[0] == 'cmd' and e[1] == 'exit' and e[4] in funcs and not exit_ok(e[7])}
 Fs = {'fail', 'busy_typing'} | EX
 Fs |= {e[4] for e in events if e[0] == 'cmd' and e[1] == 'tm' and e[4] in funcs and e[4] != 'tm' and not tm_plain(e[7])}
@@ -464,7 +470,7 @@ for kind, w, p, line, own, sub, pipes, args in events:
     if own not in path_owners: continue
     text = src_line(p, line)[:120]
     called = kind == 'hword' or kind == 'cmd'   # a command, or a command in a here-document's $( ); never argument text
-    if called and (w in Fs or w == 'tm' and (kind == 'hword' or not tm_plain(args) or arg1(args) not in ROUTED)) and (sub or any(x['piped'] for x in pipes)):
+    if called and (w in Fs or w == 'tm' and not creation(args, own) and (kind == 'hword' or not tm_plain(args) or arg1(args) not in ROUTED)) and (sub or any(x['piped'] for x in pipes)):
         out.append('subshell %s: %s: %s' % (w, at(p, line), text))
     if kind == 'cmd' and w in REFUSED:
         out.append('refused %s: %s: %s, which the guard does not follow: %s' % (own, at(p, line), w, text))

@@ -8,7 +8,7 @@ Every command acts on a session by its name, a lowercase slug such as `review-1`
 
 | Command | What it does |
 |---|---|
-| `start <name> <dir> --mode P [--model M] [<prompt>]` | Starts a Claude Code session in `<dir>`, inside tmux (a terminal program that keeps a session running after you disconnect). `--mode` is required: nothing picks a permission mode for you. |
+| `start <name> <dir> --mode P [--cli CLI] [--model M] [<prompt>]` | Starts a Claude Code session (default), or opt-in Codex, in `<dir>`, inside tmux (a terminal program that keeps a session running after you disconnect). `--mode` is required: nothing picks a permission mode for you. |
 | `send <name> <text>` | Types a message into the session. A session that is busy queues it. Use `-` as the text to read the message from standard input. |
 | `idle <name>` | Prints the session's state and exits with a code for it (see below). |
 | `screen <name> [--lines N]` | Prints what the session shows on its screen. |
@@ -125,3 +125,9 @@ Cat Herder is an orchestrator, a program that runs a team of Claude Code session
 - It ends a session with `stop`.
 
 Because the launcher is one command with fixed exit codes, the orchestrator needs no knowledge of tmux, ssh or Claude Code's screens. Any other tool can do the same.
+
+## Codex launch support
+
+Check for `cli-codex` in `capabilities` before passing `--cli codex`. Start takes `--effort E`, up to eight `--add-dir PATH` flags and `--network`; extra directories and network require a writable mode. [Codex start options](../skills/remote-session/sections/start-options.md#codex-starts) gives the full contract. A successful start with a prompt confirms delivery while the turn may still be busy.
+
+Use `screen`, `list` and `stop` for Codex. Until later support ships, `idle`, `send`, `clear`, `rc`, `approve`, `deny` and named `reload` exit 5 with `<name> is a Codex session; <command> doesn't support Codex yet`, without typing. `list` says `codex` or `exited`, and `preflight` remains a Claude check.
