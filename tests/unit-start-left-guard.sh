@@ -12,8 +12,8 @@ set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 rs_tmpdir
 # the functions that exit non-zero by themselves and start never reaches: clear --save's two refusals (save_top, save_whole),
-# clean's keep, rc's rc_switch and send's send_into
-OFFPATH='save_top save_whole keep rc_switch send_into'
+# clean's keep, rc's rc_switch, send's send_into and the Codex idle command's codex_idle
+OFFPATH='save_top save_whole keep rc_switch send_into codex_idle codex_send'
 
 # exits <file>...: "<file>:<line>:f:<function>" or "<file>:<line>:c:<case label>" for each shell exit that isn't `exit 0`: a
 # non-zero or variable code, or a bare `exit` where a command starts (it keeps the last status). Quotes are taken out (an awk program's own exit,

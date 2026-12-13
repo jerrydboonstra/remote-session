@@ -289,6 +289,8 @@ RUNS=${REMOTE_SESSION_RUNS:-$HOME/runs}
 # every session's records; start_dir_ok refuses it, anything below it and anything above it, so no session runs there
 STATE=$HOME/.local/state/remote-session
 say() { echo "$*"; }
+# utf8_count: count UTF-8 code points on stdin without relying on the host's locale.
+utf8_count() { LC_ALL=C tr -d '\200-\277' | wc -c | tr -d ' '; }
 fail() { echo "remote-session: $*" >&2; start_left; exit 5; }
 # start's outcome contract: MADE is the tmux session this start made (new_pane sets it). On any failed start, start_left (from
 # fail and busy_typing) stops that session if it is still up, then ends stderr with one line: start-left: none (no session this
@@ -646,15 +648,16 @@ pane_footer() {
     t != "" { l = $0 } END { print l }'
 }
 # dialog_open: any dialog (/help, a menu, a permission prompt) that Escape would close. A dialog replaces the prompt box,
-# so its hint, "Esc to cancel" or "Esc to close", is the pane's footer (pane_footer: without it, the dialog's own lines between the last two
+# so its hint, "Esc to cancel" or "Esc to close" (lowercase "esc" in 2.1.346), is the pane's footer (pane_footer: without it, the dialog's own lines between the last two
 # borders read as a draft); the same words quoted in the transcript above the prompt box are not a dialog. /remote-control's menu is one too:
-# its hint is "Esc to continue" (or "Esc to close", 2.1.327), which rc_menu_open reads
-# debt: the footer's placement was read from Claude Code 2.1.317 screens ("Esc to cancel") and 2.1.327's /help ("Esc to close"), tests/fixtures-dialog; upgrade: remote-session-state-redesign
+# its hint is "Esc to continue" (or "Esc to close", 2.1.327; lowercase "esc" in 2.1.346), which rc_menu_open reads
+# debt: the footer's placement was read from Claude Code 2.1.317 ("Esc to cancel"), 2.1.327 ("Esc to close") and 2.1.346 (lowercase "esc") screens, tests/fixtures-dialog; upgrade: remote-session-state-redesign
 # tests/live.sh keeps its own copy of the footer words (it can't call dialog_open); tests/unit-dialog-footers.sh fails when they differ
-dialog_open() { pane | pane_footer | grep -qE 'Esc to (cancel|close)' || rc_menu_open; }
+dialog_open() { pane | pane_footer | grep -qE '[Ee]sc to (cancel|close)' || rc_menu_open; }
 # idle_or_dialog: the word for a finished turn: idle, or dialog when one is open on top of it
 idle_or_dialog() { if dialog_open; then echo dialog; else echo idle; fi; }
-at_prompt() { local p; p=$(pane); grep -qE '1\. Yes' <<<"$p" && grep -q 'Esc to cancel' <<<"$p"; }
+# at_prompt: a Yes option plus a cancel hint in the pane's footer; quoted hints above the prompt box do not count.
+at_prompt() { local p; p=$(pane); grep -qE '1\. Yes' <<<"$p" && pane_footer <<<"$p" | grep -q '[Ee]sc to cancel'; }
 # pf_fix onboarding|trust: the fix preflight adds to that FAIL line; it reads preflight's tr, own and home. --home changes
 # only HOME, so for another home a plain claude would write the caller's own config
 pf_fix() {
@@ -1008,7 +1011,10 @@ codex_processes() {
     owner=$server/$id/$created
   fi
   codex_valid_owner "$owner" || return 1
-  codex_snapshot "$owner" | cut -f1
+  local snapshot
+  snapshot=$(codex_snapshot "$owner") || return 1
+  [ -n "$snapshot" ] || return 1
+  cut -f1 <<<"$snapshot"
 }
 codex_identity() {
   LC_ALL=C TZ=UTC ps -p "$1" -o stat= -o lstart= 2>/dev/null |
@@ -1066,11 +1072,17 @@ codex_gate() {
   [ "$rc" = 0 ] || fail "$n: session kind couldn't be read"
   case $cmd in
     screen) return 0 ;;
+    idle)
+      SOCK=$(sed -n '1p' <<<"$route"); dflt=$(sed -n '2p' <<<"$route"); S=$(sed -n '3p' <<<"$route")
+      codex_idle "${2:-}"; exit 0 ;;
+    send)
+      SOCK=$(sed -n '1p' <<<"$route"); dflt=$(sed -n '2p' <<<"$route"); S=$(sed -n '3p' <<<"$route")
+      codex_send "$n" "${2:-}" ;;
     stop)
       SOCK=$(sed -n '1p' <<<"$route"); dflt=$(sed -n '2p' <<<"$route"); S=$(sed -n '3p' <<<"$route"); owner=$(sed -n '4p' <<<"$route")
       codex_end "$n" "$owner" stop || fail "$n: Codex session was not ended"
       say "stopped $n (codex session ended)"; exit 0 ;;
-    idle|send|clear|rc|approve|deny|reload) fail "$n is a Codex session; $cmd doesn't support Codex yet" ;;
+    clear|rc|approve|deny|reload) fail "$n is a Codex session; $cmd doesn't support Codex yet" ;;
   esac
 }
 codex_list_state() {
@@ -1082,29 +1094,78 @@ codex_list_state() {
     if codex_alive; then echo codex; else echo exited; fi
   else state; fi
 }
+# 0: Codex found; 1: a readable process list has no Codex; 2: the probe could not answer.
 codex_alive() {
-  local pid comm args
+  local pid comm args pids again uncertain=''
+  pids=$(codex_processes) || return 2
+  [ -n "$pids" ] || return 2
   while IFS= read -r pid; do
-    comm=$(ps -p "$pid" -o comm= 2>/dev/null) || continue
+    [[ $pid =~ ^[0-9]+$ ]] || return 2
+    if ! comm=$(ps -p "$pid" -o comm= 2>/dev/null) || [ -z "$comm" ]; then
+      again=$(codex_processes) || return 2
+      [ -n "$again" ] || return 2
+      # A process can end between the snapshot and its detail read. Only a readable new list proves that.
+      if grep -qxF "$pid" <<<"$again"; then uncertain=1; fi
+      continue
+    fi
     case ${comm##*/} in
       codex) return 0 ;;
-      node) args=$(ps -p "$pid" -o args= 2>/dev/null) || continue
+      node)
+        if ! args=$(ps -p "$pid" -o args= 2>/dev/null) || [ -z "$args" ]; then
+          again=$(codex_processes) || return 2
+          [ -n "$again" ] || return 2
+          if grep -qxF "$pid" <<<"$again"; then uncertain=1; fi
+          continue
+        fi
         [[ $args =~ (^|[/[:space:]])codex([/[:space:].-]|$) ]] && return 0 ;;
     esac
-  done < <(codex_processes)
+  done <<<"$pids"
+  [ -z "$uncertain" ] || return 2
   return 1
 }
 
-# Prints only the fields this adapter consumes. A status below the LAST › distinguishes a composer from a menu,
-# even when the draft itself quotes menu hints. Wrapping can put the folder on a later status line.
+codex_idle_read() {
+  local p alive=0
+  codex_alive || alive=$?
+  case $alive in
+    1) echo exited; return 0 ;;
+    0) ;;
+    *) echo "remote-session: $S: Codex processes couldn't be read" >&2; return 5 ;;
+  esac
+  p=$(pane) || { echo "remote-session: $S: Codex screen couldn't be read" >&2; return 5; }
+  codex_screen <<<"$p"
+}
+codex_ready_read() {
+  local kind
+  kind=$(codex_idle_read) || return 5
+  if [ "$kind" = ready ]; then
+    sleep 0.5 # hold: a second ready reading keeps the first draw of a turn from looking idle.
+    kind=$(codex_idle_read) || return 5
+  fi
+  printf '%s\n' "$kind"
+}
+codex_idle() {
+  local why=${1:-} kind word rc
+  kind=$(codex_ready_read) || exit 5
+  case $kind in
+    ready) word=idle; rc=0 ;; busy) word=busy; rc=1 ;; approval) word=permission; rc=2 ;;
+    exited) word=exited; rc=3 ;; typed) word=typed; rc=6 ;; *) word=dialog; rc=9 ;;
+  esac
+  echo "$word"
+  [ "$why" != why ] || echo "source: screen, $kind"
+  exit "$rc"
+}
+
+# One set of bounds for state, composer text and the conversation above it. A tall draft can hide the status.
 codex_screen() {
-  awk '
+  awk -v mode="${1:-}" '
+    function rule(s) { return s ~ /^[[:space:]]*(─|━)(─|━)*[[:space:]]*$/ }
     { lines[NR]=$0; if ($0 ~ /^›/) mark=NR; if ($0 !~ /^[[:space:]]*$/) last=NR }
     END {
-      status=""; for (i=mark+1; mark && i<=NR; i++) status=status " " lines[i]
       all=""; for (i=1;i<=NR;i++) all=all "\n" lines[i]
       # A last-line key hint establishes a menu before status-like words in quoted commands can count.
       if (lines[last] ~ /[Pp]ress enter to confirm or esc to cancel|enter (confirm|continue) · esc (skip|cancel)/) {
+        if (mode == "--composer" || mode == "--conversation") exit
         if (all ~ /Hooks need review/ && all ~ /3\. Continue without trusting/) print "hooks"
         else if (all ~ /Trust this folder\?/) print "trust"
         else if (all ~ /Choose how you want to use Codex\./) print "login"
@@ -1113,12 +1174,45 @@ codex_screen() {
         else print "unknown"
         exit
       }
-      composer = mark && status ~ /[[:alnum:]][[:alnum:]._-]*.*·[[:space:]]*[~\/]/
-      if (composer) {
-        if (lines[mark] != "› Ask Codex to do anything") { print "typed"; exit }
-        busy=0; for (i=1;i<mark;i++) if (lines[i] ~ /esc to interrupt/) busy=1
-        print busy ? "busy" : "ready"; exit
+      top=mark>1 && rule(lines[mark-1]); bottom=0; status=0
+      for (i=mark+1; mark && i<=NR; i++) if (rule(lines[i])) bottom=i
+      for (i=(bottom ? bottom+1 : mark+1); mark && i<=NR; i++) {
+        if (lines[i] ~ /[[:alnum:]][[:alnum:]._-]*.*·[[:space:]]*[~\/]/) status=i
+        else if (lines[i] ~ /^[[:space:]]*[[:alnum:]][[:alnum:]._-]*[[:space:]]/ && lines[i+1] ~ /^[[:space:]]*·[[:space:]]*[~\/]/) status=i
       }
+      composer = mark && (status || (top && bottom))
+      if (composer) {
+        end=bottom ? bottom-1 : status-1; body=""
+        for (i=mark; i<=end; i++) {
+          line=lines[i]
+          if (i==mark) sub(/^› ?/, "", line); else sub(/^  /, "", line)
+          if (line !~ /^[[:space:]]*$/) body=body (body=="" ? "" : "\n") line
+        }
+        empty = body=="" || body=="Ask Codex to do anything"
+        typed = !empty || !status
+        if (mode == "--composer") { print empty ? "" : body; exit }
+        if (mode == "--conversation") {
+          end=top ? mark-2 : mark-1
+          for (i=1; i<=end; i++) print lines[i]
+          exit
+        }
+        if (mode == "--draft" && typed) { print "typed"; exit }
+        busy=0; count=0
+        for (i=mark-1; i>0 && count<6; i--) {
+          line=lines[i]
+          if (line ~ /^[[:space:]-]*$/ || rule(line)) continue
+          count++
+          # A bullet/banner delimiter accepts any elapsed form; unfamiliar numeric brackets fail toward busy.
+          if (line ~ /^[[:space:]]*•/ && line ~ /\(.*•[[:space:]]*esc to interrupt\)|\[.*•[[:space:]]*esc to interrupt\]/) busy=1
+          if (line ~ /\([^()]*[0-9][^()]*esc to interrupt[^()]*\)|\[[^][]*[0-9][^][]*esc to interrupt[^][]*\]/) busy=1
+          if (count == 1 && line ~ /^[[:space:]]*•.*…[[:space:]]*$/) busy=1
+        }
+        # Only the last key-hint line can be the early-turn footer, never a model/folder/title line.
+        if (last>mark && lines[last] ~ /^[[:space:]]*(← for agents ·[[:space:]]*)?esc to interrupt([[:space:]]*·|[[:space:]]*$)/) busy=1
+        for (i=bottom+1; bottom && i<=NR; i++) if (lines[i] ~ /^[[:space:]]*tab to queue message[[:space:]]*$/) busy=1
+        print busy ? "busy" : (typed ? "typed" : "ready"); exit
+      }
+      if (mode == "--composer" || mode == "--conversation") exit
       if (all ~ /Hooks need review/ && all ~ /3\. Continue without trusting/) print "hooks"
       else if (all ~ /Trust this folder\?/) print "trust"
       else if (all ~ /Choose how you want to use Codex\./) print "login"
@@ -1162,16 +1256,150 @@ codex_wait() {
 
 codex_millis() { python3 -c 'import time; print(time.monotonic_ns() // 1000000)'; }
 
-codex_prompt() {
-  local n=$1 p kind start now entered="" retried="" sent_at=0 drawn=""
-  type_lock codex-start || busy_typing
+# A resize during a capture disables comparisons with the baseline; busy and approval remain independent proof.
+codex_frame() {
+  local before after
+  before=$(tm display-message -p -t "${PT:-=$S:}" '#{pane_width}x#{pane_height}' 2>/dev/null) || before=''
+  CODEX_FRAME=$(pane) || return 1
+  after=$(tm display-message -p -t "${PT:-=$S:}" '#{pane_width}x#{pane_height}' 2>/dev/null) || after=''
+  CODEX_SIZE=''
+  if [ "$before" = "$after" ] && [[ $after =~ ^[0-9]+x[0-9]+$ ]]; then CODEX_SIZE=$after; fi
+}
+
+# No prompt or screen is saved. NUL separates fields after send has rejected control bytes.
+codex_sent() {
+  local message=$1 before=$2 after=$3 before_size=$4 after_size=$5 old new
+  case $(codex_screen <<<"$after") in ready|typed|busy) ;; *) return 1 ;; esac
+  [ -z "$(codex_screen --composer <<<"$after")" ] || return 1
+  old=$(codex_screen --conversation <<<"$before")
+  new=$(codex_screen --conversation <<<"$after")
+  printf '%s\0%s\0%s\0%s\0%s' "$message" "$old" "$new" "$before_size" "$after_size" | python3 -c '
+import re, sys, unicodedata
+message, old, new, old_size, new_size = sys.stdin.buffer.read().decode().split("\0")
+if old_size != new_size or not re.fullmatch(r"[0-9]+x[0-9]+", new_size):
+    sys.exit(1)
+width = int(new_size.split("x")[0])
+first = next((line.strip() for line in message.splitlines() if line.strip()), "")
+def cells(text):
+    return sum(0 if unicodedata.combining(c) or unicodedata.category(c) == "Cf" else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+def matches(line):
+    if not line.startswith("›"):
+        return False
+    text = line[1:].strip()
+    if not text:
+        return False
+    short = re.fullmatch(r"\[Pasted Content ([0-9]+) chars\]", text)
+    if short:
+        return int(short[1]) == len(message)
+    if text == first:
+        return True
+    if not first.startswith(text):
+        return False
+    rest = first[len(text):]
+    if cells("› " + text) >= width:
+        return True
+    word = re.match(r"\s+(\S+)", rest)
+    return bool(word and cells("› " + text + " " + word[1]) > width)
+previous = old.splitlines()
+current = new.splitlines()
+sent = [line for line in current if line.startswith("›")]
+if not sent or not matches(sent[-1]) or sum(map(matches, current)) <= sum(map(matches, previous)):
+    sys.exit(1)
+head = [line for line in previous if line.strip()][:2]
+compact = lambda text: "".join(text.split())
+if len(head) == 2 and compact(new).find(compact("".join(head)), 1) >= 0:
+    sys.exit(1)
+sys.exit(0)
+'
+}
+
+codex_owned() {
+  local body=$1 message=$2
+  [[ $body =~ ^\[Pasted\ Content\ [0-9]+\ chars\]$ ]] && return 0
+  body=$(printf %s "$body" | tr -d '[:space:]')
+  message=$(printf %s "$message" | tr -d '[:space:]')
+  [ -n "$body" ] && [[ $message == *"$body"* ]] && return 0
+  return 1
+}
+
+# A clipped draft can look like an approval: a confirmation hint anywhere in our input makes that proof ambiguous.
+codex_approval_safe() {
+  local message=${1//[[:space:]]/}
+  [[ $message == *[Pp]ressentertoconfirmoresctocancel* ]] && return 1
+  return 0
+}
+
+codex_send() {
+  local n=$1 prompt=$2 first blanks clean kind body count rc=0 baseline size
+  blanks=${prompt%%[![:space:]]*}; first=${prompt#"$blanks"}
+  clean=${prompt//$'\n'/}; clean=${clean//$'\t'/}
+  if [ -z "$first" ] || [[ $first = /* || $first = !* || $clean == *[[:cntrl:]]* ]]; then
+    echo 'remote-session: Codex send requires plain text, without a leading / or ! or control characters other than newline and tab' >&2
+    exit 64
+  fi
+  type_lock codex-send || busy_typing
+  kind=$(codex_ready_read) || exit 5
+  if [ "$kind" = ready ] || [ "$kind" = typed ]; then
+    codex_frame || fail "$n: Codex screen couldn't be read"
+    kind=$(codex_screen <<<"$CODEX_FRAME")
+  fi
+  case $kind in
+    ready) ;;
+    busy) fail "$n is busy; wait for idle, then send" ;;
+    approval) fail "$n is at a permission prompt; read the screen before sending" ;;
+    typed)
+      body=$(codex_screen --composer <<<"$CODEX_FRAME"); count=$(printf %s "$body" | utf8_count)
+      if [[ $body =~ ^\[Pasted\ Content\ ([0-9]+)\ chars\]$ ]]; then count=${BASH_REMATCH[1]}; fi
+      fail "$n has a draft in its prompt box ($count characters); nothing was sent" ;;
+    exited) fail "$n has exited; nothing was sent" ;;
+    *) echo "remote-session: $n has a dialog or unknown screen; read it before sending" >&2; exit 9 ;;
+  esac
+  baseline=$CODEX_FRAME; size=$CODEX_SIZE
+  codex_type "$n" send "$baseline" "$size" || rc=$?
+  exit "$rc"
+}
+
+codex_type() {
+  local n=$1 delivery=${2:-start} baseline=${3:-} size=${4:-} p kind start now entered="" retried="" sent_at=0 drawn="" body='' have_drawn='' alive
+  if [ "$delivery" = start ]; then type_lock codex-start || busy_typing; fi
   put "$prompt"
   start=$(codex_millis)
   # hold: Codex requires at least 0.3 seconds between the bracketed paste and Enter.
   sleep 0.3
   while :; do
-    p=$(pane); kind=$(codex_screen <<<"$p"); now=$(codex_millis)
-    if [ -z "$drawn" ]; then
+    if [ "$delivery" = send ]; then
+      alive=0; codex_alive || alive=$?
+      if [ "$alive" = 1 ]; then echo 'remote-session: codex exited before the message was confirmed' >&2; return 5; fi
+      if [ "$alive" != 0 ]; then echo "remote-session: $n: Codex processes couldn't be read" >&2; return 5; fi
+      codex_frame || { echo "remote-session: $n: Codex screen couldn't be read" >&2; return 5; }
+      p=$CODEX_FRAME; kind=$(codex_screen <<<"$p"); body=$(codex_screen --composer <<<"$p")
+    else p=$(pane); kind=$(codex_screen --draft <<<"$p"); fi
+    now=$(codex_millis)
+    if [ "$delivery" = send ]; then
+      if [ -z "$entered" ]; then
+        if [ "$kind" = typed ] && codex_owned "$body" "$prompt"; then
+          drawn=$body; have_drawn=1
+          tm send-keys -t "${PT:-=$S:}" Enter; entered=1; sent_at=$now
+        fi
+      else
+        if { [ "$kind" = approval ] && codex_approval_safe "$prompt"; } || { [ "$kind" = busy ] && [ -z "$body" ]; } || codex_sent "$prompt" "$baseline" "$p" "$size" "$CODEX_SIZE"; then
+          say "sent the message"; return 0
+        fi
+        if [ "$kind" = typed ] && [ "$body" = "$drawn" ] && [ -z "$retried" ] && [ "$((now - sent_at))" -ge 2000 ]; then
+          tm send-keys -t "${PT:-=$S:}" Enter; retried=1
+        fi
+      fi
+      if [ "$((now-start))" -ge 20000 ]; then
+        if [ -n "$have_drawn" ] && [ "$body" = "$drawn" ]; then
+          echo 'remote-session: not confirmed: the text is still in the box' >&2
+        elif { [ "$kind" = typed ] || [ "$kind" = busy ]; } && codex_owned "$body" "$prompt" && { [ -z "$have_drawn" ] || ! [[ $body =~ ^\[Pasted\ Content\ [0-9]+\ chars\]$ ]]; }; then
+          echo 'remote-session: not confirmed: the text is still in the box' >&2
+        elif [ "$kind" = ready ] || { [ "$kind" = busy ] && [ -z "$body" ]; }; then
+          echo 'remote-session: not confirmed: the box is empty; read the screen before sending again' >&2
+        else echo 'remote-session: not confirmed: the screen shows something else; read it before sending again' >&2; fi
+        return 5
+      fi
+    elif [ -z "$drawn" ]; then
       if [ "$kind" = typed ]; then
         drawn=1; tm send-keys -t "${PT:-=$S:}" Enter; entered=1; sent_at=$now
         type_unlock
@@ -1181,16 +1409,19 @@ codex_prompt() {
       if [ "$kind" = typed ] && [ -z "$retried" ] && [ "$((now - sent_at))" -ge 2000 ]; then
         type_lock codex-start || busy_typing
         # Re-read under the lock: an approval that replaced the draft must never get an Enter.
-        p=$(pane); kind=$(codex_screen <<<"$p")
+        p=$(pane); kind=$(codex_screen --draft <<<"$p")
         [ "$kind" != typed ] || tm send-keys -t "${PT:-=$S:}" Enter
         type_unlock; retried=1
       fi
     fi
-    [ "$((now - start))" -lt 20000 ] || { type_unlock; fail "codex prompt was not confirmed in 20s"; }
-    codex_alive || { type_unlock; fail "codex exited before confirming the prompt"; }
+    if [ "$delivery" = start ]; then
+      [ "$((now - start))" -lt 20000 ] || { type_unlock; fail "codex prompt was not confirmed in 20s"; }
+      codex_alive || { type_unlock; fail "codex exited before confirming the prompt"; }
+    fi
     sleep 0.1
   done
 }
+codex_prompt() { codex_type "$1" start; }
 
 codex_start() {
   local status=0
@@ -1421,7 +1652,7 @@ rc_disconnected_line() { pane | LC_ALL=C awk '{ gsub(/\302\240/, " ") } /^  ⎿ 
 # rc_menu_open: /remote-control's menu is on the screen (Disconnect this session, Show QR code, Continue; it ends "Esc to continue"
 # or, as 2.1.327 draws it, "Esc to close"). Like dialog_open it reads where Claude Code draws it: the pane's footer (pane_footer) says "Esc to continue" or "Esc to close"
 # and the pane shows "Disconnect this session", so the menu's words quoted in the transcript above the prompt box do not count
-rc_menu_open() { local p; p=$(pane); grep -q 'Disconnect this session' <<<"$p" && pane_footer <<<"$p" | grep -qE 'Esc to (continue|close)'; }
+rc_menu_open() { local p; p=$(pane); grep -q 'Disconnect this session' <<<"$p" && pane_footer <<<"$p" | grep -qE '[Ee]sc to (continue|close)'; }
 # rc_selected: the menu line the pointer is on, without the pointer ("Continue", "Disconnect this session"), or nothing
 rc_selected() {
   pane | LC_ALL=C awk '/^ +❯ (Disconnect this session|Show QR code|Continue)/ { sub(/^ +❯ /, ""); sub(/ {2,}.*$/, ""); print; exit }'
@@ -2120,7 +2351,7 @@ clear)
   first=$(draft_seen "$h0"); age=$(( $(date +%s) - first ))
   [ "$age" -ge "$older" ] || { say "draft too new (${age}s)"; exit 6; }
   [ -z "$save" ] || save_whole "$draft"
-  n=$(printf %s "$draft" | wc -m | tr -d ' ')
+  n=$(printf %s "$draft" | utf8_count)
   # encoded before any key is sent: a draft that can't be handed to the caller stays in the box
   b64=""
   [ -z "$save" ] || { b64=$(printf %s "$draft" | base64 | tr -d '\n') && [ -n "$b64" ]; } || fail "$1: couldn't encode the draft to save it; left it in the box"

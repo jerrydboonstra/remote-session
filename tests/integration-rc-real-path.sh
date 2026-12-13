@@ -130,13 +130,13 @@ done
 echo continue > "$t/footer"; rm -f "$st/s.rc"; : > "$t/seen"; setfake "on menu"
 want "menu open: rc off" "Remote Control is off (its menu was open)" 0 rc s off
 rs screen s
-grep -q 'Remote Control disconnected' <<<"$out" && ! grep -q 'Esc to' <<<"$out" && ok "menu open: the screen then shows the disconnected line and no menu" || bad "menu open: after rc off the screen is: $(grep -v '^[[:space:]]*$' <<<"$out" | tail -4 | tr '\n' '|')"
+grep -q 'Remote Control disconnected' <<<"$out" && ! grep -q '[Ee]sc to' <<<"$out" && ok "menu open: the screen then shows the disconnected line and no menu" || bad "menu open: after rc off the screen is: $(grep -v '^[[:space:]]*$' <<<"$out" | tail -4 | tr '\n' '|')"
 [ "$(rec)" = off ] && ok "menu open: the record is off" || bad "menu open: the record is $(rec)"
 want "menu open: rc state afterwards" "off" 1 rc s state
 rm -f "$st/s.rc"; setfake "on menu"
 want "menu open: rc on" "Remote Control is already on (its menu was open; closed it)" 0 rc s on
 rs screen s
-! grep -q 'Esc to' <<<"$out" && ok "menu open: rc on closed the menu" || bad "menu open: the menu is still open after rc on"
+! grep -q '[Ee]sc to' <<<"$out" && ok "menu open: rc on closed the menu" || bad "menu open: the menu is still open after rc on"
 
 echo "== the banner has scrolled away and the record is on (a record written by rc on)"
 rm -f "$st/s.rc"; setfake "off plain"

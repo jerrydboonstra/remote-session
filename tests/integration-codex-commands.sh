@@ -24,12 +24,16 @@ chmod +x "$t/bin/tmux"
 started demo
 mark=$(tmux show-option -v -t '=rs-demo:' @rs_cli 2>&1); mark_rc=$?
 [ "$mark_rc" = 0 ] && [ "$mark" = codex ] && ok 'kind lives in the tmux session' || bad "mark missing: $mark_rc: $(printf %q "$mark")"
-for cmd in idle send clear rc approve deny reload; do
-  args=(); case $cmd in send) args=(hello) ;; clear) args=(--older-than 0) ;; rc) args=(on) ;; esac
+for cmd in clear rc approve deny reload; do
+  args=(); case $cmd in clear) args=(--older-than 0) ;; rc) args=(on) ;; esac
   rs "$cmd" demo "${args[@]}"
   [ "$rc" = 5 ] && grep -qF "demo is a Codex session; $cmd doesn't support Codex yet" <<<"$out" && [ ! -e "$t/log/demo/keys" ] \
     && ok "$cmd refuses without typing" || bad "$cmd: $rc: $out"
 done
+before=$(ls -la "$state")
+rs idle demo --why
+[ "$rc" = 0 ] && [ "$out" = $'idle\nsource: screen, ready' ] && [ ! -e "$t/log/demo/keys" ] && [ "$(ls -la "$state")" = "$before" ] \
+  && ok 'Codex idle reads the screen without typing or state writes' || bad "idle: $rc: $out"
 rs screen demo
 [ "$rc" = 0 ] && grep -q 'Ask Codex to do anything' <<<"$out" && ok 'screen works' || bad "screen: $rc: $out"
 rs list
@@ -42,6 +46,11 @@ rs_wait_file "$t/log/other/pid"
 rs list
 grep -qx 'demo codex' <<<"$out" && ok 'list finds Codex in any pane' || bad "split list: $out"
 stopped demo
+started idlequit
+tmux respawn-pane -k -t '=rs-idlequit:' 'sleep 600'
+rs idle idlequit --why
+[ "$rc" = 3 ] && [ "$out" = $'exited\nsource: screen, exited' ] && ok 'quit Codex reads exited' || bad "idle exited: $rc: $out"
+stopped idlequit
 started respawn
 touch "$t/respawn"
 rs stop respawn
@@ -111,7 +120,7 @@ TMUX="$outer" REMOTE_SESSION_TMUX_SOCKET=absent rs stop unmarked
   && ok 'unmarked default-server stop keeps original behavior and routing' || bad "unmarked default: $rc: $out"
 rs_tmux_end outer; rs_tmux_end
 rs idle absent
-[[ $out == missing* ]] && [ "$rc" != 0 ] && ok 'idle with no server keeps original missing behavior' || bad "idle missing: $rc: $out"
+[ "$out" = missing ] && [ "$rc" = 4 ] && ok 'idle with no server keeps original missing behavior' || bad "idle missing: $rc: $out"
 rs stop absent
 [ "$rc" = 0 ] && grep -q 'was not running' <<<"$out" && ok 'second stop after last server ended works' || bad "no server: $rc: $out"
 printf 'demo https://example.invalid/session demo\n' > "$state/cloud.cloud"

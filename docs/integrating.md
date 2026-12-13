@@ -9,7 +9,7 @@ Every command acts on a session by its name, a lowercase slug such as `review-1`
 | Command | What it does |
 |---|---|
 | `start <name> <dir> --mode P [--cli CLI] [--model M] [<prompt>]` | Starts a Claude Code session (default), or opt-in Codex, in `<dir>`, inside tmux (a terminal program that keeps a session running after you disconnect). `--mode` is required: nothing picks a permission mode for you. |
-| `send <name> <text>` | Types a message into the session. A session that is busy queues it. Use `-` as the text to read the message from standard input. |
+| `send <name> <text>` | Types a message into the session. Claude queues while busy; this launcher refuses busy Codex sessions. Use `-` as the text to read the message from standard input. |
 | `idle <name>` | Prints the session's state and exits with a code for it (see below). |
 | `screen <name> [--lines N]` | Prints what the session shows on its screen. |
 | `approve <name>` and `deny <name>` | Answer a permission prompt. `approve` says yes, so use it only for a prompt a person has read and agreed to. |
@@ -29,7 +29,7 @@ A zero means the command did what you asked. The other codes are small and fixed
 |---|---|
 | 0 | ok |
 | 5 | Any other failure or refusal, a failed preflight check on the host, or a failed ssh call |
-| 64 | A bad argument or a missing one, refused before any ssh call |
+| 64 | A bad or missing argument; Codex plain-text validation runs on the host where the session kind is known |
 
 `idle` also uses its exit code to say what state the session is in:
 
@@ -130,4 +130,23 @@ Because the launcher is one command with fixed exit codes, the orchestrator need
 
 Check for `cli-codex` in `capabilities` before passing `--cli codex`. Start takes `--effort E`, up to eight `--add-dir PATH` flags and `--network`; extra directories and network require a writable mode. [Codex start options](../skills/remote-session/sections/start-options.md#codex-starts) gives the full contract. A successful start with a prompt confirms delivery while the turn may still be busy.
 
-Use `screen`, `list` and `stop` for Codex. Until later support ships, `idle`, `send`, `clear`, `rc`, `approve`, `deny` and named `reload` exit 5 with `<name> is a Codex session; <command> doesn't support Codex yet`, without typing. `list` says `codex` or `exited`, and `preflight` remains a Claude check.
+Use `send`, `idle`, `screen`, `list` and `stop` for Codex. `clear`, `rc`, `approve`, `deny` and named `reload` exit 5 with `<name> is a Codex session; <command> doesn't support Codex yet`, without typing. `list` says `codex` or `exited`, and `preflight` remains a Claude check.
+
+**Check for `codex-send` in `capabilities` before sending to Codex.** `remote-session send NAME TEXT` (or `-` for stdin) supports Claude Code and Codex. Claude can queue while busy; this launcher refuses busy Codex sessions by choice.
+
+A message too tall for the box in a narrow window may not go in; widen the window or send it shorter.
+
+The launcher pastes once and retries Enter once after two seconds only if the identical draft remains with no visible running turn.
+
+- **Exit 0:** The draft appears; after Enter, the screen shows busy with an empty box, an approval after a safe Enter, or a higher count of matching sent lines, with the pane size unchanged and no older top rows back.
+- **Exit 1:** Typing lock unavailable after 30 seconds.
+- **Exit 5:** Missing or exited session, permission prompt, existing draft, unreadable state, or unconfirmed 20 seconds after paste.
+- **Exit 9:** Dialog or unknown screen.
+- **Exit 64:** The Codex host rejects blank input, a first nonblank `/` or `!`, or controls besides newline and tab. Claude slash sends stay unchanged.
+- **Confirmation limits:** Send confirmation was checked only on Codex 0.174.0; other versions may return `not confirmed` (5), never a wrong 0. The launcher clears nothing and saves no file on uncertainty. Very fast answers can hide the sent line and busy interval; many short draft lines can hide their beginning. A message containing the approval key hint can resemble an approval menu. These can return `not confirmed` even when text went in. Read the screen before sending again.
+
+**Check for `codex-idle` in `capabilities` before using `idle` with Codex.**
+
+- **Words:** `idle` (0), `busy` (1), `permission` (2), `exited` (3), `missing` (4), `typed` (6), or `dialog` (9). Codex does not report `limit`.
+- **Dialog:** read the screen. A menu is open or the screen is unknown, and a turn may be running.
+- **Reading:** it sends no keys and writes no state files. A ready screen is checked again after 0.5 seconds. `--why` adds `source: screen, <reader word>`. A failed process or pane read exits 5 with a diagnostic and no state word.

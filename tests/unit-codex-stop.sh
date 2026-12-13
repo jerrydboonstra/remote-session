@@ -139,10 +139,11 @@ gate() {
   adapter
   cmd=idle NAME_RE='^[a-z0-9][a-z0-9-]{0,40}$'
   sess() { SOCK=default dflt=1 S=rs-demo; }
+  [ "$how" != marked ] || cmd=clear
   case $how in missing) current='other|codex|700|$4|1800' ;; unmarked) current='rs-demo||700|$3|1700' ;; error) codex_query() { return 2; } ;; esac
   if [ "$how" = error ] || [ "$how" = marked ]; then
     out=$(codex_gate demo 2>&1); rc=$?
-    [ "$rc" = 5 ] && [ ! -e "$t/signals" ]
+    [ "$rc" = 5 ] && [ ! -e "$t/signals" ] && { [ "$how" != marked ] || [[ $out == *"demo is a Codex session; clear doesn't support Codex yet"* ]]; }
   else codex_gate demo && [ "$SOCK/$dflt/$S" = chosen//rs-demo ]; fi
 }
 check 'the gate refuses unsupported commands on a marked session' gate marked

@@ -1,5 +1,18 @@
 # remote-session changelog
 
+## 0.5.36 (2026-12-12)
+
+### Codex
+
+- `idle` works with Codex sessions: it reads the screen and never types. `capabilities` lists `codex-idle`.
+- `send` types plain text into an idle Codex session and confirms it on the screen, pressing Enter at most once more. It refuses a busy session or one with a draft in its box, and rejects blank text, a leading `/` or `!`, and control characters with exit 64.
+- When `send` can't confirm (confirmation is checked on Codex 0.174.0 only), it clears nothing, exits 5 and says what the box shows. `capabilities` lists `codex-send`.
+
+### Fixes
+
+- `idle`, `send`, `approve`, `deny` and `stop` see permission prompts and dialogs again under Claude Code 2.1.346, which writes their "esc to" hint in lowercase.
+- On a host whose locale counts bytes, such as `C`, the draft size reported by `clear` and by a Codex `send` refusal counts characters.
+
 ## 0.5.35 (2026-12-11)
 
 ### Codex

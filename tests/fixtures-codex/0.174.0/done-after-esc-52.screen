@@ -1,0 +1,50 @@
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data sample-data
+  sample-data sample-data sample-data
+
+
+• CAPTURE_SHORT
+
+  Worked for 1s • 8:41 AM
+
+
+› Use the shell tool to run sleep 60 in the
+  foreground. Wait for it to finish, then reply
+  CAPTURE_ESC.
+
+
+• I’ll run the requested foreground wait and report
+  when it finishes.
+    ▸ Running sleep 60
+
+■ Conversation interrupted - use /feedback if
+something went wrong
+
+  1 background terminal running · /ps to view · /sto
+
+
+────────────────────────────────────────────────────
+› Ask Codex to do anything
+────────────────────────────────────────────────────
+  GPT-6-Luna low · /tmp/demo/runs/work ·
+  Capture sample lines
+  ← for agents            ⚠ 2 warnings · f2 to view

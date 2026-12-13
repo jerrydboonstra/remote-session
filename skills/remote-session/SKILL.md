@@ -5,7 +5,7 @@ description: "Start, message, watch, read and stop an interactive Claude Code se
 
 # remote-session
 
-Entry: `${CLAUDE_PLUGIN_ROOT}/bin/remote-session`, on PATH while enabled. For Codex starts and command limits, read `sections/start-options.md`.
+Entry: `${CLAUDE_PLUGIN_ROOT}/bin/remote-session`, on PATH while enabled. For Codex starts, screen-based `idle` and command limits, read `sections/start-options.md`.
 
 ```
 remote-session preflight [--model M] [--home DIR]
@@ -54,6 +54,7 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
 - **Less common start options are in `sections/start-options.md`; read it before using `--settings`, `--agent`, `--advisor`, `--tmux-name`, `--session-name` or `--workspace provider-worktree` (and `clean`), or `$REMOTE_SESSION_START_WAIT` (default 180 s).** `--settings FILE|JSON` passes the caller's settings to the session, `--agent NAME` runs it as an agent, `--advisor M` gives it an advisor model, and `--workspace` gives it a worktree of a base clone.
 - **`rc`'s menu, record and "was off" cases are in `sections/remote-control.md`; read it before using `rc off` on a session whose banner may have scrolled away.**
 - **`reload`, `clear` and `screen`'s dim-text handling are in `sections/session-details.md`; read it before using `reload`, `reload --all` or `clear`, or when `screen` or `idle` shows a draft or ghost text.** `reload` sends `/reload-plugins` only to an idle session with an empty prompt; `clear <name> --older-than <seconds>` empties a stale draft and never waits; `screen` leaves out dim text in the prompt box (`--ghost` shows it).
+- **Codex state:** with `codex-idle`, `idle` reads the screen without keys or file writes. `dialog` means read it: a menu or unknown screen, possibly busy. See `sections/start-options.md` for details.
 - **A status mod is read first** (Claude Code 2.1.287+; `sections/session-details.md`); `idle --why` names the source; below is its fallback.
 - **State comes from hooks, not the screen.** `start` passes the session a settings file (its own,
   by `--settings`; nothing global changes) whose hooks append each event to
@@ -79,7 +80,7 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
   a further `send` is refused while the box still begins with that text, even if the owner has typed more after it (exit 5, `an earlier send's text is still in its prompt box`); wait for idle, then send again.
 - **Slash commands** (`/clear`, `/help`) run locally and fire no prompt event, so `send` returns
   after a second with `sent (a slash command …)`; read the result with `screen`. `send` refuses
-  while a dialog such as `/help` is open (exit 9, not 5), and `stop` closes one before it exits. `idle` says `dialog` (exit 9) for a session whose turn has ended and whose last pane line is a dialog's `Esc to cancel` (or `Esc to close`, as Claude Code 2.1.327's `/help` ends), or whose last pane line is the `/remote-control` menu's `Esc to continue` with `Disconnect this session` on the screen; the same words quoted higher up in the transcript are not a dialog. An AskUserQuestion prompt up in the middle of a turn still reads `busy` (no done line is drawn), and `send` into it exits 9.
+  while a dialog such as `/help` is open (exit 9, not 5), and `stop` closes it before exiting. `idle` says `dialog` (exit 9) after a turn ends when the pane footer says `Esc to cancel` or `Esc to close`, or the `/remote-control` menu says `Esc to continue` with `Disconnect this session` visible. Claude Code 2.1.346 uses lowercase `esc`; both cases count. Quoted transcript text does not count. An AskUserQuestion prompt during a turn still reads `busy` (no done line is drawn), and `send` into it exits 9.
   A border line under either footer, one that carries the session's title included, is skipped when finding that last pane line, so the footer above it still counts.
 - **A text that is itself a prefix of a slash command is completed by Claude Code's menu.** `send` pastes the text and presses Enter, and for a bare `/hel` the menu picks `/help` on that Enter, so the command opens and the text does not arrive as typed. Text such as `/notes.txt is a file` and `@atfi` arrives as typed; only a whole message that is a prefix of a command is completed. `send` cannot tell `/hel` as text from `/hel` as a command, so it is unchanged. To send the text, put a word before it (`the string /hel`); to run a command, send its full name (`/help`).
 - **`send` refuses (exit 5) when the prompt box already holds text,** since a paste would join the owner's draft and the Enter would send both. The message says a draft is there and how long it is, not what it says: read it with `screen`, or ask the owner to clear it. Claude's own "Press up to edit queued messages" hint, which fills the box while a message is queued, is not a draft, so a busy session takes more queued messages. `tests/integration-send-draft.sh` checks both.

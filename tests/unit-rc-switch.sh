@@ -133,7 +133,7 @@ scn 1; cp "$FX/help.screen" "$d/screen"; run_rc on T idle
 check "on with a dialog open" 9 "" "" dialog
 
 echo "== the menu is read whichever footer it ends with"
-for f in rc-menu-continue menu-close; do
+for f in rc-menu-continue menu-close rc-menu-2.1.346; do
   src=$FX/$f.screen; [ -f "$src" ] || src=$t/$f.screen
   got=$(bash -s <<EOF2
 set -uo pipefail

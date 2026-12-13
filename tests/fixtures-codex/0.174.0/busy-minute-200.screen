@@ -1,0 +1,50 @@
+
+  >_ OpenAI Codex (v0.174.0)
+     /tmp/demo/runs/work
+
+
+› Use the shell tool to run sleep 85. Wait for the command to finish, then reply with the single word done. Do not run it in the background.
+
+
+
+
+    ▸ Running sleep 85
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+• Working (1m 02s • esc to interrupt) · 1 background terminal running · /ps to view · /stop to close
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+›
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  GPT-6-Luna low · /tmp/demo/runs/work · Run sleep 85
+  ← for agents · ? for shortcuts                                                                                                                                              ⚠ 2 warnings · f2 to view

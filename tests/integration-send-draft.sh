@@ -140,4 +140,11 @@ sleep 1   # hold: a refused send must reach nothing; there is no state to poll f
 rs stop rcmenu >/dev/null
 grep -q $'\033/exit' "$t/got.rcmenu" && ok "stop pressed Escape before /exit" || bad "stop sent no Escape before /exit: $(od -c "$t/got.rcmenu" | head -3)"
 
+echo '== Claude still accepts a slash send'
+rs start slash slash --mode default --no-remote-control
+[ "$rc" = 0 ] && ok 'slash session starts' || bad "slash start: $rc/$out"
+rs send slash /help
+[ "$rc" = 0 ] && [ "$(grep -o /help "$t/got.slash" | wc -l | tr -d ' ')" = 1 ] && ok 'Claude slash send arrives once' || bad "slash send: $rc/$out"
+rs stop slash >/dev/null
+
 rs_summary
