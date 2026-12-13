@@ -61,23 +61,167 @@ codex_check() {
 codex_launch() {
   local trust effort_arg a
   trust="projects={$(codex_toml_string "$d")={trust_level=\"trusted\"}}"
-  launch="RS_EVENTS=$(printf %q "$EV") RS_STATUS=$(printf %q "$stf") codex --no-daemon -C $(printf %q "$d")"
+  CODEX_ARGS=(--no-daemon -C "$d")
   case $mode in
-    auto) launch+=' --approve-for-me' ;;
-    default) launch+=' -s workspace-write -a on-request' ;;
-    plan) launch+=' -s read-only -a on-request' ;;
+    auto) CODEX_ARGS+=(--approve-for-me) ;;
+    default) CODEX_ARGS+=(-s workspace-write -a on-request) ;;
+    plan) CODEX_ARGS+=(-s read-only -a on-request) ;;
     *) fail "--mode for Codex is auto, default or plan" ;;
   esac
-  [ -z "$model" ] || launch+=" -m $(printf %q "$model")"
+  [ -z "$model" ] || CODEX_ARGS+=(-m "$model")
   if [ -n "$effort" ]; then
     effort_arg="model_reasoning_effort=$(codex_toml_string "$effort")"
-    launch+=" -c $(printf %q "$effort_arg")"
+    CODEX_ARGS+=(-c "$effort_arg")
   fi
-  while IFS= read -r a; do [ -z "$a" ] || launch+=" --add-dir $(printf %q "$a")"; done <<<"$adirs"
-  [ -z "$network" ] || launch+=' -c sandbox_workspace_write.network_access=true'
-  launch+=" -c $(printf %q "$trust") -c check_for_update_on_startup=false"
+  while IFS= read -r a; do [ -z "$a" ] || CODEX_ARGS+=(--add-dir "$a"); done <<<"$adirs"
+  [ -z "$network" ] || CODEX_ARGS+=(-c sandbox_workspace_write.network_access=true)
+  CODEX_ARGS+=(-c "$trust" -c check_for_update_on_startup=false)
+  [ -z "${no_tools:-}" ] || codex_tools_prepare
+  launch="RS_EVENTS=$(printf %q "$EV") RS_STATUS=$(printf %q "$stf") codex $(printf '%q ' "${CODEX_ARGS[@]}")"
   # The shell, not Codex, writes this launch's completion. A fast exit cannot disappear between ps snapshots.
   launch+="; printf '%s\\n' \$? > $(printf %q "$STATE/$1.codex-exit")"
+}
+
+# Listing runs in the same login environment and folder as the TUI. Timeout kills only this probe's process group.
+codex_tools_cli() {
+  local line
+  line="cd $(printf %q "$d") && exec codex $(printf '%q ' "${CODEX_ARGS[@]}" "$@")"
+  codex_tools_host "$line"
+}
+codex_tools_host() {
+  python3 -I -c '
+import os, signal, subprocess, sys
+p = subprocess.Popen(["bash", "-lc", sys.argv[1]], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+try:
+    output, _ = p.communicate(timeout=20)
+except subprocess.TimeoutExpired:
+    try: os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError: pass
+    try: p.communicate(timeout=2)
+    except subprocess.TimeoutExpired: p.stdout.close()
+    sys.exit(1)
+if p.returncode:
+    sys.exit(1)
+sys.stdout.buffer.write(output)
+' "$1"
+}
+
+# A removed or unreadable feature is not proof that this CLI can disable it.
+codex_tools_feature_check() {
+  awk '
+    NF >= 3 && $2 != "removed" && ($NF == "true" || $NF == "false") {
+      if ($1 == "apps") apps=1
+      if ($1 == "plugins") plugins=1
+    }
+    END {
+      if (!apps) print "--no-tools: Codex feature missing: apps"
+      if (!plugins) print "--no-tools: Codex feature missing: plugins"
+      exit (!apps || !plugins)
+    }'
+}
+
+# Only fields used by startup leave the parser; the CLI can also return environment values and authentication metadata.
+codex_tools_read() {
+  python3 -I -c '
+import json, re, sys
+try:
+    data = json.load(sys.stdin)
+    rows = data
+    if not isinstance(rows, list): raise ValueError()
+    result = []
+    for row in rows:
+        name = row["name"]
+        enabled = row["enabled"]
+        if not isinstance(name, str): raise ValueError()
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            print("remote-session: --no-tools: MCP server name cannot be used in a bare override: " + json.dumps(name, ensure_ascii=True), file=sys.stderr)
+            sys.exit(2)
+        if not isinstance(enabled, bool): raise ValueError()
+        record = {"name": name, "enabled": enabled}
+        transport = row["transport"]
+        if not isinstance(transport, dict) or transport.get("type") not in ("stdio", "streamable_http"): raise ValueError()
+        if transport["type"] == "stdio":
+            command, args = transport["command"], transport["args"]
+            if not isinstance(command, str) or not command or not isinstance(args, list) or not all(isinstance(a, str) for a in args): raise ValueError()
+            record["transport"] = {"type": "stdio", "command": command, "args": args}
+        result.append(record)
+    print(json.dumps(result))
+except (ValueError, TypeError, KeyError):
+    sys.exit(1)
+' "$1"
+}
+codex_tools_keys() {
+  python3 -I -c '
+import json, sys
+for row in json.load(sys.stdin):
+    if sys.argv[1] == "mcp" or row["enabled"]:
+        print(row["name"])
+' "$1"
+}
+codex_tools_enabled() {
+  python3 -I -c 'import json, sys; print(", ".join(row["name"] for row in json.load(sys.stdin) if row["enabled"]))'
+}
+
+codex_tools_prepare() {
+  local help features detail servers name arg
+  help=$(codex_tools_cli --help) || fail "--no-tools: Codex help could not be read"
+  grep -q -- '--disable' <<<"$help" || fail "--no-tools: Codex does not advertise --disable"
+  features=$(codex_tools_cli features list) || fail "--no-tools: Codex features could not be read"
+  detail=$(codex_tools_feature_check <<<"$features") || fail "$detail"
+  servers=$(codex_tools_cli mcp list --json | codex_tools_read mcp) || fail "--no-tools: MCP server list could not be read"
+  CODEX_TOOL_SERVERS=$servers
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    arg="mcp_servers.$name.enabled=false"
+    CODEX_ARGS+=(-c "$arg")
+  done < <(codex_tools_keys mcp <<<"$servers")
+  for name in apps plugins browser_use browser_use_external computer_use in_app_browser; do CODEX_ARGS+=(--disable "$name"); done
+}
+
+# Inspect only descendants of this session. Diagnostics contain a server name or PID, never a process command line.
+codex_tools_process_check() {
+  local pids pid args result
+  pids=$(codex_processes) || { echo 'tool process tree could not be read'; return 1; }
+  [ -n "$pids" ] || { echo 'tool process tree could not be read'; return 1; }
+  while IFS= read -r pid; do
+    [[ $pid =~ ^[0-9]+$ ]] || { echo 'tool process tree could not be read'; return 1; }
+    args=$(ps -p "$pid" -o args= 2>/dev/null) || { echo "tool process $pid could not be read"; return 1; }
+    [ -n "$args" ] || { echo "tool process $pid could not be read"; return 1; }
+    result=$(printf '%s\0%s' "$CODEX_TOOL_SERVERS" "$args" | python3 -I -c '
+import json, os, re, shlex, sys
+try:
+    servers, line = sys.stdin.buffer.read().decode().split("\0", 1)
+    words = shlex.split(line)
+    if not words: raise ValueError()
+    # Codex, its shell launcher and their option values are not tool processes.
+    executable = os.path.basename(words[0])
+    for server in json.loads(servers):
+        transport = server.get("transport", {})
+        if transport.get("type") != "stdio": continue
+        command = os.path.basename(transport["command"])
+        # ps flattens argument boundaries, including a shell command passed as one argument.
+        expected = shlex.split(" ".join(transport["args"]))
+        for index, word in enumerate(words[:2]):
+            if os.path.basename(word) != command: continue
+            if words[index+1:index+1+len(expected)] == expected:
+                print(server["name"]); sys.exit(1)
+    if executable not in ("codex", "bash", "sh", "zsh"):
+        for word in words:
+            name = os.path.basename(word)
+            if re.fullmatch(r"(node_repl|cua_repl|codex_app)(\.[a-z]+)?", name) or re.fullmatch(r"mcp([_-]server)?(\.[a-z]+)?", name):
+                print(name); sys.exit(1)
+except (ValueError, KeyError, TypeError):
+    sys.exit(2)
+') || { echo "tool process $pid is still on or unreadable${result:+: $result}"; return 1; }
+  done <<<"$pids"
+}
+codex_tools_verify() {
+  local rows enabled detail
+  rows=$(codex_tools_cli mcp list --json | codex_tools_read mcp) || fail "--no-tools: MCP server list could not be read after start"
+  enabled=$(codex_tools_enabled <<<"$rows") || fail "--no-tools: MCP server check could not be read"
+  [ -z "$enabled" ] || fail "--no-tools: MCP servers still enabled: $enabled"
+  detail=$(codex_tools_process_check) || fail "--no-tools: $detail"
 }
 
 # Session identity is server pid/id/creation time; panes may be split or respawned without changing it.
@@ -213,12 +357,36 @@ codex_lookup() {
     printf '%s\n' "$SOCK" "$dflt" "$S" "$server/$id/$created"
   )
 }
+# Refuse an unmarked window with Codex and no Claude; only @rs_cli selects the Codex reader or sender.
+codex_unmarked() {
+  local row=${1:-} name mark server id created snapshot pid stamp comm
+  if [ -z "$row" ]; then row=$(codex_query "=$S:") || return 1; fi
+  IFS='|' read -r name mark server id created <<<"$row"
+  [ "$name" = "$S" ] && [ -z "$mark" ] || return 1
+  codex_valid_owner "$server/$id/$created" || return 1
+  snapshot=$(codex_snapshot "$server/$id/$created") || return 1
+  [ -n "$snapshot" ] || return 1
+  while IFS=$'\t' read -r pid stamp comm; do
+    [[ $pid =~ ^[0-9]+$ ]] && [ -n "$stamp" ] && [ -n "$comm" ] || return 1
+    claude_name "$comm" && return 1
+  done <<<"$snapshot"
+  codex_alive
+}
 codex_gate() {
   local n=${1:-} route rc=0 owner
   case $cmd in start|cloud|list|preflight|workspace|clean) return 0 ;; reload) [ "$n" != --all ] || return 0 ;; esac
   [[ $n =~ $NAME_RE ]] || return 0
   route=$(codex_lookup "$n") || rc=$?
-  [ "$rc" != 1 ] && [ "$rc" != 5 ] || return 0
+  if [ "$rc" = 1 ]; then
+    case $cmd in
+      idle|send)
+        if (sess "$n" >/dev/null 2>&1 && codex_unmarked); then
+          fail "$n runs Codex but was not started by remote-session start --cli codex; restart it that way to use idle or send with it"
+        fi ;;
+    esac
+    return 0
+  fi
+  [ "$rc" != 5 ] || return 0
   [ "$rc" = 0 ] || fail "$n: session kind couldn't be read"
   case $cmd in
     screen) return 0 ;;
@@ -242,6 +410,7 @@ codex_list_state() {
   IFS='|' read -r name mark server id created <<<"$row"
   if [ "$rc" = 0 ] && [ "$name" = "$S" ] && [ "$mark" = codex ]; then
     if codex_alive; then echo codex; else echo exited; fi
+  elif [ "$rc" = 0 ] && codex_unmarked "$row"; then echo 'codex?'
   else state; fi
 }
 # 0: Codex found; 1: a readable process list has no Codex; 2: the probe could not answer.
@@ -583,6 +752,7 @@ codex_start() {
   tm send-keys -t "$PT" -l "$launch"
   tm send-keys -t "$PT" Enter
   codex_wait "$1"
+  [ -z "${no_tools:-}" ] || codex_tools_verify
   say "started $1 in $d (codex)"
   [ -z "$prompt" ] || codex_prompt "$1"
 }

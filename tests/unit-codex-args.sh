@@ -11,6 +11,9 @@ refused() { local flag=$1; shift; local out rc; out=$("$root/bin/remote-session"
     && ok "$flag refused before ssh" || bad "$flag: exit $rc: $out"; }
 out=$("$root/bin/remote-session" capabilities)
 grep -qx cli-codex <<<"$out" && ok cli-codex || bad 'cli-codex capability missing'
+grep -qx codex-no-tools <<<"$out" && ok codex-no-tools || bad 'codex-no-tools capability missing'
+refused --no-tools --mode auto --no-tools
+refused --no-tools --mode auto --cli claude --no-tools
 for mode in manual acceptEdits dontAsk bypassPermissions wrong; do refused --mode --cli codex --mode "$mode"; done
 for effort in HIGH 'low;exit' '' 'low high'; do refused --effort --mode auto --effort "$effort" --cli codex; done
 for cli in unknown ''; do refused --cli --cli "$cli" --mode auto; done

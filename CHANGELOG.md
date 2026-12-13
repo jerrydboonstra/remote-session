@@ -1,5 +1,20 @@
 # remote-session changelog
 
+## 0.5.37 (2026-12-13)
+
+### Codex
+
+- `start --cli codex` takes `--no-tools`, which turns off MCP servers, plugins, apps, browser and computer connections for that launch. It refuses to send the prompt while an enabled server or tool process remains.
+- `idle` and `send` tell you to restart a hand-started Codex session with `--cli codex` instead of calling it `exited`, and type nothing into it. `list` labels such a session `codex?`.
+
+### Preflight
+
+- `preflight` shows when a Claude login ends, and checks Codex.
+
+### Fixes
+
+- `send` from a sandbox that can't write its typing-lock folder reports the folder and the system's reason at once. `reload --all` reports that reason for each affected session and goes on.
+
 ## 0.5.36 (2026-12-12)
 
 ### Codex

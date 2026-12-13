@@ -35,7 +35,7 @@ remote-session start review-1 my-project --cli codex --mode auto \
 
 The commands, in the order you use them:
 
-- **Check first:** `preflight` checks the host for Claude Code. It makes one small paid call, on Haiku unless you name a model.
+- **Check first:** `preflight` checks the host for Claude Code and shows a known login end date. It makes one small paid call, on Haiku unless you name a model. `preflight --cli codex` checks Codex without a model call.
 - **Start:** `start` begins a host session. It requires `--mode`, so nothing picks a permission mode for you. `cloud` begins a cloud session from a host folder.
 - **Talk to it:** `send` messages a session. `approve` and `deny` answer a permission prompt. `rc` switches [Remote Control](skills/remote-session/sections/remote-control.md), for claude.ai or the phone app.
 - **Watch it:** `idle` says if a session is idle, busy, waiting for permission or stuck. `screen` shows its screen, and `list` shows what is running.
@@ -57,6 +57,7 @@ The commands, in the order you use them:
   - `idle` gives each state its own exit code: a draft left in the box, a usage limit, an open menu, an exited or missing session.
   - `clear <name> --older-than S` empties a draft unchanged for `S` whole seconds. `--save F` keeps a private copy on your machine.
 - **Codex sessions:** `start`, `send`, `idle`, `screen`, `list` and `stop` work. `send` accepts plain text into an idle session and confirms delivery from the screen. Very fast answers or drafts taller than the screen can leave delivery unconfirmed: read `screen` before sending again. The host needs Codex installed and signed in ([options](skills/remote-session/sections/start-options.md#codex-starts)).
+  - **Hand-started Codex:** use `start --cli codex`. When the launcher finds Codex and no Claude process in an unmarked window, `idle` and `send` exit 5 with a restart instruction, `list` shows `codex?`, and `screen` reads the pane.
 - **Cloud sessions** ([cloud.md](skills/remote-session/sections/cloud.md)):
   - They send no reply. Watch git for pushes, and follow up with `send`.
   - `idle`, `approve`, `deny` and `screen` refuse cloud names (exit 5).
@@ -98,7 +99,7 @@ You could script it by hand. remote-session handles these parts:
 
 ## Safety
 
-- Every `preflight` makes one small paid call, on Haiku unless `--model` or `REMOTE_SESSION_MODEL` names another. `start` without `--cli codex` uses Claude Code's default model unless you set one. `cloud` requires `--model`.
+- Every Claude `preflight` makes one small paid call, on Haiku unless `--model` or `REMOTE_SESSION_MODEL` names another. `preflight --cli codex` makes no model call. `start` without `--cli codex` uses Claude Code's default model unless you set one. `cloud` requires `--model`.
 - Remote Control stays off unless you pass `--remote-control`. With `--secret SCOPE`, `claude` runs under [tackroom](https://github.com/jerrydboonstra/tackroom) (a secrets tool) on the host; only the scope name leaves your machine. The session can print or save values and nothing is masked, so pass only what it needs.
 - On the host, remote-session stores state in `~/.local/state/remote-session`. `start` makes a missing session folder, and Claude `start` and `cloud` record trust in `~/.claude.json`. `stop` never deletes your work, but killing `claude` writes `<name>.last-screen`, which can hold printed secrets. [What it leaves and how to remove it](docs/cleanup.md).
 - `approve` answers "Yes" to a permission prompt; use it only for prompts you read and agreed to, or pass `--expect TEXT` to match the open prompt.

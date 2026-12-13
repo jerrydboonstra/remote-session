@@ -14,7 +14,7 @@ echo local > ~/.config/remote-session/host
 echo firstrun > ~/.config/remote-session/tmux-socket
 ```
 
-Check the host first. If a line says FAIL, fix that first: [Point it at a host and check it](setup.md#point-it-at-a-host-and-check-it) says how. Every `preflight` makes one small paid call, on Haiku unless `--model` or `REMOTE_SESSION_MODEL` names another.
+Check the host first. If a line says FAIL, fix that first: [Point it at a host and check it](setup.md#point-it-at-a-host-and-check-it) says how. Every Claude `preflight` makes one small paid call, on Haiku unless `--model` or `REMOTE_SESSION_MODEL` names another.
 
 ```
 $ remote-session preflight --model haiku

@@ -68,10 +68,25 @@ type_break() {
 # at once when the holder is of the same kind (a second reload would only reload again). Held already: nothing to do
 type_lock() {
   [ -z "$TLOCK" ] || return 0
-  local kind=$1 skip=${2:-} lock end held age
+  local kind=$1 skip=${2:-} lock end held age probe reason checked=""
   mkdir -p "$STATE/typing" || fail "couldn't make $STATE/typing"
   lock=$STATE/typing/$(type_key); TTOKEN="$kind $$ $RANDOM$RANDOM"; end=$((SECONDS + 30))
   until mkdir "$lock" 2>/dev/null; do
+    if [ -z "$checked" ]; then
+      # A separate folder distinguishes an unwritable parent from a session lock changing hands.
+      probe=$STATE/typing/.probe-$$-${TTOKEN##* }
+      reason=$(python3 - "$probe" <<'PY'
+import os, sys
+try:
+    os.mkdir(sys.argv[1])
+    os.rmdir(sys.argv[1])
+except OSError as error:
+    print(error.strerror)
+    sys.exit(1)
+PY
+      ) || fail "can't write to $STATE/typing: $reason; run this outside the sandbox, or let it write there"
+      checked=1
+    fi
     age=$(type_age "$lock") && [ "$age" -gt 120 ] && type_break "$lock"
     if [ -n "$skip" ]; then held=""; read -r held _ 2>/dev/null < "$lock/owner"; [ "$held" != "$kind" ] || [ ! -d "$lock" ] || return 1; fi
     [ "$SECONDS" -lt "$end" ] || return 1
@@ -411,6 +426,20 @@ reload_pane() {
   type_lock reload skip || { RL="skipped (another remote-session is typing into it)"; return 0; }
   reload_typing
   type_unlock
+}
+# reload_line <label> <stderr file>: isolate one batch pane's failure, and keep successful warnings out of its status line.
+reload_line() {
+  local label=$1 errors=$2 RL="" reason line_rc=0
+  # fail exits in the subshell, so one pane's refusal cannot end the batch.
+  if RL=$(reload_pane 2>"$errors" && echo "$RL"); then
+    cat "$errors" >&2
+  else
+    reason=$(cat "$errors"); [ -z "$reason" ] || RL=$reason
+    [ -n "$RL" ] || RL="failed (the paste was refused; nothing typed)"
+    line_rc=5
+  fi
+  echo "$label: $RL"; [[ $RL == unconfirmed* ]] && line_rc=5
+  return "$line_rc"
 }
 # reload_typing: reload_pane's body, run with the typing lock held; it lets go once the Enter is sent
 reload_typing() {

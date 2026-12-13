@@ -5,12 +5,28 @@ on:
 permissions:
   contents: read
 jobs:
-  tests:
+  shards:
     if: github.repository == 'jerrydboonstra/remote-session'
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y tmux
       - name: Run the offline tests
         shell: bash
-        run: bash run-tests.sh
+        run: bash run-tests.sh --shard ${{ matrix.shard }}/4
+  tests:
+    if: ${{ always() && github.repository == 'jerrydboonstra/remote-session' }}
+    needs: shards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every shard to pass
+        env:
+          SHARD_RESULT: ${{ needs.shards.result }}
+        shell: bash
+        run: test "$SHARD_RESULT" = success

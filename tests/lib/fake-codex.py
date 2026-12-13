@@ -12,6 +12,22 @@ import time
 import tty
 
 base = Path(sys.argv[1])
+args = sys.argv[2:]
+# Noninteractive probes must return before the terminal peer opens a TTY.
+if args == ["--version"] or args == ["login", "status"]:
+    with (base / "preflight-calls.jsonl").open("a") as f:
+        f.write(json.dumps({"args": args, "home": os.environ.get("HOME"),
+                            "codex_home": os.environ.get("CODEX_HOME")}) + "\n")
+    if args == ["--version"]:
+        if (base / "version-noise").exists():
+            print("private-account@example.invalid organization-private account-private")
+            print("private-status-stderr", file=sys.stderr)
+        sample = base / "version-text"
+        print(sample.read_text().strip() if sample.exists() else "codex-cli 0.174.0")
+        sys.exit(0)
+    print("private-account@example.invalid organization-private account-private")
+    print("private-status-stderr", file=sys.stderr)
+    sys.exit(int((base / "login-exit").read_text()))
 name = Path(os.environ["RS_EVENTS"]).stem
 log = base / "log" / name
 if log.exists():

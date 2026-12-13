@@ -20,13 +20,13 @@ claude plugin install remote-session@remote-session
 **remote-session runs over ssh: you need an ssh login to the host that asks for no password.** `ssh -o BatchMode=yes <host> true` must work. (To run sessions on the machine you are on, use the host `local` and skip ssh.)
 
 - **Host system:** Linux with GNU coreutils (or, when the host is the machine you are on, a Mac).
-- **Host tools:** `tmux`, `python3` and `claude` on the PATH of a login shell. `start --secret` also needs [tackroom](https://github.com/jerrydboonstra/tackroom) (a secrets tool) there. `cloud`, `workspace`, `start --workspace` and `clean` also need `git`.
+- **Host tools:** `tmux`, `python3` and the chosen CLI (`claude` or `codex`) on the PATH of a login shell. `start --secret` also needs [tackroom](https://github.com/jerrydboonstra/tackroom) (a secrets tool) there. `cloud`, `workspace`, `start --workspace` and `clean` also need `git`.
 - **Claude Code version:** the host's `claude` must be 2.1.296 or later: `stop`'s interrupt handling was written against that version, and older ones aren't supported. The tested version is 2.1.346. `claude --version` prints yours, and `preflight` fails below 2.1.296.
 - **Host login:** `claude` logged in with `claude auth login` (a claude.ai login). Token login works but has no Remote Control.
 - **Your machine:** `bash` 3.2 or newer (a Mac's stock bash works) and `ssh`. With the host `local` it also needs `tmux` and `python3`, and `start --settings` needs `python3` on both machines.
 - **No Mac over ssh:** remote-session does not support a Mac as an ssh host. It does not check for one, so `preflight` can pass and a command can still fail on a Mac's missing GNU tools. A Mac can run sessions on itself (host `local`).
 
-For `start --cli codex`, install and sign in to Codex on the host, with `codex` on the login shell's PATH (screen contracts tested on 0.169.0 and 0.174.0). `preflight` checks Claude only; Codex starts use Codex's own model defaults and [launch-only folder trust](../skills/remote-session/sections/start-options.md#codex-starts).
+For `start --cli codex`, install and sign in to Codex on the host, with `codex` on the login shell's PATH (screen contracts tested on 0.169.0 and 0.174.0). `preflight --cli codex` checks its version and login without a model call; Codex starts use Codex's own model defaults and [launch-only folder trust](../skills/remote-session/sections/start-options.md#codex-starts).
 
 ## The runs folder
 
@@ -36,10 +36,17 @@ For `start --cli codex`, install and sign in to Codex on the host, with `codex` 
 
 **Point it at a host, then check it.** The host is `user@host`, or a name from your `~/.ssh/config`, kept in `~/.config/remote-session/host`. To run sessions on the machine you are on, with no ssh, write `local` there instead. `REMOTE_SESSION_HOST` in the environment wins over the file.
 
+**Choose the provider before checking the host.**
+
 ```bash
 mkdir -p ~/.config/remote-session
 echo my-host > ~/.config/remote-session/host
 remote-session preflight --model haiku
 ```
 
-`preflight` checks tmux, `python3`, the standard tools, `claude` (2.1.296 or later), the login, onboarding, folder trust and that a model answers. Every `preflight` makes one small paid call for that last check, on Haiku unless `--model` or `REMOTE_SESSION_MODEL` names another. If the account has no Haiku, that line fails: name a model it has. Run it before a first run, and before any run that costs something. If a line says FAIL, fix that first.
+- **Claude (default):** `preflight` or `preflight --cli claude` checks tmux, `python3`, standard tools, `claude` (2.1.296 or later), the login, onboarding, folder trust and that a model answers. Every Claude `preflight` makes one small paid call for that last check, on Haiku unless `--model` or `REMOTE_SESSION_MODEL` names another. If the account has no Haiku, name a model it has.
+- **Login end date:** a known Claude `loginExpiresAt` adds `ends YYYY-MM-DD` in UTC. At seven days or less, `warn` names `claude auth login`; a past date says `login ended`. These warnings keep the exit code. An unknown or unreadable date keeps the old login line.
+- **Codex:** `remote-session preflight --cli codex` checks tmux, `python3`, standard tools, Codex on the login shell's PATH, its version and `codex login status`. It makes no model call, prints no account details and claims no end date. A missing binary or signed-out account exits 5; sign in with `codex login`.
+- **Options:** `--model` with `--cli codex` exits 64; the configured default model is ignored. `--home DIR` checks that HOME and clears inherited `CODEX_HOME` for Codex. It does not switch OS accounts. Another `--cli` value exits 64.
+
+Run the check before a first run, and before any run that costs something. Fix any `FAIL` line before starting a session.

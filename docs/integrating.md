@@ -19,6 +19,12 @@ Every command acts on a session by its name, a lowercase slug such as `review-1`
 
 `remote-session help` lists the rest (`preflight`, `clear`, `rc`, `cloud`, `workspace`, `clean`, `capabilities`).
 
+**A sandboxed caller needs write access for the typing lock on the host where its sessions run.** The lock keeps two callers from typing into one session at once.
+
+- **Existing folder:** allow writes to `~/.local/state/remote-session/typing`.
+- **Missing folder:** allow its creation within `~/.local/state/remote-session`, including any missing parent folders.
+- **Write refused:** when the typing folder exists but the caller cannot create a folder there, the command exits 5 at once with the system's reason and asks you to run outside the sandbox or allow writes there. `reload --all` reports the reason on each affected session's line and continues.
+
 **`clear <name> --older-than S --save FILE` keeps the draft it empties.** It writes FILE however the clear ends once it has read the draft. It leaves the box alone, exit 5 with a `left:` line, when the draft holds a pasted block or its top is off the screen, since the copy could not hold it.
 
 ## Exit codes
@@ -112,7 +118,7 @@ remote-session stop "$name"
 
 A script run outside Claude Code does not have `remote-session` on its PATH. Call it by absolute path. Installed from the marketplace, that is `~/.claude/plugins/cache/<marketplace>/remote-session/<version>/bin/remote-session`, where `<marketplace>` is `remote-session` if you added `jerrydboonstra/remote-session` as [setup](setup.md#install-from-a-shell) does. To find it, run `command -v remote-session` in a Claude Code session, or run `claude plugin list --json` in a shell and add `/bin/remote-session` to the plugin's `installPath`. The path holds the version, so it changes when the plugin updates.
 
-`--mode auto` lets the session work without stopping at each permission prompt. Pick `default` when you want each permission prompt to wait for you. Run `remote-session preflight --model sonnet` once before the first run: it checks the host and that the model answers. Every `preflight` makes one small paid call for that, on Haiku unless a model is named.
+`--mode auto` lets the session work without stopping at each permission prompt. Pick `default` when you want each permission prompt to wait for you. Run `remote-session preflight --model sonnet` once before the first run: it checks the host and that the model answers. Every Claude `preflight` makes one small paid call for that, on Haiku unless a model is named.
 
 ## Worked example: Cat Herder
 
@@ -130,7 +136,20 @@ Because the launcher is one command with fixed exit codes, the orchestrator need
 
 Check for `cli-codex` in `capabilities` before passing `--cli codex`. Start takes `--effort E`, up to eight `--add-dir PATH` flags and `--network`; extra directories and network require a writable mode. [Codex start options](../skills/remote-session/sections/start-options.md#codex-starts) gives the full contract. A successful start with a prompt confirms delivery while the turn may still be busy.
 
-Use `send`, `idle`, `screen`, `list` and `stop` for Codex. `clear`, `rc`, `approve`, `deny` and named `reload` exit 5 with `<name> is a Codex session; <command> doesn't support Codex yet`, without typing. `list` says `codex` or `exited`, and `preflight` remains a Claude check.
+**Check for `codex-no-tools` before passing `start --cli codex --no-tools`.**
+
+- **Disabled:** every configured MCP server, all plugins, the apps, browser and computer-use features, and startup update checks. MCP server names are read on the host at each start; plugins use the `plugins` feature switch.
+- **Host features:** `codex features list` must advertise both `apps` and `plugins` before launch. A missing feature exits 5 and names it. No plugin names or config files are read.
+- **Checked:** before success or prompt delivery, the server listing must show no enabled servers, and the pane process tree must show no tool servers. A failed check exits 5 and ends the created session. Claude starts refuse `--no-tools` with exit 64.
+- **Scope:** Codex's built-in shell and file tools still follow `--mode`. MCP servers omitted from `codex mcp list` are outside this option's server discovery and cannot be guaranteed off.
+
+**Use `send`, `idle`, `screen`, `list` and `stop` for Codex.**
+
+- **Command limits:** `clear`, `rc`, `approve`, `deny` and named `reload` exit 5 with `<name> is a Codex session; <command> doesn't support Codex yet`, without typing. `list` says `codex` or `exited` for marked Codex sessions.
+- **Preflight:** `remote-session preflight --cli codex` checks tmux, python3, standard tools, the Codex version and login without a model call. Its status row uses only the login command's exit code and prints no account details or end date.
+- **Options:** it skips Claude onboarding, folder trust and model checks; `--model` is refused and the configured model is ignored. `--home DIR` changes HOME and clears inherited CODEX_HOME for the Codex probes.
+
+Start every Codex session a caller will order with `start --cli codex`. When the launcher finds Codex and no Claude process in an unmarked window, `idle` and `send` exit 5 with a restart instruction, `list` shows `codex?`, and `screen` reads the pane.
 
 **Check for `codex-send` in `capabilities` before sending to Codex.** `remote-session send NAME TEXT` (or `-` for stdin) supports Claude Code and Codex. Claude can queue while busy; this launcher refuses busy Codex sessions by choice.
 

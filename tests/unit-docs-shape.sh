@@ -199,13 +199,17 @@ done
 echo "== what preflight costs: every place that says so says the same"
 sk=$here/skills/remote-session
 for f in README.md docs/setup.md docs/first-run.md docs/integrating.md bin/remote-session skills/remote-session/SKILL.md skills/remote-session/sections/setup.md; do
-  grep -qiE 'every `?preflight`? makes one small paid call.*haiku' "$here/$f" && ok "$f: every preflight makes one small paid call, on Haiku unless named" || bad "$f does not say every preflight makes one small paid call, on Haiku"
+  grep -qiE 'every Claude `?preflight`? makes one small paid call.*haiku' "$here/$f" && ok "$f: every preflight makes one small paid call, on Haiku unless named" || bad "$f does not say every preflight makes one small paid call, on Haiku"
 done
 # setup.md names preflight in more than one place, so the part a reader checks the host from is read on its own
 sec=$(awk '/^## Point it at a host and check it$/ {on=1; next} /^## / {on=0} on' "$here/docs/setup.md")
-grep -qiE 'every `preflight` makes one small paid call.*haiku' <<<"$sec" && ok "setup.md's check part says it" || bad "setup.md's check part does not say every preflight makes one small paid call, on Haiku"
+grep -qiE 'every Claude `preflight` makes one small paid call.*haiku' <<<"$sec" && ok "setup.md's check part says it" || bad "setup.md's check part does not say every preflight makes one small paid call, on Haiku"
 hit=$(grep -nE 'With `--model` it also checks|`--model haiku` makes one small paid|`start` and `preflight` use|start and preflight pass no --model' "$here/README.md" "$here"/docs/setup.md "$here"/docs/first-run.md "$here"/docs/integrating.md "$RS" "$sk/SKILL.md" "$sk"/sections/*.md | cut -c1-120)
 [ -z "$hit" ] && ok "none says only a named model costs, or that preflight passes none" || bad "old wording: $hit"
+echo "== Codex preflight is documented separately from the paid Claude probe"
+for f in README.md docs/setup.md docs/integrating.md skills/remote-session/sections/start-options.md; do
+  grep -q 'preflight --cli codex' "$here/$f" && ok "$f names the Codex login check" || bad "$f omits the Codex login check"
+done
 echo "== the two lists of preflight's checks name python3 and the standard tools"
 help=$("$RS" --help | sed -n '/^  preflight /,/^  start /p')
 grep -q 'python3' <<<"$help" && grep -q 'standard tools' <<<"$help" && ok "--help's preflight entry names them" || bad "--help's preflight entry: $help"
