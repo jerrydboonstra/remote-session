@@ -74,4 +74,191 @@ grep -qE '^  pull_request:' <<<"$on" && ok "and it runs on a pull request" || ba
 grep -q 'for t in' "$root/.github/workflows/tests.yml" && bad "tests.yml still has the inline loop" || ok "and the inline loop is gone"
 grep -q 'bash run-tests.sh' "$root/CONTRIBUTING.md" && ok "CONTRIBUTING.md tells a contributor to run it" || bad "CONTRIBUTING.md does not name run-tests.sh"
 grep -q 'bash run-tests.sh' "$root/tests/README.md" && ok "tests/README.md has the Run them command" || bad "tests/README.md does not name run-tests.sh"
+echo "== shards cover the plain run, with units first and live names never counted"
+if python3 - "$runner" "$t" <<'PY'
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+runner, tmp = sys.argv[1:]
+suite = Path(tmp) / "shard suite"
+suite.mkdir()
+env = dict(os.environ, LC_ALL="C", RUNNER_TRACE=str(Path(tmp) / "trace"))
+errors = []
+
+def check(condition, message):
+    print(f"  {'ok   ' if condition else 'FAIL '} {message}")
+    if not condition:
+        errors.append(message)
+
+def add(name):
+    (suite / name).write_text('printf "%s\\n" "${0##*/}" >> "$RUNNER_TRACE"\n')
+
+def run(*args):
+    trace = Path(env["RUNNER_TRACE"])
+    trace.unlink(missing_ok=True)
+    result = subprocess.run(["bash", runner, *args], env=env, text=True, capture_output=True)
+    names = trace.read_text().splitlines() if trace.exists() else []
+    return result, names
+
+units = ["unit-a.sh", "unit-z.sh"]
+others = ["a.sh", "d.sh", "m.sh", "p.sh", "s.sh", "v.sh", "y.sh"]
+for name in units + others + ["live.sh", "cloud-live.sh"]:
+    add(name)
+(suite / "sub").mkdir()
+(suite / "sub" / "unit-nested.sh").write_text('exit 1\n')
+for round_number, additions in enumerate([[], ["0-before.sh", "h with space.sh", "zz-after.sh"]], 1):
+    for name in additions:
+        add(name)
+    others = sorted(others + additions)
+    plain, plain_names = run(str(suite))
+    check(plain.returncode == 0 and plain_names == units + others,
+          f"plain fixture {round_number}: exact unit-first list and live exclusions")
+    check(plain.stdout.splitlines() == [f"ok    {name}" for name in plain_names],
+          f"plain fixture {round_number}: output stays unchanged")
+    together = []
+    for k in range(1, 5):
+        result, names = run("--shard", f"{k}/4", str(suite))
+        expected = units + others[k - 1::4]
+        check(result.returncode == 0 and names == expected,
+              f"valid shard {k}/4 fixture {round_number}: exact membership, units first, live names not counted"
+              f" (exit {result.returncode}, got {names!r}, want {expected!r})")
+        check(result.stdout.splitlines() == [f"ok    {name}" for name in expected],
+              f"shard {k}/4 fixture {round_number}: output names only selected tests")
+        together.extend(name for name in names if not name.startswith("unit-"))
+    check(sorted(together) == plain_names[len(units):],
+          f"fixture {round_number}: shard union matches the plain run exactly once")
+
+for value in ["0/4", "5/4", "x", "1/0", "1/2/3", "-1/4", "1/x", "1/", "1/4x",
+              "1+1/4", "999999999999999999999999/4"]:
+    result, names = run("--shard", value, str(suite))
+    check(result.returncode == 64 and not names and not result.stdout,
+          f"invalid shard {value!r}: exit 64 before any test")
+result, names = run("--shard")
+check(result.returncode == 64 and not names, "missing shard value: exit 64 before any test")
+result, names = run("--shard", "1/1", str(suite))
+check(result.returncode == 0 and names == units + others, "1/1 runs the whole offline fixture")
+result, names = run("--shard", "12/12", str(suite))
+check(result.returncode == 0 and names == units, "an empty non-unit shard still runs its units")
+
+# Keep skip/fail semantics on the shard path too, including a selected filename with a space.
+(suite / "0-before.sh").write_text('echo "selected failure"\nexit 1\n')
+result, _ = run("--shard", "1/4", str(suite))
+check(result.returncode == 1 and "FAIL  0-before.sh" in result.stdout and "selected failure" in result.stdout,
+      "a selected shard failure keeps exit 1 and its output")
+(suite / "0-before.sh").write_text('exit 2\n')
+result, _ = run("--shard", "1/4", str(suite))
+check(result.returncode == 0 and "SKIP  0-before.sh" in result.stdout, "a shard skip keeps SKIP and exit 0")
+
+# No folder keeps the runner-relative default, even when called from another directory.
+copy = Path(tmp) / "runner copy"
+(copy / "tests").mkdir(parents=True)
+(copy / "run-tests.sh").write_bytes(Path(runner).read_bytes())
+(copy / "tests" / "unit-default.sh").write_text('exit 0\n')
+result = subprocess.run(["bash", str(copy / "run-tests.sh"), "--shard", "1/4"],
+                        cwd=tmp, env=env, text=True, capture_output=True)
+check(result.returncode == 0 and result.stdout == "ok    unit-default.sh\n", "shards keep the default folder beside the runner")
+sys.exit(bool(errors))
+PY
+then ok "shard allocation and argument guards"; else bad "shard allocation or argument guards failed"; fi
+
+echo "== the public workflow splits four ways and keeps one required tests gate"
+if python3 - "$root/.github/workflows/tests.yml" <<'PY'
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+text = Path(sys.argv[1]).read_text()
+errors = []
+
+def check(condition, message):
+    print(f"  {'ok   ' if condition else 'FAIL '} {message}")
+    if not condition:
+        errors.append(message)
+
+# Read the workflow's block form and execute its own shell script. This checks
+# the fields we use; GitHub still has to validate and run the whole workflow.
+starts = list(re.finditer(r"^  ([\w-]+):\s*$", text, re.M))
+jobs = {match[1]: text[match.end():starts[i + 1].start() if i + 1 < len(starts) else len(text)]
+        for i, match in enumerate(starts) if match.start() > text.index("jobs:")}
+shards = jobs.get("shards", "")
+gate = jobs.get("tests", "")
+matrix = re.search(r"^        shard: \[([^\]]+)\]$", shards, re.M)
+parts = [part.strip() for part in matrix[1].split(",")] if matrix else []
+check(parts == ["1", "2", "3", "4"], "workflow matrix lists exactly parts 1 to 4")
+call = re.search(r"^        run: bash run-tests\.sh --shard \$\{\{ matrix\.shard \}\}/(\d+)$", shards, re.M)
+check(bool(call) and int(call[1]) == len(parts) == 4, "workflow shard denominator matches the four-part matrix")
+check(bool(re.search(r"^      fail-fast: false$", shards, re.M)), "a failed shard does not cancel its siblings")
+check(not re.search(r"continue-on-error:", shards + gate), "shard and gate failures are not ignored")
+for name, body in [("shards", shards), ("tests", gate)]:
+    cap = re.search(r"^    timeout-minutes: (\d+)$", body, re.M)
+    check(bool(cap) and 0 < int(cap[1]) <= 60, f"{name} job has a bounded time cap")
+names = []
+for name, body in jobs.items():
+    explicit = re.search(r"^    name: (.+)$", body, re.M)
+    names.append(explicit[1] if explicit else name)
+check(names.count("tests") == 1 and "tests" in jobs, "one final check is named exactly tests")
+check(bool(re.search(r"^    needs: shards$", gate, re.M)), "tests gate depends on the matrix job")
+repository_guard = "github.repository == 'jerrydboonstra/remote-session'"
+condition = re.search(r"^    if: (.+)$", gate, re.M)
+check(bool(condition) and condition[1] == "${{ always() && " + repository_guard + " }}",
+      "tests gate has the exact always condition and repository guard")
+check(not re.search(r"^ {6,}(?:- )?if:", shards + gate, re.M),
+      "no step in either job can skip the tests or result gate")
+check(repository_guard in shards and bool(condition) and repository_guard in condition[1],
+      "both jobs retain the public-repository guard")
+binding = re.search(r"^          SHARD_RESULT: \$\{\{ needs\.shards\.result \}\}$", gate, re.M)
+check(bool(binding), "gate input is the actual combined matrix result")
+scripts = re.findall(r"^        run: (.+)$", gate, re.M)
+check(len(scripts) == 1 and scripts[0] != "|", "the gate has one directly executable shell script")
+if binding and len(scripts) == 1 and scripts[0] != "|":
+    # GitHub aggregates the four matrix jobs into needs.shards.result, so the
+    # gate receives one combined result rather than four independent values.
+    for value in ["success", "failure", "cancelled", "skipped", "", "unknown", "SUCCESS"]:
+        result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", scripts[0]],
+                                env=dict(os.environ, SHARD_RESULT=value), text=True, capture_output=True)
+        check((result.returncode == 0) == (value == "success"),
+              f"actual gate script: {value!r} exits {result.returncode}")
+else:
+    check(False, "actual gate script cannot be tested: no final result check exists")
+sys.exit(bool(errors))
+PY
+then ok "workflow matrix and final gate"; else bad "workflow matrix or final gate failed"; fi
+
+echo "== sharding preserves each test's locale"
+if python3 - "$runner" "$t" <<'PY'
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+runner, tmp = sys.argv[1:]
+suite = Path(tmp) / "locale suite"
+suite.mkdir()
+(suite / "integration-locale.sh").write_text('printf "%s|%s\\n" "${LC_ALL-unset}" "${LANG-unset}" > "$RUNNER_LOCALE"\n')
+record = Path(tmp) / "locale record"
+errors = []
+for value in [None, "POSIX"]:
+    env = dict(os.environ, LANG="C", RUNNER_LOCALE=str(record))
+    env.pop("LC_ALL", None)
+    if value is not None:
+        env["LC_ALL"] = value
+    seen = []
+    for args in [[], ["--shard", "1/1"]]:
+        record.unlink(missing_ok=True)
+        result = subprocess.run(["bash", runner, *args, str(suite)], env=env, text=True, capture_output=True)
+        seen.append(record.read_text() if record.exists() else "missing")
+        if result.returncode:
+            errors.append(result.stderr)
+    expected = f"{value if value is not None else 'unset'}|C\n"
+    matches = seen == [expected, expected]
+    print(f"  {'ok   ' if matches else 'FAIL '} plain and shard preserve LC_ALL={value!r}, LANG=C: {seen!r}")
+    if not matches:
+        errors.append(repr(seen))
+sys.exit(bool(errors))
+PY
+then ok "plain and shard test locales match"; else bad "sharding changed a test's locale"; fi
 rs_summary

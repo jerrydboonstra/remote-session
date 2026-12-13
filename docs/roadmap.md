@@ -8,7 +8,7 @@ Planned, not promised. These are the next things we expect to build, in rough or
 
 ## Hosts and accounts
 
-- **Logins on the host.** `preflight` shows, for each agent (Claude Code and Codex first), whether it is installed and logged in on the host, and when the login expires. A `login <host> <provider>` step gives you one command to run from your own machine to sign in, and warns before an expired login makes a start fail. remote-session never reads or copies your credentials.
+- **Logins on the host.** A `login <host> <provider>` step gives you one command to run from your own machine to sign in, and warns before an expired login makes a start fail, without reading or copying your credentials.
 - **`remote-session usage <host>`.** Show how much of the 5-hour and weekly Claude limits a host's account has used, read from the status file.
 
 ## Codex sessions

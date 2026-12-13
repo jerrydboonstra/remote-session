@@ -666,6 +666,58 @@ pf_fix() {
   [ "$1" != trust ] || then=", answer Yes to trusting it, then type /exit"
   echo "; fix: $how, run \`claude\` once in $tr in a plain terminal (make the folder if it is missing)$then"
 }
+# pf_login_expiry: read auth-status JSON on stdin; only an aware ISO timestamp produces a UTC date.
+pf_login_expiry() {
+  python3 -I -c '
+import datetime as dt, json, re, sys
+try:
+    raw = json.load(sys.stdin).get("loginExpiresAt")
+    if not isinstance(raw, str): sys.exit()
+    stamp = re.sub(r"\.(\d+)(?=[+-])", lambda m: "." + (m[1] + "000000")[:6], raw.replace("Z", "+00:00"))
+    end = dt.datetime.fromisoformat(stamp)
+    if end.tzinfo is None: sys.exit()
+    end = end.astimezone(dt.timezone.utc)
+    seconds = (end - dt.datetime.now(dt.timezone.utc)).total_seconds()
+    print("ended" if seconds <= 0 else "soon" if seconds <= 7 * 86400 else "ends",
+          end.strftime("%Y-%m-%d"))
+except (ValueError, TypeError, AttributeError, OverflowError):
+    pass
+' 2>/dev/null
+}
+# pf_claude_login <auth status>: add a known expiry date; warnings keep the existing login result.
+pf_claude_login() {
+  local as=$1 method expiry="" when day
+  case $as in
+    *'"loggedIn": true'*)
+      method=$(printf %s "$as" | sed -n 's/.*"authMethod": *"\([^"]*\)".*/\1/p')
+      command -v python3 >/dev/null 2>&1 && expiry=$(printf %s "$as" | pf_login_expiry)
+      read -r when day <<<"$expiry"
+      case $when in
+        soon) echo "  warn  logged in, $method; ends $day; run \`claude auth login\` as this account" ;;
+        ended) echo "  warn  logged in, $method; login ended $day; run \`claude auth login\` as this account" ;;
+        ends) ok "logged in, $method; ends $day" ;;
+        *) ok "logged in, $method" ;;
+      esac ;;
+    *) no "not logged in: run \`claude auth login\` as this account" ;;
+  esac
+}
+# pf_codex_probe <command>: bound probes where timeout exists, with the selected home and no inherited Codex home.
+pf_codex_probe() {
+  if [ -n "$home_given" ]; then bounded 30 env -u CODEX_HOME HOME="$home" bash -lc "$1" 2>&1
+  else bounded 30 env HOME="$home" bash -lc "$1" 2>&1; fi
+}
+# pf_codex: the provider's status text may contain private account details. Use only its exit code.
+pf_codex() {
+  local cb v
+  cb=$(bash -lc 'command -v codex' 2>/dev/null) || cb=""
+  if [ -z "$cb" ]; then no "codex not on a login shell's PATH"; return; fi
+  if v=$(pf_codex_probe "$(printf %q "$cb") --version"); then
+    v=$(grep -m1 -oE '^codex-cli [0-9]+\.[0-9]+\.[0-9]+' <<<"$v") || v=""
+    [ -n "$v" ] && ok "$v" || no "codex version unreadable"
+  else no "codex version unavailable"; fi
+  if pf_codex_probe "$(printf %q "$cb") login status" >/dev/null 2>&1; then ok "codex signed in"
+  else no "codex not signed in: run \`codex login\` as this account"; fi
+}
 # CLAUDE_MIN: the oldest Claude Code supported on a host; stop's interrupt handling was written against it
 CLAUDE_MIN=2.1.296
 # pf_version <what `claude --version` printed>: preflight's row for it; below CLAUDE_MIN fails, an unreadable one doesn't
@@ -911,23 +963,167 @@ codex_check() {
 codex_launch() {
   local trust effort_arg a
   trust="projects={$(codex_toml_string "$d")={trust_level=\"trusted\"}}"
-  launch="RS_EVENTS=$(printf %q "$EV") RS_STATUS=$(printf %q "$stf") codex --no-daemon -C $(printf %q "$d")"
+  CODEX_ARGS=(--no-daemon -C "$d")
   case $mode in
-    auto) launch+=' --approve-for-me' ;;
-    default) launch+=' -s workspace-write -a on-request' ;;
-    plan) launch+=' -s read-only -a on-request' ;;
+    auto) CODEX_ARGS+=(--approve-for-me) ;;
+    default) CODEX_ARGS+=(-s workspace-write -a on-request) ;;
+    plan) CODEX_ARGS+=(-s read-only -a on-request) ;;
     *) fail "--mode for Codex is auto, default or plan" ;;
   esac
-  [ -z "$model" ] || launch+=" -m $(printf %q "$model")"
+  [ -z "$model" ] || CODEX_ARGS+=(-m "$model")
   if [ -n "$effort" ]; then
     effort_arg="model_reasoning_effort=$(codex_toml_string "$effort")"
-    launch+=" -c $(printf %q "$effort_arg")"
+    CODEX_ARGS+=(-c "$effort_arg")
   fi
-  while IFS= read -r a; do [ -z "$a" ] || launch+=" --add-dir $(printf %q "$a")"; done <<<"$adirs"
-  [ -z "$network" ] || launch+=' -c sandbox_workspace_write.network_access=true'
-  launch+=" -c $(printf %q "$trust") -c check_for_update_on_startup=false"
+  while IFS= read -r a; do [ -z "$a" ] || CODEX_ARGS+=(--add-dir "$a"); done <<<"$adirs"
+  [ -z "$network" ] || CODEX_ARGS+=(-c sandbox_workspace_write.network_access=true)
+  CODEX_ARGS+=(-c "$trust" -c check_for_update_on_startup=false)
+  [ -z "${no_tools:-}" ] || codex_tools_prepare
+  launch="RS_EVENTS=$(printf %q "$EV") RS_STATUS=$(printf %q "$stf") codex $(printf '%q ' "${CODEX_ARGS[@]}")"
   # The shell, not Codex, writes this launch's completion. A fast exit cannot disappear between ps snapshots.
   launch+="; printf '%s\\n' \$? > $(printf %q "$STATE/$1.codex-exit")"
+}
+
+# Listing runs in the same login environment and folder as the TUI. Timeout kills only this probe's process group.
+codex_tools_cli() {
+  local line
+  line="cd $(printf %q "$d") && exec codex $(printf '%q ' "${CODEX_ARGS[@]}" "$@")"
+  codex_tools_host "$line"
+}
+codex_tools_host() {
+  python3 -I -c '
+import os, signal, subprocess, sys
+p = subprocess.Popen(["bash", "-lc", sys.argv[1]], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+try:
+    output, _ = p.communicate(timeout=20)
+except subprocess.TimeoutExpired:
+    try: os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError: pass
+    try: p.communicate(timeout=2)
+    except subprocess.TimeoutExpired: p.stdout.close()
+    sys.exit(1)
+if p.returncode:
+    sys.exit(1)
+sys.stdout.buffer.write(output)
+' "$1"
+}
+
+# A removed or unreadable feature is not proof that this CLI can disable it.
+codex_tools_feature_check() {
+  awk '
+    NF >= 3 && $2 != "removed" && ($NF == "true" || $NF == "false") {
+      if ($1 == "apps") apps=1
+      if ($1 == "plugins") plugins=1
+    }
+    END {
+      if (!apps) print "--no-tools: Codex feature missing: apps"
+      if (!plugins) print "--no-tools: Codex feature missing: plugins"
+      exit (!apps || !plugins)
+    }'
+}
+
+# Only fields used by startup leave the parser; the CLI can also return environment values and authentication metadata.
+codex_tools_read() {
+  python3 -I -c '
+import json, re, sys
+try:
+    data = json.load(sys.stdin)
+    rows = data
+    if not isinstance(rows, list): raise ValueError()
+    result = []
+    for row in rows:
+        name = row["name"]
+        enabled = row["enabled"]
+        if not isinstance(name, str): raise ValueError()
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            print("remote-session: --no-tools: MCP server name cannot be used in a bare override: " + json.dumps(name, ensure_ascii=True), file=sys.stderr)
+            sys.exit(2)
+        if not isinstance(enabled, bool): raise ValueError()
+        record = {"name": name, "enabled": enabled}
+        transport = row["transport"]
+        if not isinstance(transport, dict) or transport.get("type") not in ("stdio", "streamable_http"): raise ValueError()
+        if transport["type"] == "stdio":
+            command, args = transport["command"], transport["args"]
+            if not isinstance(command, str) or not command or not isinstance(args, list) or not all(isinstance(a, str) for a in args): raise ValueError()
+            record["transport"] = {"type": "stdio", "command": command, "args": args}
+        result.append(record)
+    print(json.dumps(result))
+except (ValueError, TypeError, KeyError):
+    sys.exit(1)
+' "$1"
+}
+codex_tools_keys() {
+  python3 -I -c '
+import json, sys
+for row in json.load(sys.stdin):
+    if sys.argv[1] == "mcp" or row["enabled"]:
+        print(row["name"])
+' "$1"
+}
+codex_tools_enabled() {
+  python3 -I -c 'import json, sys; print(", ".join(row["name"] for row in json.load(sys.stdin) if row["enabled"]))'
+}
+
+codex_tools_prepare() {
+  local help features detail servers name arg
+  help=$(codex_tools_cli --help) || fail "--no-tools: Codex help could not be read"
+  grep -q -- '--disable' <<<"$help" || fail "--no-tools: Codex does not advertise --disable"
+  features=$(codex_tools_cli features list) || fail "--no-tools: Codex features could not be read"
+  detail=$(codex_tools_feature_check <<<"$features") || fail "$detail"
+  servers=$(codex_tools_cli mcp list --json | codex_tools_read mcp) || fail "--no-tools: MCP server list could not be read"
+  CODEX_TOOL_SERVERS=$servers
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    arg="mcp_servers.$name.enabled=false"
+    CODEX_ARGS+=(-c "$arg")
+  done < <(codex_tools_keys mcp <<<"$servers")
+  for name in apps plugins browser_use browser_use_external computer_use in_app_browser; do CODEX_ARGS+=(--disable "$name"); done
+}
+
+# Inspect only descendants of this session. Diagnostics contain a server name or PID, never a process command line.
+codex_tools_process_check() {
+  local pids pid args result
+  pids=$(codex_processes) || { echo 'tool process tree could not be read'; return 1; }
+  [ -n "$pids" ] || { echo 'tool process tree could not be read'; return 1; }
+  while IFS= read -r pid; do
+    [[ $pid =~ ^[0-9]+$ ]] || { echo 'tool process tree could not be read'; return 1; }
+    args=$(ps -p "$pid" -o args= 2>/dev/null) || { echo "tool process $pid could not be read"; return 1; }
+    [ -n "$args" ] || { echo "tool process $pid could not be read"; return 1; }
+    result=$(printf '%s\0%s' "$CODEX_TOOL_SERVERS" "$args" | python3 -I -c '
+import json, os, re, shlex, sys
+try:
+    servers, line = sys.stdin.buffer.read().decode().split("\0", 1)
+    words = shlex.split(line)
+    if not words: raise ValueError()
+    # Codex, its shell launcher and their option values are not tool processes.
+    executable = os.path.basename(words[0])
+    for server in json.loads(servers):
+        transport = server.get("transport", {})
+        if transport.get("type") != "stdio": continue
+        command = os.path.basename(transport["command"])
+        # ps flattens argument boundaries, including a shell command passed as one argument.
+        expected = shlex.split(" ".join(transport["args"]))
+        for index, word in enumerate(words[:2]):
+            if os.path.basename(word) != command: continue
+            if words[index+1:index+1+len(expected)] == expected:
+                print(server["name"]); sys.exit(1)
+    if executable not in ("codex", "bash", "sh", "zsh"):
+        for word in words:
+            name = os.path.basename(word)
+            if re.fullmatch(r"(node_repl|cua_repl|codex_app)(\.[a-z]+)?", name) or re.fullmatch(r"mcp([_-]server)?(\.[a-z]+)?", name):
+                print(name); sys.exit(1)
+except (ValueError, KeyError, TypeError):
+    sys.exit(2)
+') || { echo "tool process $pid is still on or unreadable${result:+: $result}"; return 1; }
+  done <<<"$pids"
+}
+codex_tools_verify() {
+  local rows enabled detail
+  rows=$(codex_tools_cli mcp list --json | codex_tools_read mcp) || fail "--no-tools: MCP server list could not be read after start"
+  enabled=$(codex_tools_enabled <<<"$rows") || fail "--no-tools: MCP server check could not be read"
+  [ -z "$enabled" ] || fail "--no-tools: MCP servers still enabled: $enabled"
+  detail=$(codex_tools_process_check) || fail "--no-tools: $detail"
 }
 
 # Session identity is server pid/id/creation time; panes may be split or respawned without changing it.
@@ -1063,12 +1259,36 @@ codex_lookup() {
     printf '%s\n' "$SOCK" "$dflt" "$S" "$server/$id/$created"
   )
 }
+# Refuse an unmarked window with Codex and no Claude; only @rs_cli selects the Codex reader or sender.
+codex_unmarked() {
+  local row=${1:-} name mark server id created snapshot pid stamp comm
+  if [ -z "$row" ]; then row=$(codex_query "=$S:") || return 1; fi
+  IFS='|' read -r name mark server id created <<<"$row"
+  [ "$name" = "$S" ] && [ -z "$mark" ] || return 1
+  codex_valid_owner "$server/$id/$created" || return 1
+  snapshot=$(codex_snapshot "$server/$id/$created") || return 1
+  [ -n "$snapshot" ] || return 1
+  while IFS=$'\t' read -r pid stamp comm; do
+    [[ $pid =~ ^[0-9]+$ ]] && [ -n "$stamp" ] && [ -n "$comm" ] || return 1
+    claude_name "$comm" && return 1
+  done <<<"$snapshot"
+  codex_alive
+}
 codex_gate() {
   local n=${1:-} route rc=0 owner
   case $cmd in start|cloud|list|preflight|workspace|clean) return 0 ;; reload) [ "$n" != --all ] || return 0 ;; esac
   [[ $n =~ $NAME_RE ]] || return 0
   route=$(codex_lookup "$n") || rc=$?
-  [ "$rc" != 1 ] && [ "$rc" != 5 ] || return 0
+  if [ "$rc" = 1 ]; then
+    case $cmd in
+      idle|send)
+        if (sess "$n" >/dev/null 2>&1 && codex_unmarked); then
+          fail "$n runs Codex but was not started by remote-session start --cli codex; restart it that way to use idle or send with it"
+        fi ;;
+    esac
+    return 0
+  fi
+  [ "$rc" != 5 ] || return 0
   [ "$rc" = 0 ] || fail "$n: session kind couldn't be read"
   case $cmd in
     screen) return 0 ;;
@@ -1092,6 +1312,7 @@ codex_list_state() {
   IFS='|' read -r name mark server id created <<<"$row"
   if [ "$rc" = 0 ] && [ "$name" = "$S" ] && [ "$mark" = codex ]; then
     if codex_alive; then echo codex; else echo exited; fi
+  elif [ "$rc" = 0 ] && codex_unmarked "$row"; then echo 'codex?'
   else state; fi
 }
 # 0: Codex found; 1: a readable process list has no Codex; 2: the probe could not answer.
@@ -1433,6 +1654,7 @@ codex_start() {
   tm send-keys -t "$PT" -l "$launch"
   tm send-keys -t "$PT" Enter
   codex_wait "$1"
+  [ -z "${no_tools:-}" ] || codex_tools_verify
   say "started $1 in $d (codex)"
   [ -z "$prompt" ] || codex_prompt "$1"
 }
@@ -1512,10 +1734,25 @@ type_break() {
 # at once when the holder is of the same kind (a second reload would only reload again). Held already: nothing to do
 type_lock() {
   [ -z "$TLOCK" ] || return 0
-  local kind=$1 skip=${2:-} lock end held age
+  local kind=$1 skip=${2:-} lock end held age probe reason checked=""
   mkdir -p "$STATE/typing" || fail "couldn't make $STATE/typing"
   lock=$STATE/typing/$(type_key); TTOKEN="$kind $$ $RANDOM$RANDOM"; end=$((SECONDS + 30))
   until mkdir "$lock" 2>/dev/null; do
+    if [ -z "$checked" ]; then
+      # A separate folder distinguishes an unwritable parent from a session lock changing hands.
+      probe=$STATE/typing/.probe-$$-${TTOKEN##* }
+      reason=$(python3 - "$probe" <<'PY'
+import os, sys
+try:
+    os.mkdir(sys.argv[1])
+    os.rmdir(sys.argv[1])
+except OSError as error:
+    print(error.strerror)
+    sys.exit(1)
+PY
+      ) || fail "can't write to $STATE/typing: $reason; run this outside the sandbox, or let it write there"
+      checked=1
+    fi
     age=$(type_age "$lock") && [ "$age" -gt 120 ] && type_break "$lock"
     if [ -n "$skip" ]; then held=""; read -r held _ 2>/dev/null < "$lock/owner"; [ "$held" != "$kind" ] || [ ! -d "$lock" ] || return 1; fi
     [ "$SECONDS" -lt "$end" ] || return 1
@@ -1856,6 +2093,20 @@ reload_pane() {
   reload_typing
   type_unlock
 }
+# reload_line <label> <stderr file>: isolate one batch pane's failure, and keep successful warnings out of its status line.
+reload_line() {
+  local label=$1 errors=$2 RL="" reason line_rc=0
+  # fail exits in the subshell, so one pane's refusal cannot end the batch.
+  if RL=$(reload_pane 2>"$errors" && echo "$RL"); then
+    cat "$errors" >&2
+  else
+    reason=$(cat "$errors"); [ -z "$reason" ] || RL=$reason
+    [ -n "$RL" ] || RL="failed (the paste was refused; nothing typed)"
+    line_rc=5
+  fi
+  echo "$label: $RL"; [[ $RL == unconfirmed* ]] && line_rc=5
+  return "$line_rc"
+}
 # reload_typing: reload_pane's body, run with the typing lock held; it lets go once the Enter is sent
 reload_typing() {
   local st before i
@@ -1893,29 +2144,25 @@ reload_typing() {
 codex_gate "$@"
 case $cmd in
 preflight)
-  model=$1 home=${2:-$HOME} bad=0
-  # another account keeps <home>/runs, so only this one's runs file is read; this account's home spelled another way
-  # (a trailing slash, a link) is still this account, or preflight would check a folder start never uses
-  own=""; [ "$(canon "$home")" != "$(canon "$HOME")" ] || { own=1; runs_folder; }
+  model=$1 home=${2:-$HOME} cli=${3:-claude} home_given=${4:-} bad=0
   ok() { echo "  ok    $*"; }
   no() { echo "  FAIL  $*"; bad=1; }
   command -v tmux >/dev/null && ok "tmux $(tmux -V | cut -d' ' -f2)" || no "tmux missing"
   # python3 and the standard tools start and preflight call with no fallback: named here, one line each, not left to a later error
   # (timeout is guarded where it is used; realpath, sha256sum and readlink fall back)
   command -v python3 >/dev/null 2>&1 && ok "python3" || no "python3 missing (the trust check and --settings need it)"
-  for c in awk sed grep tr cut head tail wc date seq sleep paste cat mkdir chmod mv rm env ps dirname basename; do command -v "$c" >/dev/null 2>&1 || no "$c missing (a standard tool remote-session calls)"; done
+  for c in awk sed grep tr cut head tail wc date seq sleep paste cat mkdir mktemp chmod mv rm env ps dirname basename; do command -v "$c" >/dev/null 2>&1 || no "$c missing (a standard tool remote-session calls)"; done
   lsh() { env HOME="$home" bash -lc "$1" 2>&1; }
+  if [ "$cli" = codex ]; then pf_codex; [ "$bad" = 0 ] || exit 5; exit 0; fi
+  # another account keeps <home>/runs; only this one's runs file is read, even through a home alias
+  own=""; [ "$(canon "$home")" != "$(canon "$HOME")" ] || { own=1; runs_folder; }
   # the binary this account's login shell runs; --home changes only config and token
   cb=$(bash -lc 'command -v claude' 2>/dev/null) || cb=""
   if [ -n "$cb" ]; then v=$(lsh "$(printf %q "$cb") --version") || v="exit $?"; pf_version "$v"; else no "claude not on a login shell's PATH"; cb=claude; fi
   # ask claude itself, not one env var: an interactive `claude auth login` and a
   # CLAUDE_CODE_OAUTH_TOKEN both pass here
   as=$(lsh "$(printf %q "$cb") auth status")
-  case $as in
-    *'"loggedIn": true'*)
-      ok "logged in, $(printf %s "$as" | sed -n 's/.*"authMethod": *"\([^"]*\)".*/\1/p')" ;;
-    *) no "not logged in: run \`claude auth login\` as this account" ;;
-  esac
+  pf_claude_login "$as"
   # the folder starts run in: $RUNS for this account, <home>/runs for another; trust on it or any folder above it counts
   tr=$home/runs; [ -n "$own" ] && tr=$RUNS
   j=skip; command -v python3 >/dev/null 2>&1 && j=$(python3 - "$home" "$tr" <<'PY' 2>&1
@@ -1949,7 +2196,7 @@ start)
   oname=$1 tn=${11:-} sname=${12:-} ws=${13:-}
   [ -z "$tn" ] || { slug "$1"; set -- "$tn" "${@:2}"; }
   runs_folder
-  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-} udirs=${19:-} secrets=${20:-} swait=${21:-180} cli=${22:-claude} effort=${23:-} adirs=${24:-} network=${25:-}
+  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-} udirs=${19:-} secrets=${20:-} swait=${21:-180} cli=${22:-claude} effort=${23:-} adirs=${24:-} network=${25:-} no_tools=${26:-}
   CODEX_NAME=$1 CODEX_CREATED=""
   rm -f "$STATE/$1.startfail" "$STATE/$1.codex-exit"
   # the caller checked it (10 to 900); an older caller sends none, and a hand-built body is held to the same range
@@ -2487,6 +2734,8 @@ list)
 reload)
   # --all: every Claude Code pane on the named server, the default server and each --socket ($2, one per line)
   if [ "$1" = --all ]; then
+    reload_errors=$(mktemp "${TMPDIR:-/tmp}/rs-reload.XXXXXX") || fail "couldn't make a temporary file for reload diagnostics"
+    trap 'rm -f "$reload_errors"' EXIT
     socks=$2 nodef=$3 seen=" " rc=0 cfg=$SOCK   # cfg: whether a socket was configured at entry, which makes the "" pass the default server
     for srv in "$SOCK" "" $socks; do
       [ -n "$srv" ] || [ -z "$nodef" ] || continue   # --no-default: never the default server
@@ -2501,9 +2750,7 @@ reload)
         if [ "$mark" = codex ]; then echo "$label: not Claude Code ($pcmd)"; continue; fi
         if ! claude_name "$pcmd" && ! { [ -n "$key" ] && claude_foreground "$pid"; }; then echo "$label: not Claude Code ($pcmd)"; continue; fi
         PT=$pid S=$sn EV=/dev/null; [ -z "$key" ] || EV=$STATE/$key.events
-        # a subshell, so a tmux failure in one pane (fail exits) is that pane's line and not the end of the run
-        RL=$(reload_pane && echo "$RL") || { RL="failed (the paste was refused; nothing typed)"; rc=5; }
-        echo "$label: $RL"; [[ $RL == unconfirmed* ]] && rc=5
+        reload_line "$label" "$reload_errors" || rc=5
       done < <(tm list-panes -a -F "#{session_name}"$'\t'"#{pane_id}"$'\t'"#{pane_current_command}"$'\t'"#{window_index}.#{pane_index}"$'\t'"#{@rs_cli}" 2>/dev/null || echo NOSERVER)
     done
     exit "$rc"

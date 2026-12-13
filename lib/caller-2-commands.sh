@@ -8,11 +8,15 @@ case $cmd in
 esac
 case $cmd in
   preflight)
-    model=$DEFAULT_MODEL home=""
+    model=$DEFAULT_MODEL home="" cli=claude model_given="" home_given=""
     while [ $# -gt 0 ]; do case $1 in
-      --model) [ $# -ge 2 ] || usage; model=$2; shift 2 ;; --home) [ $# -ge 2 ] || usage; home=$2; shift 2 ;; *) usage ;; esac; done
+      --model) [ $# -ge 2 ] || usage; model=$2 model_given=1; shift 2 ;;
+      --home) [ $# -ge 2 ] || usage; home=$2 home_given=1; shift 2 ;;
+      --cli) [ $# -ge 2 ] || usage; cli=$2; shift 2 ;; *) usage ;; esac; done
+    case $cli in claude) ;; codex) [ -z "$model_given" ] || die "--model is not supported by preflight --cli codex"; model="" ;;
+      *) die "--cli takes claude or codex" ;; esac
     echo "preflight on $HOST"
-    remote preflight "$model" ${home:+"$home"} ;;
+    remote preflight "$model" "$home" "$cli" "$home_given" ;;
   start)
     [ $# -ge 2 ] || usage; name=$1 dir=$2; shift 2
     # Resolve the CLI before reading CLI-specific options, regardless of their order.
@@ -28,11 +32,11 @@ case $cmd in
       option=${scan[ci]}
       case $cli:$option in
         codex:--advisor|codex:--agent|codex:--allow|codex:--settings|codex:--plugin-dir|codex:--with-plugin|codex:--remote-control|codex:--title|codex:--session-name|codex:--secret|codex:--resume) die "$option doesn't support --cli codex" ;;
-        claude:--effort|claude:--add-dir|claude:--network) die "$option requires --cli codex" ;;
+        claude:--effort|claude:--add-dir|claude:--network|claude:--no-tools) die "$option requires --cli codex" ;;
       esac
       case $option in --cli|--model|--advisor|--mode|--permission-mode|--title|--tmux-name|--session-name|--workspace|--resume|--allow|--agent|--plugin-dir|--secret|--settings|--effort|--add-dir) ci=$((ci + 1)) ;; esac
     done
-    effort="" adirs="" nad=0 network=""
+    effort="" adirs="" nad=0 network="" no_tools=""
     model=$DEFAULT_MODEL mode="" prompt="" rc=off allow="" title="" plugin=off advisor="" resume="" tmuxname="" sname="" ws="" agent="" csettings="" pdirs="" npd=0 secrets=""
     [ "$cli" != codex ] || model=""
     while [ $# -gt 0 ]; do case $1 in
@@ -43,6 +47,7 @@ case $cmd in
         [ "$nad" -lt 8 ] || die "--add-dir takes at most 8 paths"
         nad=$((nad + 1)); adirs+="${adirs:+$'\n'}$2"; shift 2 ;;
       --network) network=1; shift ;;
+      --no-tools) no_tools=1; shift ;;
       # an alias or a model id, as cloud takes it; a value that is neither is refused here, before ssh
       --model) [ $# -ge 2 ] || usage   # an empty one means none, as before
         [ -z "$2" ] || [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*(\[[A-Za-z0-9]+\])?$ ]] || die "--model takes an alias or a model id: '$2'"
@@ -115,7 +120,7 @@ case $cmd in
     [[ $swait =~ ^[1-9][0-9]*$ ]] && [ "$swait" -ge 10 ] && [ "$swait" -le 900 ] || die "REMOTE_SESSION_START_WAIT takes a whole number of seconds from 10 to 900: '$swait'"
     # Remote Control only when the caller passes --remote-control, named --title, else <host>-<session>, to be findable
     # on claude.ai and the phone.
-    remote start "$name" "$dir" "$model" "$mode" "$prompt" "$rc" "${title:-$HOST-$name}" "$allow" "$advisor" "$resume" "$tmuxname" "$sname" "$ws" "$agent" "$csettings" "$plugin" "$HOST" "$RS_ROOT" "$pdirs" "$secrets" "$swait" "$cli" "$effort" "$adirs" "$network" ;;
+    remote start "$name" "$dir" "$model" "$mode" "$prompt" "$rc" "${title:-$HOST-$name}" "$allow" "$advisor" "$resume" "$tmuxname" "$sname" "$ws" "$agent" "$csettings" "$plugin" "$HOST" "$RS_ROOT" "$pdirs" "$secrets" "$swait" "$cli" "$effort" "$adirs" "$network" "$no_tools" ;;
   send)
     [ $# -eq 2 ] || usage; name=$1
     text=$(text_arg "$2"); [ -n "$text" ] || die "nothing to send"

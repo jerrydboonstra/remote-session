@@ -420,6 +420,58 @@ pf_fix() {
   [ "$1" != trust ] || then=", answer Yes to trusting it, then type /exit"
   echo "; fix: $how, run \`claude\` once in $tr in a plain terminal (make the folder if it is missing)$then"
 }
+# pf_login_expiry: read auth-status JSON on stdin; only an aware ISO timestamp produces a UTC date.
+pf_login_expiry() {
+  python3 -I -c '
+import datetime as dt, json, re, sys
+try:
+    raw = json.load(sys.stdin).get("loginExpiresAt")
+    if not isinstance(raw, str): sys.exit()
+    stamp = re.sub(r"\.(\d+)(?=[+-])", lambda m: "." + (m[1] + "000000")[:6], raw.replace("Z", "+00:00"))
+    end = dt.datetime.fromisoformat(stamp)
+    if end.tzinfo is None: sys.exit()
+    end = end.astimezone(dt.timezone.utc)
+    seconds = (end - dt.datetime.now(dt.timezone.utc)).total_seconds()
+    print("ended" if seconds <= 0 else "soon" if seconds <= 7 * 86400 else "ends",
+          end.strftime("%Y-%m-%d"))
+except (ValueError, TypeError, AttributeError, OverflowError):
+    pass
+' 2>/dev/null
+}
+# pf_claude_login <auth status>: add a known expiry date; warnings keep the existing login result.
+pf_claude_login() {
+  local as=$1 method expiry="" when day
+  case $as in
+    *'"loggedIn": true'*)
+      method=$(printf %s "$as" | sed -n 's/.*"authMethod": *"\([^"]*\)".*/\1/p')
+      command -v python3 >/dev/null 2>&1 && expiry=$(printf %s "$as" | pf_login_expiry)
+      read -r when day <<<"$expiry"
+      case $when in
+        soon) echo "  warn  logged in, $method; ends $day; run \`claude auth login\` as this account" ;;
+        ended) echo "  warn  logged in, $method; login ended $day; run \`claude auth login\` as this account" ;;
+        ends) ok "logged in, $method; ends $day" ;;
+        *) ok "logged in, $method" ;;
+      esac ;;
+    *) no "not logged in: run \`claude auth login\` as this account" ;;
+  esac
+}
+# pf_codex_probe <command>: bound probes where timeout exists, with the selected home and no inherited Codex home.
+pf_codex_probe() {
+  if [ -n "$home_given" ]; then bounded 30 env -u CODEX_HOME HOME="$home" bash -lc "$1" 2>&1
+  else bounded 30 env HOME="$home" bash -lc "$1" 2>&1; fi
+}
+# pf_codex: the provider's status text may contain private account details. Use only its exit code.
+pf_codex() {
+  local cb v
+  cb=$(bash -lc 'command -v codex' 2>/dev/null) || cb=""
+  if [ -z "$cb" ]; then no "codex not on a login shell's PATH"; return; fi
+  if v=$(pf_codex_probe "$(printf %q "$cb") --version"); then
+    v=$(grep -m1 -oE '^codex-cli [0-9]+\.[0-9]+\.[0-9]+' <<<"$v") || v=""
+    [ -n "$v" ] && ok "$v" || no "codex version unreadable"
+  else no "codex version unavailable"; fi
+  if pf_codex_probe "$(printf %q "$cb") login status" >/dev/null 2>&1; then ok "codex signed in"
+  else no "codex not signed in: run \`codex login\` as this account"; fi
+}
 # CLAUDE_MIN: the oldest Claude Code supported on a host; stop's interrupt handling was written against it
 CLAUDE_MIN=2.1.296
 # pf_version <what `claude --version` printed>: preflight's row for it; below CLAUDE_MIN fails, an unreadable one doesn't

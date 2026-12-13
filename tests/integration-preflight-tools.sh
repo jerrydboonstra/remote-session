@@ -57,7 +57,7 @@ rs nopy preflight
 grep -qE 'unreadable|not done|no folder trust' <<<"$out" && bad "the trust check ran without python3: $out" || ok "no confusing trust failure follows it"
 
 echo "== a coreutils tool missing"
-for c in seq tr date paste; do
+for c in seq tr date paste mktemp; do
   mkbin no-$c "$c"
   rs no-$c preflight
   [ "$rc" = 5 ] && [ "$(grep -c "$c missing" <<<"$out")" = 1 ] && grep -q "FAIL  $c missing (a standard tool remote-session calls)" <<<"$out" && ok "no $c: one FAIL line names it" || bad "preflight without $c: exit $rc: $out"

@@ -1,29 +1,25 @@
 codex_gate "$@"
 case $cmd in
 preflight)
-  model=$1 home=${2:-$HOME} bad=0
-  # another account keeps <home>/runs, so only this one's runs file is read; this account's home spelled another way
-  # (a trailing slash, a link) is still this account, or preflight would check a folder start never uses
-  own=""; [ "$(canon "$home")" != "$(canon "$HOME")" ] || { own=1; runs_folder; }
+  model=$1 home=${2:-$HOME} cli=${3:-claude} home_given=${4:-} bad=0
   ok() { echo "  ok    $*"; }
   no() { echo "  FAIL  $*"; bad=1; }
   command -v tmux >/dev/null && ok "tmux $(tmux -V | cut -d' ' -f2)" || no "tmux missing"
   # python3 and the standard tools start and preflight call with no fallback: named here, one line each, not left to a later error
   # (timeout is guarded where it is used; realpath, sha256sum and readlink fall back)
   command -v python3 >/dev/null 2>&1 && ok "python3" || no "python3 missing (the trust check and --settings need it)"
-  for c in awk sed grep tr cut head tail wc date seq sleep paste cat mkdir chmod mv rm env ps dirname basename; do command -v "$c" >/dev/null 2>&1 || no "$c missing (a standard tool remote-session calls)"; done
+  for c in awk sed grep tr cut head tail wc date seq sleep paste cat mkdir mktemp chmod mv rm env ps dirname basename; do command -v "$c" >/dev/null 2>&1 || no "$c missing (a standard tool remote-session calls)"; done
   lsh() { env HOME="$home" bash -lc "$1" 2>&1; }
+  if [ "$cli" = codex ]; then pf_codex; [ "$bad" = 0 ] || exit 5; exit 0; fi
+  # another account keeps <home>/runs; only this one's runs file is read, even through a home alias
+  own=""; [ "$(canon "$home")" != "$(canon "$HOME")" ] || { own=1; runs_folder; }
   # the binary this account's login shell runs; --home changes only config and token
   cb=$(bash -lc 'command -v claude' 2>/dev/null) || cb=""
   if [ -n "$cb" ]; then v=$(lsh "$(printf %q "$cb") --version") || v="exit $?"; pf_version "$v"; else no "claude not on a login shell's PATH"; cb=claude; fi
   # ask claude itself, not one env var: an interactive `claude auth login` and a
   # CLAUDE_CODE_OAUTH_TOKEN both pass here
   as=$(lsh "$(printf %q "$cb") auth status")
-  case $as in
-    *'"loggedIn": true'*)
-      ok "logged in, $(printf %s "$as" | sed -n 's/.*"authMethod": *"\([^"]*\)".*/\1/p')" ;;
-    *) no "not logged in: run \`claude auth login\` as this account" ;;
-  esac
+  pf_claude_login "$as"
   # the folder starts run in: $RUNS for this account, <home>/runs for another; trust on it or any folder above it counts
   tr=$home/runs; [ -n "$own" ] && tr=$RUNS
   j=skip; command -v python3 >/dev/null 2>&1 && j=$(python3 - "$home" "$tr" <<'PY' 2>&1
@@ -57,7 +53,7 @@ start)
   oname=$1 tn=${11:-} sname=${12:-} ws=${13:-}
   [ -z "$tn" ] || { slug "$1"; set -- "$tn" "${@:2}"; }
   runs_folder
-  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-} udirs=${19:-} secrets=${20:-} swait=${21:-180} cli=${22:-claude} effort=${23:-} adirs=${24:-} network=${25:-}
+  sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-} udirs=${19:-} secrets=${20:-} swait=${21:-180} cli=${22:-claude} effort=${23:-} adirs=${24:-} network=${25:-} no_tools=${26:-}
   CODEX_NAME=$1 CODEX_CREATED=""
   rm -f "$STATE/$1.startfail" "$STATE/$1.codex-exit"
   # the caller checked it (10 to 900); an older caller sends none, and a hand-built body is held to the same range
@@ -595,6 +591,8 @@ list)
 reload)
   # --all: every Claude Code pane on the named server, the default server and each --socket ($2, one per line)
   if [ "$1" = --all ]; then
+    reload_errors=$(mktemp "${TMPDIR:-/tmp}/rs-reload.XXXXXX") || fail "couldn't make a temporary file for reload diagnostics"
+    trap 'rm -f "$reload_errors"' EXIT
     socks=$2 nodef=$3 seen=" " rc=0 cfg=$SOCK   # cfg: whether a socket was configured at entry, which makes the "" pass the default server
     for srv in "$SOCK" "" $socks; do
       [ -n "$srv" ] || [ -z "$nodef" ] || continue   # --no-default: never the default server
@@ -609,9 +607,7 @@ reload)
         if [ "$mark" = codex ]; then echo "$label: not Claude Code ($pcmd)"; continue; fi
         if ! claude_name "$pcmd" && ! { [ -n "$key" ] && claude_foreground "$pid"; }; then echo "$label: not Claude Code ($pcmd)"; continue; fi
         PT=$pid S=$sn EV=/dev/null; [ -z "$key" ] || EV=$STATE/$key.events
-        # a subshell, so a tmux failure in one pane (fail exits) is that pane's line and not the end of the run
-        RL=$(reload_pane && echo "$RL") || { RL="failed (the paste was refused; nothing typed)"; rc=5; }
-        echo "$label: $RL"; [[ $RL == unconfirmed* ]] && rc=5
+        reload_line "$label" "$reload_errors" || rc=5
       done < <(tm list-panes -a -F "#{session_name}"$'\t'"#{pane_id}"$'\t'"#{pane_current_command}"$'\t'"#{window_index}.#{pane_index}"$'\t'"#{@rs_cli}" 2>/dev/null || echo NOSERVER)
     done
     exit "$rc"
