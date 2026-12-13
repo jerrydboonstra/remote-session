@@ -111,7 +111,7 @@ echoed() { wait_screen 15 60 -qF -- "❯ $1" && ok "echoed as sent: $1" || bad "
 typed_case() { local s; quiesce; s=$(starts); [ "$s" -ge 1 ] || bad "$1: no SessionStart logged yet, so the restart check would prove nothing"
   wake_case "$@" || return 1; echoed "$6"
   [ "$(starts)" = "$s" ] && ok "$1: nothing else ran (no session restart)" || bad "$1: the session restarted"
-  on_screen 15 -qE 'Esc to (cancel|close)|for commands' && bad "$1: a menu or dialog is open" || ok "$1: no menu or dialog left open"; }
+  on_screen 15 -qE '[Ee]sc to (cancel|close)|for commands' && bad "$1: a menu or dialog is open" || ok "$1: no menu or dialog left open"; }
 # lost_enter_case: a send whose Enter never arrives (a <name>.drop-enter file makes remote-session skip it once) says so
 # and leaves its text in the box; the next send clears that text and lands once, as sent and not appended to it. An
 # owner's own draft, which remote-session never pasted, is left alone.
@@ -431,7 +431,7 @@ tmx "send-keys -t =$H: C-c" >/dev/null 2>&1; sleep 1; tmx "kill-session -t =$H" 
 fi
 lost_enter_case
 expect "/help is sent too, though it fires no event" 0 "a slash command" -- send "$N" /help
-sleep 1; on_screen 60 -qE 'Esc to (cancel|close)' && ok "/help ran: its dialog is open" || bad "/help sent on purpose didn't open its dialog"
+sleep 1; on_screen 60 -qE '[Ee]sc to (cancel|close)' && ok "/help ran: its dialog is open" || bad "/help sent on purpose didn't open its dialog"
 expect "stop with a dialog open still exits claude" 0 "claude exited" -- stop "$N"
 echo "== a dim suggested prompt is not typed text"
 # remote-session turns prompt suggestions off in the sessions it starts, but a session it didn't start (another launcher's, a

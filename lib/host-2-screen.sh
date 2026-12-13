@@ -208,7 +208,7 @@ rc_disconnected_line() { pane | LC_ALL=C awk '{ gsub(/\302\240/, " ") } /^  ⎿ 
 # rc_menu_open: /remote-control's menu is on the screen (Disconnect this session, Show QR code, Continue; it ends "Esc to continue"
 # or, as 2.1.327 draws it, "Esc to close"). Like dialog_open it reads where Claude Code draws it: the pane's footer (pane_footer) says "Esc to continue" or "Esc to close"
 # and the pane shows "Disconnect this session", so the menu's words quoted in the transcript above the prompt box do not count
-rc_menu_open() { local p; p=$(pane); grep -q 'Disconnect this session' <<<"$p" && pane_footer <<<"$p" | grep -qE 'Esc to (continue|close)'; }
+rc_menu_open() { local p; p=$(pane); grep -q 'Disconnect this session' <<<"$p" && pane_footer <<<"$p" | grep -qE '[Ee]sc to (continue|close)'; }
 # rc_selected: the menu line the pointer is on, without the pointer ("Continue", "Disconnect this session"), or nothing
 rc_selected() {
   pane | LC_ALL=C awk '/^ +❯ (Disconnect this session|Show QR code|Continue)/ { sub(/^ +❯ /, ""); sub(/ {2,}.*$/, ""); print; exit }'

@@ -30,7 +30,7 @@ cat > "$t/fake-claude.sh" <<'EOS'
 case "${1:-}" in --version) echo "9.9.9 (fake)"; exit ;; auth) echo '{"loggedIn": true, "authMethod": "fake"}'; exit ;; -p) echo OK; exit ;; esac
 echo "$(date +%s) SessionStart" >> "$RS_EVENTS"
 d=$(basename "$PWD"); b=$(printf '─%.0s' $(seq 1 40))
-case "$d" in pasted) box="❯ [Pasted text #1 +40 lines]" ;; midpaste) box="❯ look at [Pasted text #2 +9 lines] please" ;; drafted|sticky|permission|dialog|limit|dead|changing|popsdialog|vanishes|raced) box="❯ half typed words" ;; twoline) box=$'❯ first line\n  second line' ;; *) box="❯ " ;; esac
+case "$d" in pasted) box="❯ [Pasted text #1 +40 lines]" ;; midpaste) box="❯ look at [Pasted text #2 +9 lines] please" ;; drafted|sticky|permission|dialog|limit|dead|changing|popsdialog|vanishes|raced) box="❯ half typed words" ;; unicode) box="❯ café ✓" ;; twoline) box=$'❯ first line\n  second line' ;; *) box="❯ " ;; esac
 draw() { printf '\033[2J\033[H%s\n%s\n%s\n  ⏸ manual mode on\n' "$b" "$1" "$b"; }
 case "$d" in
   dialog) printf '\033[2J\033[H%s\n%s\n%s\n Esc to cancel\n' "$b" "$box" "$b" ;;
@@ -102,6 +102,29 @@ rs screen drafted
 [ ! -e "$st/drafted.draft" ] && ok "the first-seen record is gone" || bad "record left: $(cat "$st/drafted.draft")"
 rs clear drafted --older-than 5
 [ "$rc" = 0 ] && [ "$out" = "nothing to clear" ] && ok "an empty box: nothing to clear, exit 0" || bad "empty: exit $rc: $out"
+
+echo "== Unicode draft counts are characters in the default and C locales"
+count_cases=(default C)
+# Prefer an additional real GNU wc case where available: its -m count depends on the locale.
+count_wc=$(command -v gnuwc || command -v gwc || true)
+if [ -n "$count_wc" ]; then
+  mkdir -p "$t/count-gnu"; ln -s "$count_wc" "$t/count-gnu/wc"
+  count_cases+=(C-gnu)
+fi
+for count_locale in "${count_cases[@]}"; do
+  rs start unicode unicode --mode default --no-remote-control
+  [ "$rc" = 0 ] && ok "$count_locale Unicode start" || bad "$count_locale Unicode start: exit $rc: $out"
+  case $count_locale in
+    C) LC_ALL=C rs clear unicode --older-than 0 ;;
+    C-gnu) PATH="$t/count-gnu:$PATH" LC_ALL=C rs clear unicode --older-than 0 ;;
+    *) rs clear unicode --older-than 0 ;;
+  esac
+  [ "$rc" = 0 ] && [ "$out" = "cleared 6 characters" ] && ! grep -qF 'café' <<<"$out" \
+    && ok "$count_locale Unicode clear counts characters without printing the draft" || bad "$count_locale Unicode clear: exit $rc: $out"
+  rs screen unicode
+  ! grep -qF 'café' <<<"$out" && ok "$count_locale Unicode draft is cleared" || bad "$count_locale Unicode draft remains"
+  rs stop unicode >/dev/null
+done
 
 echo "== idle notes a draft's first sight, and an empty box forgets it"
 rs stop drafted

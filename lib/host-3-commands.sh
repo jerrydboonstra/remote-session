@@ -459,7 +459,7 @@ clear)
   first=$(draft_seen "$h0"); age=$(( $(date +%s) - first ))
   [ "$age" -ge "$older" ] || { say "draft too new (${age}s)"; exit 6; }
   [ -z "$save" ] || save_whole "$draft"
-  n=$(printf %s "$draft" | wc -m | tr -d ' ')
+  n=$(printf %s "$draft" | utf8_count)
   # encoded before any key is sent: a draft that can't be handed to the caller stays in the box
   b64=""
   [ -z "$save" ] || { b64=$(printf %s "$draft" | base64 | tr -d '\n') && [ -n "$b64" ]; } || fail "$1: couldn't encode the draft to save it; left it in the box"

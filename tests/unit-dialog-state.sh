@@ -51,6 +51,38 @@ check() { # <what> <got> <want>
   [ "$2" = "$3" ] && ok "$1: $2" || bad "$1: got '$2', want '$3'"
 }
 
+# *-2.1.346.screen: real 200x50 captures from a throwaway Haiku session on Linux, 2026-12-12.
+# Session links were redacted; setup notices and the scratch-path banner line were removed. Footer lines are unchanged.
+echo "== Claude Code 2.1.346's lowercase esc footers (real screen captures)"
+for s in permission help rc-menu; do
+  got=$(bash -s <<EOF
+$fns
+pane() { cat "$FX/$s-2.1.346.screen"; }
+dialog_open && echo open || echo closed
+EOF
+)
+  check "dialog_open on $s-2.1.346" "$got" open
+  # Deliberately changed from the capture: only Esc's initial letter may vary.
+  sed 's/esc to/esc TO/g' "$FX/$s-2.1.346.screen" > "$t/$s-upper-to.screen"
+  got=$(bash -s <<EOF
+$fns
+pane() { cat "$t/$s-upper-to.screen"; }
+dialog_open && echo open || echo closed
+EOF
+)
+  check "dialog_open rejects uppercase TO on $s-2.1.346" "$got" closed
+done
+got=$(bash -s <<EOF
+$fns
+pane() { cat "$FX/permission-2.1.346.screen"; }
+at_prompt && echo permission || echo missing
+EOF
+)
+check "at_prompt on permission-2.1.346" "$got" permission
+check "permission-2.1.346, no hook log" "$(state_of "$FX/permission-2.1.346.screen" none)" permission
+check "help-2.1.346, last event Stop" "$(state_of "$FX/help-2.1.346.screen" Stop)" dialog
+check "rc-menu-2.1.346, last event Stop" "$(state_of "$FX/rc-menu-2.1.346.screen" Stop)" dialog
+
 echo "== a fresh start on 2.1.337, no prompt sent, reads idle"
 check "start-idle-2.1.337, last event SessionStart" "$(state_of "$FX/start-idle-2.1.337.screen" SessionStart)" idle
 
@@ -102,6 +134,18 @@ printf '❯ what does it say\n⏺ The dialog ends with "Esc to cancel".\n\n%s\n�
 check "Esc to cancel quoted above a draft in a titled box" "$(state_of "$t/titled-quoted.screen" Stop)" idle
 
 echo "== a dialog is read only where Claude Code draws one"
+# Synthetic transcript quotes: a numbered Yes list and lowercase hint are not a permission prompt.
+for hint in 'esc to cancel' 'esc to close'; do
+  printf '❯ show the choices\n⏺ The choices are:\n  1. Yes\n  2. No\nThe dialog says "%s".\n  ✻ Worked for 2s · done 11:59 PM\n\n%s\n❯ \n%s\n  ⏸ manual mode on\n' "$hint" "$B" "$B" > "$t/quoted-lowercase.screen"
+  check "$hint quoted above an idle prompt with 1. Yes" "$(state_of "$t/quoted-lowercase.screen" Stop)" idle
+  got=$(bash -s <<EOF
+$fns
+pane() { cat "$t/quoted-lowercase.screen"; }
+at_prompt && echo permission || echo absent
+EOF
+)
+  check "at_prompt rejects quoted $hint with 1. Yes" "$got" absent
+done
 # the words above a prompt box that has nothing under it: skipping the box's border must not reach past the box
 printf '❯ what does it say\n⏺ The dialog ends with "Esc to cancel", so look for those words.\n  ✻ Worked for 2s · done 11:59 PM\n\n%s\n❯ \n%s\n' "$B" "$B" > "$t/quoted-bare.screen"
 check "Esc to cancel quoted above a prompt box with no line under it" "$(state_of "$t/quoted-bare.screen" Stop)" idle

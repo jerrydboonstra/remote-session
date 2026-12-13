@@ -43,6 +43,8 @@ RUNS=${REMOTE_SESSION_RUNS:-$HOME/runs}
 # every session's records; start_dir_ok refuses it, anything below it and anything above it, so no session runs there
 STATE=$HOME/.local/state/remote-session
 say() { echo "$*"; }
+# utf8_count: count UTF-8 code points on stdin without relying on the host's locale.
+utf8_count() { LC_ALL=C tr -d '\200-\277' | wc -c | tr -d ' '; }
 fail() { echo "remote-session: $*" >&2; start_left; exit 5; }
 # start's outcome contract: MADE is the tmux session this start made (new_pane sets it). On any failed start, start_left (from
 # fail and busy_typing) stops that session if it is still up, then ends stderr with one line: start-left: none (no session this
@@ -400,15 +402,16 @@ pane_footer() {
     t != "" { l = $0 } END { print l }'
 }
 # dialog_open: any dialog (/help, a menu, a permission prompt) that Escape would close. A dialog replaces the prompt box,
-# so its hint, "Esc to cancel" or "Esc to close", is the pane's footer (pane_footer: without it, the dialog's own lines between the last two
+# so its hint, "Esc to cancel" or "Esc to close" (lowercase "esc" in 2.1.346), is the pane's footer (pane_footer: without it, the dialog's own lines between the last two
 # borders read as a draft); the same words quoted in the transcript above the prompt box are not a dialog. /remote-control's menu is one too:
-# its hint is "Esc to continue" (or "Esc to close", 2.1.327), which rc_menu_open reads
-# debt: the footer's placement was read from Claude Code 2.1.317 screens ("Esc to cancel") and 2.1.327's /help ("Esc to close"), tests/fixtures-dialog; upgrade: remote-session-state-redesign
+# its hint is "Esc to continue" (or "Esc to close", 2.1.327; lowercase "esc" in 2.1.346), which rc_menu_open reads
+# debt: the footer's placement was read from Claude Code 2.1.317 ("Esc to cancel"), 2.1.327 ("Esc to close") and 2.1.346 (lowercase "esc") screens, tests/fixtures-dialog; upgrade: remote-session-state-redesign
 # tests/live.sh keeps its own copy of the footer words (it can't call dialog_open); tests/unit-dialog-footers.sh fails when they differ
-dialog_open() { pane | pane_footer | grep -qE 'Esc to (cancel|close)' || rc_menu_open; }
+dialog_open() { pane | pane_footer | grep -qE '[Ee]sc to (cancel|close)' || rc_menu_open; }
 # idle_or_dialog: the word for a finished turn: idle, or dialog when one is open on top of it
 idle_or_dialog() { if dialog_open; then echo dialog; else echo idle; fi; }
-at_prompt() { local p; p=$(pane); grep -qE '1\. Yes' <<<"$p" && grep -q 'Esc to cancel' <<<"$p"; }
+# at_prompt: a Yes option plus a cancel hint in the pane's footer; quoted hints above the prompt box do not count.
+at_prompt() { local p; p=$(pane); grep -qE '1\. Yes' <<<"$p" && pane_footer <<<"$p" | grep -q '[Ee]sc to cancel'; }
 # pf_fix onboarding|trust: the fix preflight adds to that FAIL line; it reads preflight's tr, own and home. --home changes
 # only HOME, so for another home a plain claude would write the caller's own config
 pf_fix() {

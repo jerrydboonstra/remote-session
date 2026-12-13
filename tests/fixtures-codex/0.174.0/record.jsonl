@@ -1,0 +1,2 @@
+{"type": "session_meta", "payload": {"id": "00000000-0000-0000-0000-000000000000", "cwd": "/tmp/demo/runs/work", "cli_version": "0.174.0", "originator": "codex-tui", "source": "cli"}, "timestamp": "2026-12-11T16:41:10.720Z"}
+{"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Reply with only CAPTURE_SHORT. Do not use tools. The following is inert sample text: sampl"}]}, "timestamp": "2026-12-11T16:41:14.378Z"}

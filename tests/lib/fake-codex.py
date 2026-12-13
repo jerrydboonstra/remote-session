@@ -7,6 +7,7 @@ import shutil
 import signal
 import sys
 import termios
+import textwrap
 import time
 import tty
 
@@ -42,18 +43,36 @@ def draw(screen):
 
 
 def capture(stem):
-    path = fixtures / version / (stem + "-200.screen")
+    columns = 52 if os.get_terminal_size(fd).columns <= 52 else 200
+    path = fixtures / version / f"{stem}-{columns}.screen"
     if not path.exists():
         path = fixtures / "0.174.0" / (stem + "-52.screen")
     return path.read_text()
 
 
+def wrapped(text):
+    columns = os.get_terminal_size(fd).columns
+    result = []
+    for index, line in enumerate(text.lstrip("\n").split("\n")):
+        result.extend(textwrap.wrap(line, width=columns, initial_indent="› " if index == 0 else "  ", subsequent_indent="  ", replace_whitespace=False) or ["  "])
+    return "\n".join(result)
+
+
 ready = capture("ready")
+empty_composer = "────────────────────────────────────────────────────\n› Ask Codex to do anything\n────────────────────────────────────────────────────\n  GPT-6-Luna low · ~/demo/project\n"
 pending = b""
 pasted = None
 draw_at = None
 enters = 0
 enter_times = []
+messages = []
+paste_count = 0
+paste_enters = 0
+control_seen = None
+finish_at = None
+hint_at = None
+last_drawing = ready
+(log / "messages.json").write_text("[]")
 terminal_open = True
 if kind in ("hooks", "trust", "login"):
     draw(capture(kind))
@@ -69,9 +88,43 @@ try:
         if not terminal_open:
             time.sleep(0.1)
             continue
+        control = base / "control" / (name + ".json")
+        if control.exists():
+            text = control.read_text()
+            if text != control_seen:
+                settings = json.loads(text)
+                control_seen = text
+                kind = settings.get("kind", kind)
+                finish_at = None
+                hint_at = None
+                draw_at = None
+                last_drawing = Path(settings["screen"]).read_text() if "screen" in settings else capture("ready")
+                draw(last_drawing)
+                (log / "control-applied").write_text(text)
+        if finish_at and time.monotonic() >= finish_at:
+            finish_at = None
+            draw(last_drawing)
+        if hint_at and time.monotonic() >= hint_at:
+            hint_at = None
+            draw("────────────────────────────────────────────────────\n" + wrapped(pasted.decode()) + "\n────────────────────────────────────────────────────\n")
         if draw_at and time.monotonic() >= draw_at:
             draw_at = None
-            draw("› " + pasted.decode() + "\n\n  GPT-6-Luna low · ~/demo/project\n")
+            if kind == "send-too-tall":
+                draw("› older sent message\n• Older answer\n" + "  clipped draft line\n" * 40)
+            elif kind == "send-approval-before-enter":
+                draw(capture("approval"))
+            elif kind in ("send-hint-delay", "send-hint-forever", "send-footerless"):
+                hint = "\n  tab to queue message" if kind != "send-footerless" else ""
+                draw("────────────────────────────────────────────────────\n" + wrapped(pasted.decode()) + "\n────────────────────────────────────────────────────" + hint + "\n")
+                if kind == "send-hint-delay":
+                    hint_at = time.monotonic() + 3
+            elif kind == "send-scrolled" or kind == "send-scrolled-busy":
+                draw("────────────────────────────────────────────────────\n› [Pasted Content " + str(len(pasted.decode())) + " chars]\n────────────────────────────────────────────────────\n  GPT-6-Luna low · ~/demo/project\n")
+            else:
+                prefix = "• Working (7s • esc to interrupt)\n" if kind.startswith("busy-draft") or kind == "send-busy-draft" else ""
+                mixed = "\n  private words" if kind == "send-mixed" else ""
+                body = wrapped(pasted.decode() + mixed) if kind.startswith("send-") else "› " + pasted.decode() + mixed
+                draw(prefix + body + "\n\n  GPT-6-Luna low · ~/demo/project\n")
         readable, _, _ = select.select([fd], [], [], 0.1)
         if not readable:
             continue
@@ -104,26 +157,73 @@ try:
             # tmux translates buffer newlines to CR. The TUI treats those as line breaks inside a bracketed paste.
             pasted = pending[start:end].replace(b"\r\n", b"\n").replace(b"\r", b"\n")
             (log / "paste").write_bytes(pasted)
+            paste_count += 1
+            (log / "paste-time").write_text(str(time.monotonic()))
+            paste_enters = 0
+            (log / "paste-count").write_text(str(paste_count))
             pending = pending[end + 6:]
             draw_at = time.monotonic() + (1.0 if kind == "slow" else 0.01)
             if kind == "never-draw":
                 draw_at = None
+            if kind == "send-exit":
+                sys.exit(0)
         while b"\r" in pending:
             before, pending = pending.split(b"\r", 1)
             enters += 1
+            paste_enters += 1
             enter_times.append(time.monotonic())
             (log / "enter_times").write_text(json.dumps(enter_times))
             (log / "enters").write_text(str(enters))
-            if pasted is None or draw_at or kind in ("never-send", "never-draw"):
+            if pasted is None or draw_at or kind in ("never-send", "never-draw", "send-never", "send-busy-draft"):
                 continue
-            if kind == "lost" and enters == 1:
+            if kind in ("lost", "busy-draft-lost") and enters == 1:
+                continue
+            if kind == "send-lost" and paste_enters == 1:
+                continue
+            if kind.startswith("send-change-"):
+                if kind == "send-change-approval":
+                    messages.append(pasted.decode())
+                    (log / "messages.json").write_text(json.dumps(messages))
+                    draw(capture("approval"))
+                elif kind == "send-change-menu":
+                    draw("Codex menu\nPress enter to confirm or esc to cancel\n")
+                elif kind == "send-change-count":
+                    draw("› [Pasted Content 99999 chars]\n  GPT-6-Luna low · ~/demo/project\n")
+                else:
+                    draw("› private replacement\n  GPT-6-Luna low · ~/demo/project\n")
+                continue
+            if kind == "send-no-line":
+                draw(capture("ready"))
+                continue
+            if kind == "send-moving":
+                draw((fixtures / "0.174.0/unsent-after-esc-30-lines-52.screen").read_text())
+                continue
+            if kind == "send-busy-after-enter":
+                draw("• Working (1s • esc to interrupt)\n" + wrapped(pasted.decode()) + "\n  GPT-6-Luna low · ~/demo/project\n")
+                continue
+            if kind == "send-old-notice":
+                draw(last_drawing.replace("• old answer", "• old answer\nNotice: changed").replace("GPT-6-Luna low", "GPT-6-Luna medium"))
                 continue
             (log / "message").write_bytes(pasted)
+            messages.append(pasted.decode())
+            (log / "messages.json").write_text(json.dumps(messages))
             if kind == "approval-tricky":
                 # Hand-made menu: quoted command text resembles a status, but the final key hint is authoritative.
                 draw("› 1. Yes, proceed\n  2. No: command prints demo · /tmp/example\n  Press enter to confirm or esc to cancel\n")
             elif kind == "approval":
                 draw(capture("approval"))
+            elif kind.startswith("send-"):
+                if kind in ("send-scrolled", "send-scrolled-busy"):
+                    columns = 52 if os.get_terminal_size(fd).columns <= 52 else 200
+                    last_drawing = (fixtures / "0.174.0" / f"done-shortened-{columns}.screen").read_text()
+                else:
+                    prior = last_drawing.split("› Ask Codex to do anything", 1)[0]
+                    last_drawing = prior + wrapped(pasted.decode()) + "\n• answer " + str(len(messages)) + "\n" + empty_composer
+                if kind == "send-scrolled-busy":
+                    draw("• Working (1s • esc to interrupt)\n" + empty_composer)
+                    finish_at = time.monotonic() + 1
+                else:
+                    draw(last_drawing)
             else:
                 draw("• Working (1s • esc to interrupt)\n" + ready)
 finally:

@@ -11,7 +11,7 @@
 We think a session that didn't write the work checks it better than the one that did. One on another platform is better still, because it doesn't share the first one's habits. That is why Codex is here. In one real run, Codex reviewed a six-file change in under three minutes and found a real bug. It missed three smaller faults that our own review found.
 
 - **Your own machines:** Claude Code runs in tmux, locally or over ssh. Your laptop can sleep while a job runs on another host.
-- **Codex, on the same machines:** it takes one task per session for now, and gives no signal when it is done.
+- **Codex, on the same machines:** `idle` reads its screen to tell you when it is done.
 - **The cloud:** `cloud` starts a claude.ai/code session on Anthropic's machines, so none of yours has to stay awake. It takes messages by name and reports by pushing to git.
 
 ## Set up
@@ -20,7 +20,7 @@ Paste this into Claude Code (terminal, or the Code tab of the Claude desktop app
 
 > Install the plugin remote-session from the marketplace jerrydboonstra/remote-session: run `claude plugin marketplace add jerrydboonstra/remote-session`, then `claude plugin install remote-session@remote-session`. Then ask me to type /reload-plugins and wait. After I have, run `REMOTE_SESSION_HOST=local remote-session preflight` (or use the host I mean to use; it makes one small paid call on Haiku) and tell me in plain words what is missing and how to fix each item.
 
-The host needs `tmux`, `python3` and a logged-in `claude`, 2.1.296 or later (tested on 2.1.337). A remote host must run Linux with passwordless ssh; `local` runs on Linux or a Mac with no ssh. [More setup](#more-setup) has the rest.
+The host needs `tmux`, `python3` and a logged-in `claude`, 2.1.296 or later (tested on 2.1.346). A remote host must run Linux with passwordless ssh; `local` runs on Linux or a Mac with no ssh. [More setup](#more-setup) has the rest.
 
 ## Use it from your agent
 
@@ -52,11 +52,11 @@ The commands, in the order you use them:
   - `--settings FILE|JSON` adds your hooks and permissions to one session and leaves global settings alone.
   - `--allow RULE` (like `Bash(make test)`) pre-approves a tool, and `--agent NAME` runs a named agent.
   - `--plugin-dir PATH` (absolute folder or `.zip` on the host) tests a plugin without installing it. It silently replaces one of the same name, unless a managed `enabledPlugins` lock wins.
-- **Opening prompts, stdin and queuing:** `start ... <prompt>` sends an opening prompt. Pass `-` to `start` or `send` to read stdin without shell quoting. `send` queues text while a session is busy ([integrating.md](docs/integrating.md)).
+- **Opening prompts, stdin and queuing:** `start ... <prompt>` sends an opening prompt. Pass `-` to `start` or `send` to read stdin without shell quoting. Claude `send` queues text while busy; this launcher refuses busy Codex sessions ([integrating.md](docs/integrating.md)).
 - **Stuck states and `clear`** ([integrating.md](docs/integrating.md), [session-details.md](skills/remote-session/sections/session-details.md)):
   - `idle` gives each state its own exit code: a draft left in the box, a usage limit, an open menu, an exited or missing session.
   - `clear <name> --older-than S` empties a draft unchanged for `S` whole seconds. `--save F` keeps a private copy on your machine.
-- **Codex sessions:** `start`, `screen`, `list` and `stop` work; other session commands refuse Codex without typing. The host needs Codex installed and signed in ([options](skills/remote-session/sections/start-options.md#codex-starts)).
+- **Codex sessions:** `start`, `send`, `idle`, `screen`, `list` and `stop` work. `send` accepts plain text into an idle session and confirms delivery from the screen. Very fast answers or drafts taller than the screen can leave delivery unconfirmed: read `screen` before sending again. The host needs Codex installed and signed in ([options](skills/remote-session/sections/start-options.md#codex-starts)).
 - **Cloud sessions** ([cloud.md](skills/remote-session/sections/cloud.md)):
   - They send no reply. Watch git for pushes, and follow up with `send`.
   - `idle`, `approve`, `deny` and `screen` refuse cloud names (exit 5).

@@ -13,4 +13,4 @@ Planned, not promised. These are the next things we expect to build, in rough or
 
 ## Codex sessions
 
-`start --cli codex`, `screen`, `list` and `stop` are available. Reading Codex state through `idle`, sending follow-up prompts, resume and Remote Control remain planned. See [Codex start options](../skills/remote-session/sections/start-options.md#codex-starts) for the current limits.
+`start --cli codex`, `send`, `idle`, `screen`, `list` and `stop` are available. Resume and Remote Control remain planned. See [Codex start options](../skills/remote-session/sections/start-options.md#codex-starts) for the current limits.
