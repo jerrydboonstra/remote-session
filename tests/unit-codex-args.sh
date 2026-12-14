@@ -12,6 +12,7 @@ refused() { local flag=$1; shift; local out rc; out=$("$root/bin/remote-session"
 out=$("$root/bin/remote-session" capabilities)
 grep -qx cli-codex <<<"$out" && ok cli-codex || bad 'cli-codex capability missing'
 grep -qx codex-no-tools <<<"$out" && ok codex-no-tools || bad 'codex-no-tools capability missing'
+grep -qx codex-preflight <<<"$out" && ok codex-preflight || bad 'codex-preflight capability missing'
 refused --no-tools --mode auto --no-tools
 refused --no-tools --mode auto --cli claude --no-tools
 for mode in manual acceptEdits dontAsk bypassPermissions wrong; do refused --mode --cli codex --mode "$mode"; done

@@ -34,7 +34,7 @@ A zero means the command did what you asked. The other codes are small and fixed
 | Code | Meaning |
 |---|---|
 | 0 | ok |
-| 5 | Any other failure or refusal, a failed preflight check on the host, or a failed ssh call |
+| 5 | Any other failure or refusal, a failed preflight check on the host, or a failed ssh call. A session name that is not a lowercase slug, or is written `host:name`, is checked on the host and exits 5, not 64 |
 | 64 | A bad or missing argument; Codex plain-text validation runs on the host where the session kind is known |
 
 `idle` also uses its exit code to say what state the session is in:
@@ -51,6 +51,14 @@ A zero means the command did what you asked. The other codes are small and fixed
 | `dialog` | 9 | The session is idle, but a dialog (a menu such as `/help`) is open. |
 
 `send` and `rc` also exit 9 when they refuse to type into a dialog. `send`, `rc <name> on|off` and `start`'s prompt exit 1, with `skipped (another remote-session is typing into it)`, when another remote-session was still typing into the session after 30s; they have typed nothing (a `start` also stops the session it made). A failed `start` ends stderr with `remote-session: start-left: none`, `running` or `unknown`: the outcome contract in `skills/remote-session/sections/start-options.md`. `rc <name> state` exits 0 for on, 1 for off, 2 when it cannot tell, and 4 for a missing session. `reload <name>` exits 0 when it reloaded, 1 when it skipped, and 5 when it could not confirm.
+
+A few commands answer with `idle`'s words and codes, or have codes of their own:
+
+| Command | Codes |
+|---|---|
+| `rc <name> on\|off` | 0 done, or already as asked. A session that is not idle with an empty prompt gets `idle`'s word and code (1 busy, 2, 3, 4, 6 typed, 7, 9), so exit 1 is either busy or the typing lock: read the word. 5 when the screen doesn't confirm |
+| `clear <name>` | 0 cleared, or nothing to clear. 6 when the draft is too new, or for a session with no events file (`no submit record; left`), which it never clears. `idle`'s word and code for a session that is not idle. 5 for any other failure, including `--save`'s `left:` |
+| `reload --all` | 5 when a session was unconfirmed, a paste was refused or a named `--socket` has no server; 0 otherwise, skipped sessions included |
 
 ## How to wait on a session
 
@@ -146,6 +154,7 @@ Check for `cli-codex` in `capabilities` before passing `--cli codex`. Start take
 **Use `send`, `idle`, `screen`, `list` and `stop` for Codex.**
 
 - **Command limits:** `clear`, `rc`, `approve`, `deny` and named `reload` exit 5 with `<name> is a Codex session; <command> doesn't support Codex yet`, without typing. `list` says `codex` or `exited` for marked Codex sessions.
+- **Preflight check:** look for `codex-preflight` in `capabilities` first; a version without it exits 64 on `preflight --cli codex`.
 - **Preflight:** `remote-session preflight --cli codex` checks tmux, python3, standard tools, the Codex version and login without a model call. Its status row uses only the login command's exit code and prints no account details or end date.
 - **Options:** it skips Claude onboarding, folder trust and model checks; `--model` is refused and the configured model is ignored. `--home DIR` changes HOME and clears inherited CODEX_HOME for the Codex probes.
 

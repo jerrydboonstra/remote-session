@@ -4,7 +4,7 @@
 
 `start <name> <dir> --cli codex --mode auto|default|plan [--model M] [--effort E] [--add-dir PATH]... [--network] [--no-tools] [<prompt> | -]` starts interactive Codex in tmux. `--cli claude` is the default. `capabilities` lists `cli-codex`.
 
-- **Host:** it needs Codex installed and signed in. Run `remote-session preflight --cli codex` to check its version and login without a model call. It also checks tmux, python3 and standard tools. It refuses `--model`, ignores the configured default model and skips Claude onboarding and trust checks.
+- **Host:** it needs Codex installed and signed in. Run `remote-session preflight --cli codex` to check its version and login without a model call; `capabilities` lists `codex-preflight`. It also checks tmux, python3 and standard tools. It refuses `--model`, ignores the configured default model and skips Claude onboarding and trust checks.
 - **Mode:** `auto` uses `--approve-for-me` (workspace-write, with automatic approval review); `default` uses workspace-write and on-request approval; `plan` uses read-only and on-request approval. The two bypass flags are never passed.
 - **Model:** `--model M` passes `-m M`. Without it, Codex uses its own configuration; `REMOTE_SESSION_MODEL` and remote-session's `model` file apply only to Claude. `--effort E` takes lower-case letters and sets `model_reasoning_effort` for that launch.
 - **Extra access:** `--add-dir PATH` repeats up to eight times. Each path must be an absolute folder on the host; Codex receives its canonical path. Start-folder boundaries apply, and a path cannot contain, sit inside or be `~/.codex`, `~/.ssh` or remote-session's config folder. `--network` enables network access inside the writable sandbox. Both options are refused with `plan`.
