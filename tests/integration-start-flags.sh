@@ -46,7 +46,7 @@ after() { grep -A1 -x -- "$1" "$t/args" 2>/dev/null | tail -1; }   # the argumen
 echo '== explicit --cli claude preserves the default launch line byte for byte'
 for cli in default explicit; do
   opts=(); [ "$cli" != explicit ] || opts=(--cli claude)
-  out=$(rs start parity run --mode default --model demo --no-remote-control "${opts[@]}"); rc=$?
+  out=$(rs start parity run --mode default --model demo --no-remote-control ${opts[@]+"${opts[@]}"}); rc=$?
   [ "$rc" = 0 ] && ok "$cli Claude launch" || bad "$cli: exit $rc: $out"
   cp "$t/args" "$t/$cli.args"
   tmux -u capture-pane -p -J -S - -t '=rs-parity:' | awk 'index($0, "RS_EVENTS=") { sub(/^.*RS_EVENTS=/, "RS_EVENTS="); print; exit }' > "$t/$cli.launch"
