@@ -152,6 +152,11 @@ exit_claude() {
   put /exit; sleep 0.3; tm send-keys -t "=$S:" Enter
   type_unlock
 }
+# paste_safe <text> <what>: the host's own check of text bound for Claude's prompt box (the caller refuses it first, with 64):
+# no leading "!" (shell mode: the Enter would run it on the host) and no control character but newline, tab and CR
+paste_safe() { local c=${1//$'\n'/}; c=${c//$'\t'/}; c=${c//$'\r'/}
+  [[ ${1#"${1%%[![:space:]]*}"} != !* ]] || fail "$2 starts with \"!\", which Claude Code runs as a shell command; nothing was typed"
+  [[ $c != *[[:cntrl:]]* ]] || fail "$2 holds a control character other than newline, tab and carriage return; nothing was typed"; }
 # put <text>: into the pane as a bracketed paste (a multi-line message stays one message), no Enter. The text goes
 # to tmux on stdin: tmux caps a client command's size, so set-buffer with a long brief as its argument fails
 put() {

@@ -125,6 +125,7 @@ print(json.dumps(d))'
       case $prompt in /*|!*) die "Codex prompt may not start with / or !" ;; esac
       clean=${prompt//$'\n'/}; clean=${clean//$'\t'/}
       [[ $clean != *[[:cntrl:]]* ]] || die "Codex prompt may not hold control characters other than newline and tab"
+    else plain_text "$prompt" "the prompt"
     fi
     # the wait for claude's prompt, in whole seconds; checked here, before any ssh, so a bad value starts nothing
     swait=${REMOTE_SESSION_START_WAIT:-180}
@@ -135,6 +136,7 @@ print(json.dumps(d))'
   send)
     [ $# -eq 2 ] || usage; name=$1
     text=$(text_arg "$2"); [ -n "$text" ] || die "nothing to send"
+    plain_text "$text" "the message"
     remote send "$name" "$text" ;;
   approve)
     [ $# -eq 1 ] || { [ $# -eq 3 ] && [ "$2" = --expect ] && [ -n "$3" ]; } || usage   # an empty text would check nothing

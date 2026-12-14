@@ -65,6 +65,15 @@ except OSError:
 ' "$1" 2>/dev/null )
 }
 text_arg() { if [ "${1:-}" = - ]; then cat; else printf '%s' "${1:-}"; fi; }
+# plain_text <text> <what>: text pasted into Claude's prompt box doesn't start with "!" and holds no control character but
+# newline, tab and CR. A box that starts with "!" is Claude Code's shell mode, so the Enter after the paste would run the
+# rest as a shell command on the host; an escape could end the bracketed paste early (ESC [201~) and type the rest as keys.
+# A "/" stays allowed: slash commands are sent on purpose. Codex text has its own, stricter check
+plain_text() {
+  local c=${1//$'\n'/}; c=${c//$'\t'/}; c=${c//$'\r'/}
+  [[ ${1#"${1%%[![:space:]]*}"} != !* ]] || die "$2 may not start with \"!\": Claude Code runs a line that starts with ! as a shell command on the host"
+  [[ $c != *[[:cntrl:]]* ]] || die "$2 may not hold control characters other than newline, tab and carriage return (an escape could end the paste early and type the rest as keys)"
+}
 # here_first <name>: a command about an existing session looks for it on this machine first, when only the host file
 # names a remote host. A pane's scrub drops REMOTE_SESSION_HOST, so a session on this machine falls back to the host
 # file, and without this its calls about its neighbours went to that host and found them "missing". A start, and any

@@ -1818,6 +1818,11 @@ exit_claude() {
   put /exit; sleep 0.3; tm send-keys -t "=$S:" Enter
   type_unlock
 }
+# paste_safe <text> <what>: the host's own check of text bound for Claude's prompt box (the caller refuses it first, with 64):
+# no leading "!" (shell mode: the Enter would run it on the host) and no control character but newline, tab and CR
+paste_safe() { local c=${1//$'\n'/}; c=${c//$'\t'/}; c=${c//$'\r'/}
+  [[ ${1#"${1%%[![:space:]]*}"} != !* ]] || fail "$2 starts with \"!\", which Claude Code runs as a shell command; nothing was typed"
+  [[ $c != *[[:cntrl:]]* ]] || fail "$2 holds a control character other than newline, tab and carriage return; nothing was typed"; }
 # put <text>: into the pane as a bracketed paste (a multi-line message stays one message), no Enter. The text goes
 # to tmux on stdin: tmux caps a client command's size, so set-buffer with a long brief as its argument fails
 put() {
@@ -2237,6 +2242,7 @@ start)
   [ -z "$tn" ] || { slug "$1"; set -- "$tn" "${@:2}"; }
   runs_folder
   sess "$1"; S=rs-$1; [ -z "$tn" ] || S=$tn; [ -f "$CF" ] && fail "$1 names a cloud session ($(cloud_url)); stop it first"; dir=$2 model=$3 mode=$4 prompt=${5:-} rc=${6:-off} rcname=${7:-} allow=${8:-} advisor=${9:-} resume=${10:-} agent=${14:-} csettings=${15:-} plugin=${16:-off} callhost=${17:-} callroot=${18:-} udirs=${19:-} secrets=${20:-} swait=${21:-180} cli=${22:-claude} effort=${23:-} adirs=${24:-} network=${25:-} no_tools=${26:-}
+  [ "$cli" = codex ] || paste_safe "$prompt" "the prompt"
   CODEX_NAME=$1 CODEX_CREATED=""
   rm -f "$STATE/$1.startfail" "$STATE/$1.codex-exit"
   # the caller checked it (10 to 900); an older caller sends none, and a hand-built body is held to the same range
@@ -2588,6 +2594,7 @@ cloud)
   say "started cloud $1: $url" ;;
 send)
   sess "$1"; text=$2
+  paste_safe "$text" "the message"
   if [ -f "$CF" ]; then
     read -r id url d < "$CF"
     # no tmux needed: -p with --cloud sends the message and returns without waiting for a reply
