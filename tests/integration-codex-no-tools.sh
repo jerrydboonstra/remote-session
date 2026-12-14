@@ -22,6 +22,7 @@ args = json.load(open(sys.argv[1]))
 configs = [args[i+1] for i, value in enumerate(args[:-1]) if value == '-c']
 for value in ['mcp_servers.alpha.enabled=false', 'mcp_servers.beta-two.enabled=false', 'check_for_update_on_startup=false']:
     assert value in configs, (value, configs)
+assert not any(value.startswith('mcp_servers.codex_app.') for value in configs), configs
 assert not any(value.startswith('plugins.') for value in configs), configs
 features = [args[i+1] for i, value in enumerate(args[:-1]) if value == '--disable']
 assert features == ['apps', 'plugins', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser'], features
@@ -35,6 +36,19 @@ PY
   [ "$?" = 0 ] && ok 'dynamic servers and features are off in launch and check' || bad 'off argv/check'
 else bad 'no-tools never reached fake Codex'; fi
 stopped isolated
+echo plugin-server > "$t/tools-how"
+rs start plugged demo --cli codex --mode auto --no-tools
+[ "$rc" = 0 ] && ok "a plugin's server is turned off with its plugin, with no override" || bad "plugin server: $rc: $out"
+stopped plugged
+echo all-off > "$t/tools-how"
+rs start alloff demo --cli codex --mode auto --no-tools
+[ "$rc" = 0 ] && ok 'no enabled server: the start succeeds with no override' || bad "all off: $rc: $out"
+stopped alloff
+echo builtin-on > "$t/tools-how"
+rs start builtin demo --cli codex --mode auto --no-tools 'must never be typed'
+[ "$rc" = 5 ] && grep -qxF -- 'remote-session: --no-tools: Codex cannot turn off MCP server: codex_app' <<<"$out" \
+  && ! tmux has-session -t =rs-builtin 2>/dev/null && [ ! -e "$t/log/builtin/argv" ] && [ "${out##*$'\n'}" = 'remote-session: start-left: none' ] \
+  && ok 'an enabled built-in server refuses before launch, by name' || bad "enabled built-in: $rc: $out"
 for failure in server malformed missing-apps missing-plugins; do
   echo "$failure" > "$t/tools-how"
   rs start rejected demo --cli codex --mode auto --no-tools 'must never be typed'

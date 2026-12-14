@@ -26,7 +26,7 @@ mark=$(tmux show-option -v -t '=rs-demo:' @rs_cli 2>&1); mark_rc=$?
 [ "$mark_rc" = 0 ] && [ "$mark" = codex ] && ok 'kind lives in the tmux session' || bad "mark missing: $mark_rc: $(printf %q "$mark")"
 for cmd in clear rc approve deny reload; do
   args=(); case $cmd in clear) args=(--older-than 0) ;; rc) args=(on) ;; esac
-  rs "$cmd" demo "${args[@]}"
+  rs "$cmd" demo ${args[@]+"${args[@]}"}
   [ "$rc" = 5 ] && grep -qF "demo is a Codex session; $cmd doesn't support Codex yet" <<<"$out" && [ ! -e "$t/log/demo/keys" ] \
     && ok "$cmd refuses without typing" || bad "$cmd: $rc: $out"
 done
@@ -64,7 +64,7 @@ rm "$t/snapshot-error"
 for custom in no yes; do
   args=(); name=unreadable
   [ "$custom" != yes ] || { args=(--tmux-name custom); name=custom; }
-  rs start unreadable demo --cli codex --mode auto "${args[@]}"
+  rs start unreadable demo --cli codex --mode auto ${args[@]+"${args[@]}"}
   [ "$rc" = 0 ] || bad "unreadable setup: $rc: $out"
   touch "$t/read-error"
   rs stop "$name"

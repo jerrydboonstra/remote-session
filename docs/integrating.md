@@ -34,7 +34,7 @@ A zero means the command did what you asked. The other codes are small and fixed
 | Code | Meaning |
 |---|---|
 | 0 | ok |
-| 5 | Any other failure or refusal, a failed preflight check on the host, or a failed ssh call. A session name that is not a lowercase slug, or is written `host:name`, is checked on the host and exits 5, not 64 |
+| 5 | Any other failure or refusal, a failed preflight check on the host, or a failed ssh call. A `<name>` argument that is not a lowercase slug, or is written `host:name`, exits 5, not 64 |
 | 64 | A bad or missing argument; Codex plain-text validation runs on the host where the session kind is known |
 
 `idle` also uses its exit code to say what state the session is in:
@@ -56,9 +56,9 @@ A few commands answer with `idle`'s words and codes, or have codes of their own:
 
 | Command | Codes |
 |---|---|
-| `rc <name> on\|off` | 0 done, or already as asked. A session that is not idle with an empty prompt gets `idle`'s word and code (1 busy, 2, 3, 4, 6 typed, 7, 9), so exit 1 is either busy or the typing lock: read the word. 5 when the screen doesn't confirm |
-| `clear <name>` | 0 cleared, or nothing to clear. 6 when the draft is too new, or for a session with no events file (`no submit record; left`), which it never clears. `idle`'s word and code for a session that is not idle. 5 for any other failure, including `--save`'s `left:` |
-| `reload --all` | 5 when a session was unconfirmed, a paste was refused or a named `--socket` has no server; 0 otherwise, skipped sessions included |
+| `rc <name> on\|off` | 0 done, or already as asked. A session that is not idle with an empty prompt gets `idle`'s word and code (1 busy, 2, 3, 4, 6 typed, 7, 9), so exit 1 is either busy or the typing lock: read the word. An open Remote Control menu is acted on, not refused. 5 for any other failure or refusal, such as a screen that doesn't confirm |
+| `clear <name>` | 0 cleared, or nothing to clear. 6 when the draft is too new, or for a session that is up with no events file (`no submit record; left`), which it never clears, whatever its state. Otherwise `idle`'s word and code for a session that is not idle. 5 for any other failure, including `--save`'s `left:` |
+| `reload --all` | 5 when a session was unconfirmed, a paste was refused, a named or configured socket has no server, or the command failed; 0 otherwise, skipped sessions included |
 
 ## How to wait on a session
 
@@ -146,7 +146,8 @@ Check for `cli-codex` in `capabilities` before passing `--cli codex`. Start take
 
 **Check for `codex-no-tools` before passing `start --cli codex --no-tools`.**
 
-- **Disabled:** every configured MCP server, all plugins, the apps, browser and computer-use features, and startup update checks. MCP server names are read on the host at each start; plugins use the `plugins` feature switch.
+- **Disabled:** every listed MCP server, all plugins, the apps, browser and computer-use features, and startup update checks. MCP server names are read on the host at each start; plugins use the `plugins` feature switch. The feature switches go on before the listing, and only a server listed as enabled gets an override.
+- **Refused:** an enabled server Codex cannot turn off (a built-in one, which your config does not define) exits 5 and names it, before Codex starts.
 - **Host features:** `codex features list` must advertise both `apps` and `plugins` before launch. A missing feature exits 5 and names it. No plugin names or config files are read.
 - **Checked:** before success or prompt delivery, the server listing must show no enabled servers, and the pane process tree must show no tool servers. A failed check exits 5 and ends the created session. Claude starts refuse `--no-tools` with exit 64.
 - **Scope:** Codex's built-in shell and file tools still follow `--mode`. MCP servers omitted from `codex mcp list` are outside this option's server discovery and cannot be guaranteed off.
@@ -154,7 +155,7 @@ Check for `cli-codex` in `capabilities` before passing `--cli codex`. Start take
 **Use `send`, `idle`, `screen`, `list` and `stop` for Codex.**
 
 - **Command limits:** `clear`, `rc`, `approve`, `deny` and named `reload` exit 5 with `<name> is a Codex session; <command> doesn't support Codex yet`, without typing. `list` says `codex` or `exited` for marked Codex sessions.
-- **Preflight check:** look for `codex-preflight` in `capabilities` first; a version without it exits 64 on `preflight --cli codex`.
+- **Preflight check:** `codex-preflight` in `capabilities` says `preflight --cli codex` is there. A missing word doesn't prove it isn't: 0.5.37 to 0.5.39 run it without listing the word, and older versions exit 64.
 - **Preflight:** `remote-session preflight --cli codex` checks tmux, python3, standard tools, the Codex version and login without a model call. Its status row uses only the login command's exit code and prints no account details or end date.
 - **Options:** it skips Claude onboarding, folder trust and model checks; `--model` is refused and the configured model is ignored. `--home DIR` changes HOME and clears inherited CODEX_HOME for the Codex probes.
 

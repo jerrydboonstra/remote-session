@@ -157,12 +157,14 @@ exit_claude() {
 paste_safe() { local c=${1//$'\n'/}; c=${c//$'\t'/}; c=${c//$'\r'/}
   [[ ${1#"${1%%[![:space:]]*}"} != !* ]] || fail "$2 starts with \"!\", which Claude Code runs as a shell command; nothing was typed"
   [[ $c != *[[:cntrl:]]* ]] || fail "$2 holds a control character other than newline, tab and carriage return; nothing was typed"; }
+# unpushed <dir>: a commit in <dir> that no remote branch has, from HEAD or from its reflog, which clean's `git worktree remove`
+# deletes (a commit a detached HEAD moved off is only there). Prints nothing when there is none; fails when git can't tell.
+# git log -g exits 0 with no output for a reflog it can't open, so that is checked first
+unpushed() { local rl; rl=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)/logs/HEAD; [ ! -e "$rl" ] || [ -r "$rl" ] || return 1
+  rl=$(git -C "$1" log -g --no-show-signature --format=%H HEAD 2>/dev/null) && git -C "$1" rev-list -1 HEAD $rl --not --remotes 2>/dev/null; }
+
 # put <text>: into the pane as a bracketed paste (a multi-line message stays one message), no Enter. The text goes
 # to tmux on stdin: tmux caps a client command's size, so set-buffer with a long brief as its argument fails
-# unpushed <dir>: a commit in <dir> that no remote branch has, from HEAD or from its reflog, which clean's `git worktree remove`
-# deletes (a commit a detached HEAD moved off is only there). Prints nothing when there is none; fails when git can't tell
-unpushed() { local rl; rl=$(git -C "$1" log -g --format=%H HEAD 2>/dev/null) && git -C "$1" rev-list -1 HEAD $rl --not --remotes 2>/dev/null; }
-
 put() {
   [ -n "$TLOCK" ] || fail "put without the typing lock"
   printf '%s' "$1" | tm load-buffer -b "$S" - || fail "tmux couldn't take the text into a buffer"

@@ -26,7 +26,7 @@ namecheck() {
 remote_run() {
   local r=0
   if [ "$HOST" = local ]; then "$BASH" -s <<<"$1" || r=$?
-  # keepalives end a link that dies mid-command (ssh exits 255 after 4 unanswered, about 60s); they never cap a live wait
+  # keepalives end a link that dies mid-command (ssh exits 255 once 4 go unanswered, about 75s); they never cap a live wait
   else ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$HOST" "bash -s" <<<"$1" || r=$?; fi
   [ -z "${sl:-}" ] || echo "$r" > "$sl.rc"
   return "$r"

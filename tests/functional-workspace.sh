@@ -119,6 +119,13 @@ rs clean "$wt"
 git -C "$wt" checkout -q --detach "$tip"
 rs clean "$wt"
 [ "$rc" = 5 ] && grep -q "^kept $wt: HEAD or its reflog holds commits no remote branch has" <<<"$out" && [ -d "$wt" ] && ok "a commit only HEAD's reflog has keeps it" || bad "reflog-only commit: exit $rc: $out"
+if [ "$(id -u)" != 0 ]; then  # root reads it anyway
+  log=$(git -C "$wt" rev-parse --absolute-git-dir)/logs/HEAD
+  chmod 000 "$log"
+  rs clean "$wt"
+  [ "$rc" = 5 ] && grep -q "^kept $wt: can't tell if HEAD or its reflog holds" <<<"$out" && [ -d "$wt" ] && ok "an unreadable HEAD reflog keeps it" || bad "unreadable reflog: exit $rc: $out / $err"
+  chmod 600 "$log" 2>/dev/null
+fi
 git -C "$wt" reflog expire --expire-unreachable=now --all
 rs clean "$wt"
 [ "$rc" = 0 ] && [ "$out" = "removed $wt" ] && [ ! -e "$wt" ] && ok "a clean, stopped worktree is removed" || bad "clean: exit $rc: $out / $err"
