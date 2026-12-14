@@ -41,7 +41,7 @@ echo "$(date +%s) PreToolUse" >> "$st/perm.events"   # busy: a turn is running
 rs send perm "go on"
 [ "$rc" = 5 ] && grep -q 'no Enter was sent' <<<"$out" && ok "the send fails, exit 5, no-Enter line" || bad "send: exit $rc: $out"
 grep -q 'queued' <<<"$out" && bad "it still says queued: $out" || ok "it does not say queued"
-sleep 0.5
+sleep 0.5   # hold: no Enter must reach the fake; there is no state to poll for
 grep -q 'go on' "$t/got.perm" && ok "the paste reached the fake" || bad "the paste never reached the fake"
 [ "$(tr -cd '\r\n' < "$t/got.perm" | wc -c | tr -d ' ')" = 0 ] && ok "no Enter reached the fake" || bad "an Enter reached the fake (it would answer the prompt)"
 [ "$(cat "$st/perm.pending" 2>/dev/null)" = "go on" ] && ok "perm.pending keeps the text for the next send" || bad "perm.pending is missing or wrong"

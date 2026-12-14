@@ -89,8 +89,8 @@
 #   with-plugin the file `with-plugin`, read on the host: one line, <name>@<marketplace>. start --with-plugin (deprecated; it goes in a later release)
 #               merges that plugin into the folder's .claude/settings.local.json as enabledPlugins; with no file, or one that isn't that one line, it warns and starts without
 #   never-github  the file `never-github`: one text per line (# starts a comment); cloud refuses a clone URL, origin or --github
-#               containing any of them, and a checkout whose root commit (a full sha) is a line; with a root listed, a shallow
-#               checkout is refused, since its root can't be checked
+#               containing any of them, in any case, and a checkout whose root commit (a full sha) is a line; with a root listed,
+#               a shallow checkout is refused, since its root can't be checked. Exit 5 too when the file is there but can't be read
 set -euo pipefail
 # start's outcome contract: whatever ends a start other than 0 or 64 (a refusal here, an abort under set -e, the host's own
 # failure, ssh's), this trap prints its last stderr line, remote-session: start-left: $SLEFT. SLEFT is none until remote() sends

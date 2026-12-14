@@ -1,5 +1,17 @@
 # remote-session changelog
 
+## 0.5.39 (2026-12-14)
+
+### Security
+
+- `start` and `send` refuse Claude text that begins with `!`, which Claude Code would run as a shell command with no permission prompt, and text holding control characters. A slash command still goes through.
+- `<name>.pending` and a cloud session's `<name>.prompt`, which hold message text, are now written mode 600, including over an older 644 file.
+
+### Fixes
+
+- `send` sends no Enter, and exits 5, when a permission prompt or dialog has opened since its check.
+- `cloud` now ignores case when matching `never-github` lines. A list that is there but can't be read now stops `cloud` with exit 5, and a NUL or a non-UTF-8 byte no longer makes the list, or the line after it, read as empty, which let a listed repo through.
+
 ## 0.5.38 (2026-12-13)
 
 ### Fixes
