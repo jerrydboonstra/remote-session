@@ -50,8 +50,8 @@
 # queued behind a running turn that showed an event (skills: sections/start-options.md)
 # Exit codes: 0 ok; idle's 0 to 4, 6, 7 and 9 as above; rc <name> state's 0 (on), 1 (off), 2 (unknown); reload <name>'s 0 (reloaded),
 # 1 (skipped) and 5 (unconfirmed, a failed paste, a missing session or a named server not running); send and rc exit 9 for a dialog or the Remote
-# Control menu they will not type into; rc <name> state's 4 for a missing session (send, screen, approve, deny and reload <name> exit 5 for one; stop exits 0); 5 any other failure, refusal or failed preflight check on the host
-# (ssh included), and a session name that is not a slug or is written host:name, which the host checks; 64 for usage or a bad argument, refused here before any ssh (no host, a bad --allow, --mode, --model,
+# Control menu they will not type into; rc's and clear's 4 for a missing session (send, screen, approve, deny and reload <name> exit 5 for one; stop exits 0); 5 any other failure, refusal or failed preflight check on the host
+# (ssh included), and a <name> that is not a slug or is written host:name; 64 for usage or a bad argument, refused here before any ssh (no host, a bad --allow, --mode, --model,
 # --github or --label, a --workspace kind other than provider-worktree, a --plugin-dir that is relative or a ninth one, --plugin-dir on cloud, a clean folder that isn't absolute, nothing to send; for clear --save, a file that is there already, a folder that isn't, or no python3 here).
 # Codex send also rejects blank, slash/command-prefixed or control-bearing text with 64 on the host, where the session kind is known.
 # cloud starts a Claude Code cloud session (claude.ai/code) from <dir> and prints its URL. Its title there is --label, or <name>

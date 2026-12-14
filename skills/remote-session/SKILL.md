@@ -25,7 +25,7 @@ remote-session list
 remote-session reload <name> | --all [--socket S]... [--no-default]   /reload-plugins to an idle session with an empty prompt; --all: every Claude Code pane on the host
 remote-session cloud <name> <dir> --model M [--clone URL] [--github URL] [--label TEXT] <prompt> | -
 remote-session workspace <name> <main>   where start --workspace provider-worktree would put <name>'s worktree; makes nothing
-remote-session clean <dir>        remove a worktree start --workspace made; refuses while its session runs, a process is in it, it has uncommitted or untracked files, or HEAD holds commits no remote branch has
+remote-session clean <dir>        remove a worktree start --workspace made; refuses while its session runs, a process is in it, it has uncommitted or untracked files, or HEAD or its reflog holds commits no remote branch has
 remote-session capabilities
 remote-session --version | version   the plugin's version, read from its manifest; needs no host
 ```

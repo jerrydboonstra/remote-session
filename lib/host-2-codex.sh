@@ -155,28 +155,42 @@ codex_tools_keys() {
   python3 -I -c '
 import json, sys
 for row in json.load(sys.stdin):
-    if sys.argv[1] == "mcp" or row["enabled"]:
+    if row["enabled"]:
         print(row["name"])
-' "$1"
+'
 }
 codex_tools_enabled() {
   python3 -I -c 'import json, sys; print(", ".join(row["name"] for row in json.load(sys.stdin) if row["enabled"]))'
 }
 
 codex_tools_prepare() {
-  local help features detail servers name arg
+  local help features detail servers plugged name
+  local off=() names=()
   help=$(codex_tools_cli --help) || fail "--no-tools: Codex help could not be read"
   grep -q -- '--disable' <<<"$help" || fail "--no-tools: Codex does not advertise --disable"
   features=$(codex_tools_cli features list) || fail "--no-tools: Codex features could not be read"
   detail=$(codex_tools_feature_check <<<"$features") || fail "$detail"
+  # Listed once with features on, only so the process check knows the commands of the servers they bring.
+  plugged=$(codex_tools_cli mcp list --json | codex_tools_read mcp) || fail "--no-tools: MCP server list could not be read"
+  # Features go off before the listing, so a plugin's server is gone before anything tries to override it.
+  for name in apps plugins browser_use browser_use_external computer_use in_app_browser; do CODEX_ARGS+=(--disable "$name"); done
   servers=$(codex_tools_cli mcp list --json | codex_tools_read mcp) || fail "--no-tools: MCP server list could not be read"
-  CODEX_TOOL_SERVERS=$servers
+  CODEX_TOOL_SERVERS=$(python3 -I -c 'import json, sys; print(json.dumps(sum(map(json.loads, sys.argv[1:]), [])))' "$plugged" "$servers") || fail "--no-tools: MCP server check could not be read"
+  # A server already off gets no override: for a built-in one (not in the user's config), Codex refuses it.
   while IFS= read -r name; do
     [ -n "$name" ] || continue
-    arg="mcp_servers.$name.enabled=false"
-    CODEX_ARGS+=(-c "$arg")
-  done < <(codex_tools_keys mcp <<<"$servers")
-  for name in apps plugins browser_use browser_use_external computer_use in_app_browser; do CODEX_ARGS+=(--disable "$name"); done
+    names+=("$name"); off+=(-c "mcp_servers.$name.enabled=false")
+  done < <(codex_tools_keys <<<"$servers")
+  [ "${#names[@]}" -gt 0 ] || return 0
+  # Codex is the judge of which enabled server it cannot turn off; ask each one only after the set is refused.
+  if ! codex_tools_cli "${off[@]}" mcp list --json >/dev/null; then
+    for name in "${names[@]}"; do
+      codex_tools_cli -c "mcp_servers.$name.enabled=false" mcp list --json >/dev/null \
+        || fail "--no-tools: Codex cannot turn off MCP server: $name"
+    done
+    fail "--no-tools: Codex refused the MCP server overrides"
+  fi
+  CODEX_ARGS+=("${off[@]}")
 }
 
 # Inspect only descendants of this session. Diagnostics contain a server name or PID, never a process command line.

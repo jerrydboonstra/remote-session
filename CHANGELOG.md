@@ -1,5 +1,18 @@
 # remote-session changelog
 
+## 0.5.40 (2026-12-14)
+
+### Fixes
+
+- A dropped ssh link now ends a command in about 75 seconds with exit 5, where it could hang for hours. From pull request #15.
+- `send` of a slash command whose Enter was lost now fails with exit 5, instead of saying it was sent. From pull request #19.
+- `clean` keeps a worktree whose HEAD reflog holds commits no remote branch has, as after an amend or a rebase, or whose reflog it can't read. From pull request #17.
+- `start --cli codex --no-tools` works again when Codex lists a built-in or plugin MCP server, and refuses by name an enabled server it can't turn off.
+
+### Docs
+
+- `capabilities` now lists `codex-preflight`, and the docs' exit codes match what the commands do. From pull request #16.
+
 ## 0.5.39 (2026-12-14)
 
 ### Security

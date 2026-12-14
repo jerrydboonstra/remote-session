@@ -14,7 +14,12 @@ data = json.loads((fixtures / "mcp.json").read_text())
 how = (base / "tools-how").read_text().strip() if (base / "tools-how").exists() else ""
 if how.startswith("name:"):
     data[0]["name"] = how[len("name:"):]
-known = {row["name"] for row in data}
+# codex_app is built in: the config does not define it, so no override can name it.
+# "plugin-server" adds it from a plugin instead: listed enabled until --disable plugins drops it.
+disabled = [args[i + 1] for i, value in enumerate(args[:-1]) if value == "--disable"]
+if how == "plugin-server" and "plugins" in disabled:
+    data = [row for row in data if row["name"] != "codex_app"]
+known = {row["name"] for row in data} - {"codex_app"}
 # Real Codex splits override keys on dots and keeps quotes in a segment's name.
 for index, value in enumerate(args[:-1]):
     if value != "-c":
@@ -42,5 +47,8 @@ if checked and how == "malformed":
     print("{}")
     sys.exit(0)
 for row in data:
-    row["enabled"] = not checked or how == "server"
+    if row["name"] == "codex_app":
+        row["enabled"] = how in ("builtin-on", "plugin-server")
+    else:
+        row["enabled"] = how != "all-off" and (not checked or how == "server")
 print(json.dumps(data))

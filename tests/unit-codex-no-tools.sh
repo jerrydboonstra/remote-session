@@ -20,6 +20,17 @@ out=$(codex_tools_process_check 2>&1); rc=$?
 process='/usr/bin/codex -C /tmp/project-no-mcp -c mcp_servers.alpha.enabled=false'
 out=$(codex_tools_process_check 2>&1); rc=$?
 [ "$rc" = 0 ] && ok 'Codex argv is not mistaken for an MCP process' || bad "Codex process: $out"
+# A plugin's server leaves the listing once plugins are off; the process check must still know its command.
+prepared=$(
+  fail() { echo "FAIL: $*"; exit 5; }
+  codex_tools_cli() {
+    case " $* " in *' --help '*) echo '--disable <FEATURE>'; return ;; *' features '*) cat "$fixture/features.txt"; return ;; esac
+    case " ${CODEX_ARGS[*]} " in *' plugins '*) echo '[]' ;; *) echo '[{"name":"plug","enabled":true,"transport":{"type":"stdio","command":"node","args":["/plugin/server.js"]}}]' ;; esac
+  }
+  CODEX_ARGS=(--no-daemon); codex_tools_prepare
+  process='/usr/bin/node /plugin/server.js'; codex_tools_process_check
+); rc=$?
+[ "$rc" = 1 ] && grep -qF plug <<<"$prepared" && ok "a plugin server's process is still recognized" || bad "plugin server process passed: $rc: $prepared"
 out=$(codex_tools_feature_check < "$fixture/features.txt" 2>&1); rc=$?
 [ "$rc" = 0 ] && ok 'captured feature listing supports apps and plugins' || bad "feature contract: $rc: $out"
 for missing in apps plugins; do

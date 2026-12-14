@@ -1,6 +1,6 @@
 {
   "name": "remote-session",
-  "version": "0.5.39",
+  "version": "0.5.40",
   "description": "Let one agent run other sessions: start, watch and stop Claude Code or Codex sessions in tmux on your own machines, message them, and start Claude Code cloud sessions. One entry script (bin/remote-session) and its parts in lib/: preflight, start, send, idle, clear, rc, approve, deny, screen, stop, list, reload, capabilities, version, cloud, and the opt-in workspace and clean for session worktrees of a base clone.",
   "author": { "name": "Jerry D. Boonstra", "url": "https://github.com/jerrydboonstra" },
   "license": "Apache-2.0",

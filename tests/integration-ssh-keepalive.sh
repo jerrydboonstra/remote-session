@@ -24,13 +24,15 @@ for args in "idle kk" "send kk hello" "start kk sub --mode default --no-remote-c
   echo "== $args"
   rm -f "$t/argv"
   # shellcheck disable=SC2086
-  out=$("$RS" $args 2>&1); rc=$?
+  "$RS" $args >/dev/null 2>"$t/err"; rc=$?
+  out=$(cat "$t/err")
   [ "$rc" = 5 ] && grep -q 'ssh to fake-host failed' <<<"$out" && ok "a dead link (ssh 255) exits 5, saying ssh failed" || bad "exit $rc: $out"
   [ "$(opt BatchMode)" = yes ] && [ "$(opt ConnectTimeout)" = 10 ] && ok "BatchMode and ConnectTimeout are kept" || bad "argv: $(tr '\n' ' ' < "$t/argv" 2>/dev/null)"
   iv=$(opt ServerAliveInterval) n=$(opt ServerAliveCountMax)
   [[ $iv =~ ^[1-9][0-9]*$ && $n =~ ^[1-9][0-9]*$ ]] && [ $((iv * n)) -le 120 ] \
     && ok "ServerAliveInterval=$iv and ServerAliveCountMax=$n end a dead link within $((iv * n))s" || bad "keepalive options: interval '$iv', count '$n': $(tr '\n' ' ' < "$t/argv" 2>/dev/null)"
 done
-grep -q 'start-left: unknown' <<<"$out" && ok "start's dead link still ends stderr with start-left: unknown" || bad "start: $out"
+# start is the last of the loop above, so $t/err is its stderr
+[ "$(tail -n 1 "$t/err")" = 'remote-session: start-left: unknown' ] && ok "start's dead link still ends stderr with start-left: unknown" || bad "start: $out"
 
 rs_summary

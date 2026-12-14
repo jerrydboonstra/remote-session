@@ -1,4 +1,5 @@
 [
   {"name":"alpha","enabled":true,"disabled_reason":null,"transport":{"type":"stdio","command":"demo-mcp","args":[],"env":null,"env_vars":[],"cwd":null},"startup_timeout_sec":null,"tool_timeout_sec":null,"auth_status":"Unsupported"},
-  {"name":"beta-two","enabled":true,"disabled_reason":null,"transport":{"type":"streamable_http","url":"https://example.invalid/mcp","bearer_token_env_var":null,"http_headers":null,"env_http_headers":null},"startup_timeout_sec":null,"tool_timeout_sec":null,"auth_status":"Unsupported"}
+  {"name":"beta-two","enabled":true,"disabled_reason":null,"transport":{"type":"streamable_http","url":"https://example.invalid/mcp","bearer_token_env_var":null,"http_headers":null,"env_http_headers":null},"startup_timeout_sec":null,"tool_timeout_sec":null,"auth_status":"Unsupported"},
+  {"name":"codex_app","enabled":false,"disabled_reason":null,"transport":{"type":"stdio","command":"demo-app-server","args":[],"env":null,"env_vars":[],"cwd":null},"startup_timeout_sec":null,"tool_timeout_sec":null,"auth_status":"Unsupported"}
 ]
