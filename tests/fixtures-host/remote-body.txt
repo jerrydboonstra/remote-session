@@ -1825,6 +1825,10 @@ paste_safe() { local c=${1//$'\n'/}; c=${c//$'\t'/}; c=${c//$'\r'/}
   [[ $c != *[[:cntrl:]]* ]] || fail "$2 holds a control character other than newline, tab and carriage return; nothing was typed"; }
 # put <text>: into the pane as a bracketed paste (a multi-line message stays one message), no Enter. The text goes
 # to tmux on stdin: tmux caps a client command's size, so set-buffer with a long brief as its argument fails
+# unpushed <dir>: a commit in <dir> that no remote branch has, from HEAD or from its reflog, which clean's `git worktree remove`
+# deletes (a commit a detached HEAD moved off is only there). Prints nothing when there is none; fails when git can't tell
+unpushed() { local rl; rl=$(git -C "$1" log -g --format=%H HEAD 2>/dev/null) && git -C "$1" rev-list -1 HEAD $rl --not --remotes 2>/dev/null; }
+
 put() {
   [ -n "$TLOCK" ] || fail "put without the typing lock"
   printf '%s' "$1" | tm load-buffer -b "$S" - || fail "tmux couldn't take the text into a buffer"
@@ -2754,8 +2758,8 @@ clean)
   # a git error is not a clean tree: keep the folder when git can't answer
   dirty=$(git -C "$d" status --porcelain --untracked-files=all 2>/dev/null) || keep "can't read its git status"
   [ -z "$dirty" ] || keep "it has uncommitted edits or untracked files"
-  ahead=$(git -C "$d" rev-list --max-count=1 HEAD --not --remotes 2>/dev/null) || keep "can't tell if HEAD holds commits no remote branch has"
-  [ -z "$ahead" ] || keep "HEAD holds commits no remote branch has"
+  ahead=$(unpushed "$d") || keep "can't tell if HEAD or its reflog holds commits no remote branch has"
+  [ -z "$ahead" ] || keep "HEAD or its reflog holds commits no remote branch has"
   co=$(git -C "$base" worktree remove "$d" 2>&1) || keep "git worktree remove refused: $(tail -1 <<<"$co")"
   git -C "$base" worktree prune >/dev/null 2>&1 || true
   [ "${#recs[@]}" = 0 ] || rm -f "${recs[@]}"
