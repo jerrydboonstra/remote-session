@@ -389,7 +389,7 @@ cloud)
   # has no origin, so it can't push its results (seen 2026-10-03). With it, claude refuses and says why.
   ref=$(git -C "$d" symbolic-ref -q --short HEAD || git -C "$d" rev-parse HEAD)
   trust "$d"
-  mkdir -p "$STATE"; printf '%s' "$prompt" > "$STATE/$1.prompt"; printf '%s' "$label" > "$STATE/$1.label"; printf '%s' "$model" > "$STATE/$1.model"; printf '%s' "$ref" > "$STATE/$1.ref"
+  mkdir -p "$STATE"; keep600 "$STATE/$1.prompt" "$prompt"; printf '%s' "$label" > "$STATE/$1.label"; printf '%s' "$model" > "$STATE/$1.model"; printf '%s' "$ref" > "$STATE/$1.ref"
   # claude --cloud refuses to run without a terminal, so it runs in a pane that outlives it
   tm new-session -d -s "$S" -x 200 -y 50 -c "$d" \
     "$(cd_or_gone "$d" 'echo RS-EXIT=5; ')${scrub}DISABLE_AUTOUPDATER=1 claude -n \"\$(cat $STATE/$1.label)\" --model \"\$(cat $STATE/$1.model)\" --ref \"\$(cat $STATE/$1.ref)\" --cloud \"\$(cat $STATE/$1.prompt)\"; echo RS-EXIT=\$?; sleep 300" </dev/null >/dev/null 2>&1

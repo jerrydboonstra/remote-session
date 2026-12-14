@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # integration-cloud-args.sh: what `remote-session cloud` passes to `claude --cloud` (a --label of 80 bytes among it), with a fake claude and no
-# network. It runs the host-side script locally under a throwaway HOME and its own tmux server
+# network, and that the prompt record it keeps is mode 600. It runs the host-side script locally under a throwaway HOME and its own tmux server
 # (TMUX_TMPDIR), so no real tmux server, session or cloud session is touched.
 set -uo pipefail
 # exit 2 is a skip: without tmux nothing below can run
@@ -11,6 +11,7 @@ rs_tmpdir tmux
 # and no git config from the environment: a host's GIT_CONFIG_* insteadOf rules would rewrite the origins tested
 unset TMUX GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS; export HOME=$t/home PATH=$t/bin:$PATH
 mkdir -p "$HOME/runs" "$t/bin"; echo {} > "$HOME/.claude.json"
+umask 022   # the prompt record is made mode 600 whatever the caller's umask
 
 # a fake claude: records each argument on its own line, then prints what a real cloud start prints
 rs_fake_claude "$t/bin/claude" <<EOF
@@ -48,6 +49,8 @@ grep -q 'started cloud probe: https://claude.ai/code/session_01FAKEFAKEFAKE' <<<
 [ "$(sed -n 5,6p "$t/args" | tr '\n' '|')" = "--ref|probe-branch|" ] && ok "then --ref and the checked-out branch" || bad "args: $(tr '\n' '|' < "$t/args")"
 [ "$(sed -n 7,8p "$t/args" | tr '\n' '|')" = "--cloud|do the thing|" ] && ok "then --cloud and the prompt, as one argument" || bad "args: $(tr '\n' '|' < "$t/args")"
 [ ! -e "$HOME/.local/state/remote-session/probe.label" ] && [ ! -e "$HOME/.local/state/remote-session/probe.model" ] && [ ! -e "$HOME/.local/state/remote-session/probe.ref" ] && ok "the label, model and ref files are cleaned up" || bad "probe.label, probe.model or probe.ref left behind"
+pm=$(stat -c %a "$HOME/.local/state/remote-session/probe.prompt" 2>/dev/null || stat -f %Lp "$HOME/.local/state/remote-session/probe.prompt" 2>/dev/null)
+[ "$pm" = 600 ] && ok "the kept prompt record is mode 600" || bad "probe.prompt is mode ${pm:-missing}"
 
 echo "== --label with spaces, a middle dot and shell characters stays one argument"
 run stop probe >/dev/null 2>&1

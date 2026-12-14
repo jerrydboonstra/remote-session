@@ -181,6 +181,10 @@ save_top() {
 save_whole() {
   [[ $(tr -d '[:space:]' <<<"$1") != *"[Pastedtext"* ]] || { say "left: the draft holds a pasted block the copy can't keep"; exit 5; }
 }
+# keep600 <file> <text>: write a record that holds a message's text with mode 600, as the .draft and .rc records are; a new
+# file moved into place, so an older record's 644 goes too
+keep600() { ( umask 077; printf '%s' "$2" > "$1.$$" ) && mv -f "$1.$$" "$1"; }
+
 # paste_prompt <text> [retry]: put, then Enter on its own; a start passes retry, which sends the Enter once more if it was lost (below). The text is kept in <name>.pending until its prompt event shows the Enter
 # landed, or until a queue or slash command (which fire none) is told apart by what came after; a stop removes it. So a later send can tell its own leftover text from an owner's
 # draft: only a box that still holds exactly that text is cleared. Test-only: a <name>.drop-enter file makes the next
@@ -190,7 +194,7 @@ paste_prompt() {
   local was before i dropped="" retried="" retry=${2:-} pend=$STATE/${S#rs-}.pending
   type_lock send || busy_typing
   was=$(state); before=$(events)
-  printf '%s' "$1" > "$pend"
+  keep600 "$pend" "$1"
   put "$1"
   sleep 0.5
   if [ -e "$STATE/${S#rs-}.drop-enter" ]; then rm -f "$STATE/${S#rs-}.drop-enter"; dropped=1

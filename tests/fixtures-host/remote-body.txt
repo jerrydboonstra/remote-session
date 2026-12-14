@@ -1847,6 +1847,10 @@ save_top() {
 save_whole() {
   [[ $(tr -d '[:space:]' <<<"$1") != *"[Pastedtext"* ]] || { say "left: the draft holds a pasted block the copy can't keep"; exit 5; }
 }
+# keep600 <file> <text>: write a record that holds a message's text with mode 600, as the .draft and .rc records are; a new
+# file moved into place, so an older record's 644 goes too
+keep600() { ( umask 077; printf '%s' "$2" > "$1.$$" ) && mv -f "$1.$$" "$1"; }
+
 # paste_prompt <text> [retry]: put, then Enter on its own; a start passes retry, which sends the Enter once more if it was lost (below). The text is kept in <name>.pending until its prompt event shows the Enter
 # landed, or until a queue or slash command (which fire none) is told apart by what came after; a stop removes it. So a later send can tell its own leftover text from an owner's
 # draft: only a box that still holds exactly that text is cleared. Test-only: a <name>.drop-enter file makes the next
@@ -1856,7 +1860,7 @@ paste_prompt() {
   local was before i dropped="" retried="" retry=${2:-} pend=$STATE/${S#rs-}.pending
   type_lock send || busy_typing
   was=$(state); before=$(events)
-  printf '%s' "$1" > "$pend"
+  keep600 "$pend" "$1"
   put "$1"
   sleep 0.5
   if [ -e "$STATE/${S#rs-}.drop-enter" ]; then rm -f "$STATE/${S#rs-}.drop-enter"; dropped=1
@@ -2576,7 +2580,7 @@ cloud)
   # has no origin, so it can't push its results (seen 2026-10-03). With it, claude refuses and says why.
   ref=$(git -C "$d" symbolic-ref -q --short HEAD || git -C "$d" rev-parse HEAD)
   trust "$d"
-  mkdir -p "$STATE"; printf '%s' "$prompt" > "$STATE/$1.prompt"; printf '%s' "$label" > "$STATE/$1.label"; printf '%s' "$model" > "$STATE/$1.model"; printf '%s' "$ref" > "$STATE/$1.ref"
+  mkdir -p "$STATE"; keep600 "$STATE/$1.prompt" "$prompt"; printf '%s' "$label" > "$STATE/$1.label"; printf '%s' "$model" > "$STATE/$1.model"; printf '%s' "$ref" > "$STATE/$1.ref"
   # claude --cloud refuses to run without a terminal, so it runs in a pane that outlives it
   tm new-session -d -s "$S" -x 200 -y 50 -c "$d" \
     "$(cd_or_gone "$d" 'echo RS-EXIT=5; ')${scrub}DISABLE_AUTOUPDATER=1 claude -n \"\$(cat $STATE/$1.label)\" --model \"\$(cat $STATE/$1.model)\" --ref \"\$(cat $STATE/$1.ref)\" --cloud \"\$(cat $STATE/$1.prompt)\"; echo RS-EXIT=\$?; sleep 300" </dev/null >/dev/null 2>&1
