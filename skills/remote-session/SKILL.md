@@ -93,6 +93,8 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
   prints the dialog it answered, and returns once the dialog closes (a slow tool keeps the session
   busy after that). Pass `--expect <text>` (the command you read) so a dialog that changed after you
   looked is refused, not approved.
+  `--expect` takes the whole command (for a file dialog, its path): a dialog that only contains
+  your text is refused too.
 - **To wait for a session,** poll `idle` no faster than every 30 to 60 seconds; `permission` means
   it's waiting on someone, and `limit` that it's waiting on its usage limit to reset.
 - **Interrupts fire no hook** (Esc, Ctrl-C, a prompt denied by hand or by `deny`, which logs a

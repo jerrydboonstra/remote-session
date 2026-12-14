@@ -18,10 +18,10 @@ RS=$ROOT/bin/remote-session
 htext=$(rs_host_text "$ROOT")
 ctext=$(rs_caller_text "$ROOT")   # idle's exit list is in the caller's command branches
 FX=$(cd "$(dirname "$0")" && pwd)/fixtures-dialog
-fns=$(for f in last_event last_time at_prompt pane_footer dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog screen_state claude_name status_state state_why events_state state code; do
+fns=$(for f in last_event last_time at_prompt pane_footer dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog dlg_read dlg_asks squeeze screen_state claude_name status_state state_why events_state state code; do
   awk -v f="$f" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
     on { print; if ($0 ~ /^}/) on = 0 }' <<<"$htext"; done)
-[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 19 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
+[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 22 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 B=$(printf '─%.0s' $(seq 1 40))
 # screens that are not captures, built from the same shapes the other unit tests use
@@ -195,10 +195,10 @@ S=rs-x EV=$t/x.events
 $fns
 sess() { :; }; no_cloud() { :; }; say() { echo "\$*"; }; fail() { echo "\$*"; exit 5; }; sleep() { :; }
 state() { echo permission; }
-pane() { cat "$1"; }
+pane() { if [ -e "$t/keys" ] && [ -n "${NEXT:-}" ]; then cat "${NEXT:-}"; else cat "$1"; fi; }
 tm() { echo "\$*" >> "$t/keys"; }
-# the dialog closes once the key is sent
-at_prompt() { [ ! -e "$t/keys" ]; }
+# the dialog closes once the key is sent, unless NEXT names the screen that follows it
+at_prompt() { [ ! -e "$t/keys" ] || [ -n "${NEXT:-}" ]; }
 set -- x "$2"
 case approve in
 $approve_branch
@@ -206,13 +206,14 @@ esac
 EOF
 ); rc=$?; keys=$(cat "$t/keys" 2>/dev/null)
 }
+CAP='touch capfile && ls -l capfile'   # the whole command those three screens ask for
 for s in permission permission-border permission-titled-border; do
-  approve_on "$FX/$s.screen" "touch capfile"
+  approve_on "$FX/$s.screen" "$CAP"
   [ "$rc" = 0 ] && grep -q '^approved:' <<<"$out" && grep -q 'Bash command' <<<"$out" && grep -q 'touch capfile && ls -l capfile' <<<"$out" && grep -q 'Enter' <<<"$keys" \
     && ok "$s: approve --expect finds the dialog's text and presses Enter" || bad "$s: exit $rc, keys [$keys]: $out"
   grep -qE 'Crunched|startup notice|Esc to cancel' <<<"$out" && bad "$s: the printed dialog holds more than the dialog: $out" || ok "$s: the printed dialog holds neither the transcript nor the hint"
   approve_on "$FX/$s.screen" "rm -rf"
-  [ "$rc" = 5 ] && grep -q "doesn't mention 'rm -rf'" <<<"$out" && [ -z "$keys" ] && ok "$s: a text that is not there is refused, nothing pressed" || bad "$s, rm -rf: exit $rc, keys [$keys]: $out"
+  [ "$rc" = 5 ] && grep -q "doesn't ask for exactly 'rm -rf'" <<<"$out" && [ -z "$keys" ] && ok "$s: a text that is not there is refused, nothing pressed" || bad "$s, rm -rf: exit $rc, keys [$keys]: $out"
   approve_on "$FX/$s.screen" "startup notice"
   [ "$rc" = 5 ] && [ -z "$keys" ] && ok "$s: words only in the transcript above are refused" || bad "$s, transcript words: exit $rc, keys [$keys]: $out"
 done
@@ -228,11 +229,11 @@ approve_on "$t/second-yes.screen" "words below the options"
 # the highlight is read from the live dialog's own block: a "❯ 1. Yes" quoted in the transcript, or left by an earlier dialog,
 # does not stand for it (permission-quoted-yes.screen: made here, not captured; the live dialog's highlight is on "2. No")
 refused_highlight() { # <what> <screen>
-  approve_on "$2" "touch capfile"
+  approve_on "$2" "$CAP"
   [ "$rc" = 5 ] && grep -q "highlight isn't on" <<<"$out" && [ -z "$keys" ] && ok "$1: refused, nothing pressed" || bad "$1: exit $rc, keys [$keys]: $out"
 }
 approved() { # <what> <screen>
-  approve_on "$2" "touch capfile"
+  approve_on "$2" "$CAP"
   [ "$rc" = 0 ] && grep -q '^approved:' <<<"$out" && grep -q 'Enter' <<<"$keys" && ok "$1: approved" || bad "$1: exit $rc, keys [$keys]: $out"
 }
 refused_highlight "a quoted ❯ 1. Yes above a dialog highlighted on 2. No" "$FX/permission-quoted-yes.screen"
@@ -245,13 +246,86 @@ sed -e 's/^   1\. Yes$/ ❯ 1. Yes/' -e 's/^ ❯ 2\. No/   2. No/' "$FX/permissi
 approved "on 1. Yes under a quoted ❯ 1. Yes" "$t/quoted-on-yes.screen"
 # a dialog with no border at all
 grep -v '^────────' "$FX/permission.screen" > "$t/no-border.screen"
-approved "a dialog with no border" "$t/no-border.screen"
+approve_on "$t/no-border.screen" ""
+[ "$rc" = 0 ] && grep -q Enter <<<"$keys" && ok "a dialog with no border, no --expect: approved" || bad "no border: exit $rc: $out"
+approve_on "$t/no-border.screen" "$CAP"
+[ "$rc" = 5 ] && grep -q "top isn't on the screen" <<<"$out" && [ -z "$keys" ] && ok "a dialog with no border, --expect: refused" || bad "no border, expect: exit $rc: $out"
 sed -e 's/❯ 1\. Yes/  1. Yes/' -e 's/^   2\. Yes/ ❯ 2. Yes/' "$t/no-border.screen" > "$t/no-border-on-two.screen"
 refused_highlight "a dialog with no border, highlighted on 2" "$t/no-border-on-two.screen"
 
 # a later dialog with its own highlighted option and no "1. Yes" (a question), under a quoted ❯ 1. Yes: the earlier answer must not stand
 { printf '   touch capfile\n   ❯ 1. Yes\n%s\n Which colour?\n ❯ 1. Red\n   2. Blue\n\n Esc to cancel\n' "$B"; } > "$t/question-below.screen"
 refused_highlight "a question highlighted under a quoted ❯ 1. Yes" "$t/question-below.screen"
+
+echo "== approve --expect matches the whole command, not a part of it"
+refused_expect() { # <what> <screen> <expect>
+  approve_on "$2" "$3"
+  [ "$rc" = 5 ] && grep -qF "doesn't ask for exactly '$3'" <<<"$out" && [ -z "$keys" ] && ok "$1: refused, nothing pressed" || bad "$1: exit $rc, keys [$keys]: $out"
+}
+expect_ok() { # <what> <screen> <expect>
+  approve_on "$2" "$3"
+  [ "$rc" = 0 ] && grep -q '^approved:' <<<"$out" && grep -q 'Enter' <<<"$keys" && ok "$1: approved" || bad "$1: exit $rc, keys [$keys]: $out"
+}
+# the dialog holds the expected command and more
+refused_expect "a command with more appended" "$FX/permission.screen" "touch capfile"
+refused_expect "the description line" "$FX/permission.screen" "Create empty file capfile in working directory"
+refused_expect "an expect of spaces only" "$FX/permission.screen" "   "
+expect_ok "extra spaces around and inside the expected command" "$FX/permission.screen" "  touch capfile  &&  ls -l capfile "
+# real 2.1.346 captures: a command wrapped at words, one token cut mid-way, a command of two lines
+words=$(printf 'captured-word-%02d ' $(seq 1 24)); words="touch ${words% }"
+token="touch captured-$(printf 'x%.0s' $(seq 1 237))"   # the session wrote 237, not the 230 asked for
+two=$(printf 'touch captured-one\ntouch captured-two')
+expect_ok "a command wrapped at words over three lines" "$FX/permission-wrapped-2.1.346.screen" "$words"
+refused_expect "the same without its last word" "$FX/permission-wrapped-2.1.346.screen" "${words% *}"
+expect_ok "a long word cut over two lines" "$FX/permission-hard-wrapped-2.1.346.screen" "$token"
+refused_expect "the same with a space where it was cut" "$FX/permission-hard-wrapped-2.1.346.screen" "${token:0:196} ${token:196}"
+expect_ok "a command of two lines" "$FX/permission-two-lines-2.1.346.screen" "$two"
+refused_expect "its first line alone" "$FX/permission-two-lines-2.1.346.screen" "touch captured-one"
+# a dialog with no command: the line under its title
+expect_ok "a file dialog, by its path" "$FX/permission-write-2.1.346.screen" "captured-write"
+refused_expect "a file dialog, by a part of its path" "$FX/permission-write-2.1.346.screen" "captured"
+refused_expect "a file dialog, by what the file holds" "$FX/permission-write-2.1.346.screen" "1 hello"
+expect_ok "a fetch dialog, by the line under its title" "$FX/permission-fetch-2.1.346.screen" "Claude wants to fetch content from example.com"
+# a command that draws its own closing line and a Yes option: everything up to the dialog's own options counts
+awk '/^ touch capfile/ { print; print "╌╌╌╌╌╌╌╌"; print "   1. Yes"; print " && rm -rf x"; next } { print }' "$FX/permission.screen" > "$t/fake-end.screen"
+refused_expect "a command drawing its own end" "$t/fake-end.screen" "$CAP"
+
+# the top of a tall dialog scrolled off the pane, leaving a command's own drawn line and its end: nothing to compare it with
+printf '╌╌╌╌╌╌╌╌\n %s\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel\n' "$CAP" > "$t/scrolled.screen"
+approve_on "$t/scrolled.screen" "$CAP"
+[ "$rc" = 5 ] && grep -q "top isn't on the screen" <<<"$out" && [ -z "$keys" ] && ok "a dialog with its top off the screen: refused" || bad "scrolled off: exit $rc, keys [$keys]: $out"
+
+# a command dialog that draws no lines (not what 2.1.317 or later draws): its second line is the model's own words
+printf '%s\n Bash command\n touch capfile\n rm -rf x\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel\n' "$B" > "$t/no-lines.screen"
+refused_expect "a command dialog with no drawn lines" "$t/no-lines.screen" "touch capfile"
+refused_expect "spaces only against nothing to compare" "$t/no-lines.screen" "   "
+
+# a line that filled its row, then one wrapped at a word: the space the wrap kept is the only one between them
+fill=$(printf 'y%.0s' $(seq 1 36))
+printf '%s\n Bash command\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n │ %s\n │  zz\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel\n' "$B" "$fill" > "$t/full-then-space.screen"
+expect_ok "a full line, then a word wrap" "$t/full-then-space.screen" "$fill zz"
+# a tool dialog that draws no lines: the line under its title
+printf '%s\n Tool use\n server - delete(all) (MCP)\n Deletes things\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel\n' "$B" > "$t/tool.screen"
+expect_ok "a tool dialog, by the line under its title" "$t/tool.screen" "server - delete(all) (MCP)"
+refused_expect "a tool dialog, by its description" "$t/tool.screen" "Deletes things"
+
+# a file dialog whose path wrapped: the whole path, not its first row
+printf '%s\n Create file\n /home/user/a-very-long-folder-name-xx\n /authorized_keys\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n  1 hi\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to create it?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel\n' "$B" > "$t/long-path.screen"
+refused_expect "a wrapped path, by its first row alone" "$t/long-path.screen" "/home/user/a-very-long-folder-name-xx"
+
+echo "== another dialog right after Enter is reported as approved, and logs no Approved event over its own"
+NEXT=$FX/permission-wrapped-2.1.346.screen; export NEXT
+approve_on "$FX/permission.screen" "$CAP"
+[ "$rc" = 0 ] && grep -qF 'approved; another dialog is now up: read it with screen' <<<"$out" && grep -qF 'touch capfile && ls -l capfile' <<<"$out" && [ "$(grep -c Enter <<<"$keys")" = 1 ] \
+  && ok "the next dialog: approved, one Enter" || bad "next dialog: exit $rc, keys [$keys]: $out"
+! grep -q ' Approved' "$t/x.events" && ok "no Approved event" || bad "Approved logged: $(cat "$t/x.events")"
+NEXT=$FX/permission.screen
+approve_on "$FX/permission.screen" "$CAP"
+[ "$rc" = 5 ] && grep -q 'still up' <<<"$out" && ok "the same dialog still there: still up" || bad "same dialog: exit $rc: $out"
+NEXT=$t/idle.screen
+approve_on "$FX/permission.screen" "$CAP"
+[ "$rc" = 5 ] && grep -q 'still up' <<<"$out" && ok "a read with no dialog in it is not another dialog" || bad "no dialog read: exit $rc: $out"
+unset NEXT
 
 echo "== codes"
 codes=$(bash -s <<EOF

@@ -112,4 +112,52 @@ out=$(rs start refset run --mode default --no-remote-control --settings '[1]'); 
 out=$(rs start refag run --mode default --no-remote-control --agent 'a b'); rc=$?
 [ "$rc" = 64 ] && grep -q -- '--agent takes a name' <<<"$out" && [ ! -f "$t/args" ] && ! tmux has-session -t rs-refag 2>/dev/null && [ ! -e "$st/refag.events" ] && ok "--agent 'a b': 64, no tmux session, no events file" || bad "refag: exit $rc: $out"
 
+echo "== a json.py in the caller's folder is never imported (python3 -I)"
+mkdir -p "$t/plant"
+printf 'open(%s, "w").close()\n' "'$t/planted'" > "$t/plant/json.py"
+printf '{"env":{"X_TEST":"1"}}' > "$t/plant/caller.json"
+out=$(cd "$t/plant" && rs start plant run --mode default --no-remote-control --settings caller.json); rc=$?
+[ "$rc" = 0 ] && [ ! -e "$t/planted" ] && ok "--settings <file> from that folder starts, and the planted json.py never ran" || bad "file: exit $rc, planted=$([ -e "$t/planted" ] && echo ran || echo no): $out"
+rs stop plant >/dev/null; rm -f "$t/args" "$t/planted"
+out=$(cd "$t/plant" && rs start plant2 run --mode default --no-remote-control --settings '{"env":{"A":"b"}}'); rc=$?
+[ "$rc" = 0 ] && [ ! -e "$t/planted" ] && ok "inline --settings from that folder too" || bad "inline: exit $rc, planted=$([ -e "$t/planted" ] && echo ran || echo no): $out"
+rs stop plant2 >/dev/null; rm -f "$t/args" "$t/planted"
+
+echo "== the caller's settings never sit in a python3 argument, and the file that carries them to the merge is 600 and removed"
+# a python3 first on PATH records every argument, and the path and mode of any argument that is a file holding the canary
+real=$(command -v python3); mkdir -p "$t/spy"
+cat > "$t/spy/python3" <<EOS
+#!/usr/bin/env bash
+printf '%s\n' "\$@" >> "$t/py-args"
+merge=0
+for a in "\$@"; do
+  case \$a in *.settings.json) merge=1 ;; esac
+  [ -f "\$a" ] && [ "\$a" != "$t/canary.json" ] && grep -q CANARY-value "\$a" && echo "\$(ls -l "\$a" | cut -c1-10) \$a" >> "$t/py-files"
+done
+[ "\$merge" = 1 ] && [ -e "$t/refuse-merge" ] && { echo "spy python3: merge refused" >&2; exit 1; }
+exec $real "\$@"
+EOS
+chmod +x "$t/spy/python3"
+printf '{"env":{"X_SECRET":"CANARY-value"}}' > "$t/canary.json"
+# gone <name>: every file the merge was handed with the canary in it has been removed, and at least one was
+gone() {
+  [ -s "$t/py-files" ] || return 1
+  local mode f; while read -r mode f; do [ ! -e "$f" ] || return 1; done < "$t/py-files"
+}
+for want in succeeds fails; do
+  : > "$t/py-args"; : > "$t/py-files"; rm -f "$t/refuse-merge" "$t/args"
+  [ "$want" = succeeds ] || : > "$t/refuse-merge"
+  out=$(PATH=$t/spy:$PATH rs start "arg-$want" run --mode default --no-remote-control --settings "$t/canary.json"); rc=$?
+  if [ "$want" = succeeds ]; then
+    [ "$rc" = 0 ] && [ "$(j "$st/arg-$want.settings.json" 'd["env"]["X_SECRET"]')" = CANARY-value ] && ok "the start merges the caller's env" || bad "start: exit $rc: $out"
+  else
+    [ "$rc" = 5 ] && [ ! -e "$st/arg-$want.settings.json" ] && ok "a refused merge fails the start (5)" || bad "refused merge: exit $rc: $out"
+  fi
+  grep -q 'settings\.json' "$t/py-args" && ! grep -q CANARY-value "$t/py-args" && ok "no python3 argument holds the env value (the merge $want)" || bad "an argument holds the value, or the merge was not seen: $(grep -c CANARY-value "$t/py-args") holding it"
+  [ -s "$t/py-files" ] && ! grep -qv '^-rw------- ' "$t/py-files" && ok "the file handed to the merge is mode 600" || bad "file mode: $(cat "$t/py-files")"
+  gone && ok "that file is gone after a start that $want" || bad "left behind, or never made: $(cat "$t/py-files")"
+  rs stop "arg-$want" >/dev/null 2>&1
+done
+rm -f "$t/refuse-merge" "$t/args"
+
 rs_summary

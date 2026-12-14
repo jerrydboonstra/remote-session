@@ -102,7 +102,7 @@ You could script it by hand. remote-session handles these parts:
 - Every Claude `preflight` makes one small paid call, on Haiku unless `--model` or `REMOTE_SESSION_MODEL` names another. `preflight --cli codex` makes no model call. `start` without `--cli codex` uses Claude Code's default model unless you set one. `cloud` requires `--model`.
 - Remote Control stays off unless you pass `--remote-control`. With `--secret SCOPE`, `claude` runs under [tackroom](https://github.com/jerrydboonstra/tackroom) (a secrets tool) on the host; only the scope name leaves your machine. The session can print or save values and nothing is masked, so pass only what it needs.
 - On the host, remote-session stores state in `~/.local/state/remote-session`. `start` makes a missing session folder, and Claude `start` and `cloud` record trust in `~/.claude.json`. `stop` never deletes your work, but killing `claude` writes `<name>.last-screen`, which can hold printed secrets. [What it leaves and how to remove it](docs/cleanup.md).
-- `approve` answers "Yes" to a permission prompt; use it only for prompts you read and agreed to, or pass `--expect TEXT` to match the open prompt.
+- `approve` answers "Yes" to a permission prompt; use it only for prompts you read and agreed to, or pass `--expect TEXT`, the whole command, to check it against the open prompt.
 - To report a security problem, read [SECURITY.md](SECURITY.md).
 
 ## Contributing and license

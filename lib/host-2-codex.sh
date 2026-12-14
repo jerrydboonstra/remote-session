@@ -573,7 +573,7 @@ codex_wait() {
   done
 }
 
-codex_millis() { python3 -c 'import time; print(time.monotonic_ns() // 1000000)'; }
+codex_millis() { python3 -I -c 'import time; print(time.monotonic_ns() // 1000000)'; }
 
 # A resize during a capture disables comparisons with the baseline; busy and approval remain independent proof.
 codex_frame() {
@@ -592,7 +592,7 @@ codex_sent() {
   [ -z "$(codex_screen --composer <<<"$after")" ] || return 1
   old=$(codex_screen --conversation <<<"$before")
   new=$(codex_screen --conversation <<<"$after")
-  printf '%s\0%s\0%s\0%s\0%s' "$message" "$old" "$new" "$before_size" "$after_size" | python3 -c '
+  printf '%s\0%s\0%s\0%s\0%s' "$message" "$old" "$new" "$before_size" "$after_size" | python3 -I -c '
 import re, sys, unicodedata
 message, old, new, old_size, new_size = sys.stdin.buffer.read().decode().split("\0")
 if old_size != new_size or not re.fullmatch(r"[0-9]+x[0-9]+", new_size):

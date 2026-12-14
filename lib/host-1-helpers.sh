@@ -182,7 +182,7 @@ no_cloud() { [ -f "$CF" ] && fail "$1 is a cloud session ($(cloud_url)); there i
 # debt: rewrites ~/.claude.json while other sessions may write it too; the replace is atomic, but a
 # concurrent write can be lost. Upgrade: a claude CLI flag for trust, if one appears.
 trust() {
-  python3 - "$1" <<'PY' || fail "couldn't record folder trust for $1"
+  python3 -I - "$1" <<'PY' || fail "couldn't record folder trust for $1"
 import json, os, sys
 p = os.path.expanduser("~/.claude.json"); d = json.load(open(p))
 d.setdefault("projects", {}).setdefault(sys.argv[1], {})["hasTrustDialogAccepted"] = True
@@ -191,7 +191,7 @@ PY
 }
 # canon <path>: the absolute path with symlinks resolved, whether or not it exists yet: GNU realpath -m, else Python's
 # realpath (macOS's realpath has no -m), so a link can't carry a dir outside $RUNS past the check
-canon() { realpath -m "$1" 2>/dev/null || python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
+canon() { realpath -m "$1" 2>/dev/null || python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
 # the trust root is compared, and recorded, as claude sees it: canonical, with no trailing slash. Before, a $RUNS
 # reached through a link (a Mac's /tmp and /var, a linked home) or written with a trailing slash refused every start
 RUNS=$(canon "$RUNS")
@@ -232,7 +232,7 @@ runs_folder() {
   [ -d "$p" ] || fail "runs file $f: $p is not an existing folder"
   c=$(canon "$p")
   # folders are compared as files, not as text: a Mac's disk ignores letter case, so ~/.SSH is ~/.ssh
-  rc=$(python3 - "$c" "$HOME" "$STATE" "$HOME/.claude" "$HOME/.ssh" "$RCF" <<'PY'
+  rc=$(python3 -I - "$c" "$HOME" "$STATE" "$HOME/.claude" "$HOME/.ssh" "$RCF" <<'PY'
 import os, sys
 c, home, kept = sys.argv[1], sys.argv[2], sys.argv[3:]
 def same(a, b):

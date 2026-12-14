@@ -1,5 +1,14 @@
 # remote-session changelog
 
+## 0.5.38 (2026-12-13)
+
+### Fixes
+
+- `approve --expect` now takes the whole command (for a file dialog, its path), so a prompt that only contains your text is refused. A second prompt opening at once no longer reports "still up".
+- `preflight` and a cloud send whose folder is gone now run claude in a private folder, not `/tmp`. `preflight` also loads no project settings or MCP config.
+- Embedded Python now runs isolated (`python3 -I`), so a file such as `json.py` in the folder you run remote-session from is no longer imported.
+- `start --settings <file>` no longer puts the JSON, which may hold `env` values, in a process's arguments. Inline JSON you type stays in remote-session's own arguments, so use a file for secrets.
+
 ## 0.5.37 (2026-12-13)
 
 ### Codex

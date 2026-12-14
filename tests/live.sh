@@ -331,8 +331,8 @@ expect "ask for a shell command" 0 sent -- send "$N" "Use the Bash tool to run e
 for i in $(seq 1 60); do [ "$("$RS" idle "$N" 2>/dev/null)" = permission ] && break; sleep 1; done
 expect "idle says permission" 2 permission -- idle "$N"
 expect "send refuses at a permission prompt" 5 "approve or deny" -- send "$N" "hello"
-expect "approve --expect refuses a dialog without the text" 5 "doesn't mention" -- approve "$N" --expect "rm -rf"
-expect "approve a slow command returns at once, with the dialog" 0 "time.sleep(20)" -- approve "$N" --expect "time.sleep(20)"
+expect "approve --expect refuses a dialog without the text" 5 "doesn't ask for exactly" -- approve "$N" --expect "rm -rf"
+expect "approve a slow command returns at once, with the dialog" 0 "time.sleep(20)" -- approve "$N" --expect "python3 -c 'import time, pathlib; time.sleep(20); pathlib.Path(\"newdir\").mkdir(); pathlib.Path(\"newdir/f\").touch()'"
 expect "idle is busy while it runs" 1 busy -- idle "$N"
 # wait for the file, not for idle: Claude may run the command in the background and end its turn
 wait_idle 90; on_host "for i in \$(seq 1 120); do [ -e $R/rs-live-tests/one/newdir/f ] && exit 0; sleep 1; done; exit 1" && ok "the approved command ran to the end" || bad "newdir/f missing after approve ($("$RS" idle "$N"))"

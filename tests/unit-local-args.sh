@@ -47,6 +47,10 @@ for extra in "x" "--title T"; do
   [ "$rc" = 64 ] && ok "rc state $extra is a usage error (64)" || bad "rc state $extra: exit $rc: $out"
 done
 
+echo "== approve with an empty --expect is refused, not approved unchecked"
+rs approve sx --expect ""
+[ "$rc" = 64 ] && ok "approve --expect '' is a usage error (64), before any host" || bad "approve --expect '': exit $rc: $out"
+
 echo "== --advisor refusals, before any host"
 for v in "-x" "a b" ""; do
   rs start badadv run --mode default --no-remote-control --advisor "$v"

@@ -29,8 +29,8 @@ for scenario in released held same-kind probe-fails; do
       command mkdir "$@"
     }
     python3() {
-      if [ "$1" = - ] && [[ ${2:-} == "$STATE/typing/"* ]]; then
-        printf '%s\n' "$2" >> "$t/probes"
+      if [ "$1" = -I ] && [ "${2:-}" = - ] && [[ ${3:-} == "$STATE/typing/"* ]]; then
+        printf '%s\n' "$3" >> "$t/probes"
         [ "$scenario" != probe-fails ] || { printf 'Permission denied\n'; return 1; }
       fi
       command python3 "$@"
