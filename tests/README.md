@@ -32,6 +32,8 @@ The status mod: `unit-status-reader.sh` and `unit-state-parity.sh` run the host'
 
 `unit-readme-state-files.sh` reads every file name the code keeps under `~/.local/state/remote-session` from `lib/` and `bin/`, and fails when the table in `docs/cleanup.md` lacks one or names one the code doesn't.
 
+`unit-paste-control.sh` checks that a Claude start prompt or send text that starts with `!` (shell mode) or holds a control character other than newline, tab and CR is refused with 64 before any ssh, and by the host's own `paste_safe` with 5.
+
 ## Setup they share
 
 A test sources `lib/common.sh` for the ok and bad counters, the temp folder and its trap, the claude.json stub, the fake ssh and the closing summary, rather than copying them. Its header lists each helper. `rs_tmpdir tmux` also unsets `TMUX`, because tmux follows `$TMUX` before `$TMUX_TMPDIR` and a run inside a tmux session (a release run's) would otherwise have its EXIT trap's `kill-server` end that outer server; a test that starts tmux also unsets `TMUX` in its first 20 lines, which `unit-tmux-isolation.sh` checks, and `integration-outer-tmux-safe.sh` shows an outer server survive.

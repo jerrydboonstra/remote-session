@@ -78,6 +78,7 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
   (`cleared the text an earlier send left in the box`) and goes on. It clears only text it pasted itself; an owner's draft stays.
   This holds for a busy session too: `send` checks after a second whether the Enter landed. While the stranded text sits in a busy session's box,
   a further `send` is refused while the box still begins with that text, even if the owner has typed more after it (exit 5, `an earlier send's text is still in its prompt box`); wait for idle, then send again.
+- **A leading `!` is refused** (64): Claude Code runs it as a shell command. So is a control character but newline, tab or CR.
 - **Slash commands** (`/clear`, `/help`) run locally and fire no prompt event, so `send` returns
   after a second with `sent (a slash command …)`; read the result with `screen`. `send` refuses
   while a dialog such as `/help` is open (exit 9, not 5), and `stop` closes it before exiting. `idle` says `dialog` (exit 9) after a turn ends when the pane footer says `Esc to cancel` or `Esc to close`, or the `/remote-control` menu says `Esc to continue` with `Disconnect this session` visible. Claude Code 2.1.346 uses lowercase `esc`; both cases count. Quoted transcript text does not count. An AskUserQuestion prompt during a turn still reads `busy` (no done line is drawn), and `send` into it exits 9.
