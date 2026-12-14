@@ -116,11 +116,11 @@ rs_wait_pane() {
   target=${1:-} regex=${2:-} cap=${3:-10}
   [ -n "$target" ] && [ -n "$regex" ] || { echo "rs_wait_pane: usage: rs_wait_pane [-L socket] <target> <regex> [cap]"; exit 2; }
   for ((i = 0; i < cap * 10; i++)); do
-    cur=$(tmux -u "${sock[@]}" capture-pane -p -t "$target" 2>/dev/null)
+    cur=$(tmux -u ${sock[@]+"${sock[@]}"} capture-pane -p -t "$target" 2>/dev/null)
     grep -qE -e "$regex" <<<"$cur" && return 0
     sleep 0.1   # poll
   done
-  cur=$(tmux -u "${sock[@]}" capture-pane -p -t "$target" 2>/dev/null)
+  cur=$(tmux -u ${sock[@]+"${sock[@]}"} capture-pane -p -t "$target" 2>/dev/null)
   grep -qE -e "$regex" <<<"$cur" && return 0
   bad "rs_wait_pane: $target never showed /$regex/ within ${cap}s; last capture: $(printf '%s' "$cur" | tr '\n' '|' | cut -c1-300)"
   return 1

@@ -55,7 +55,7 @@ while IFS= read -r row; do
 done <<<"$rows"
 
 echo "== every word has a row, and every row's word is one code() maps"
-codes=$( (set -- "" idle; . <(cat "$ROOT"/lib/host-2-screen.sh); declare -f code) | grep -oE '^ +[a-z]+\)' | tr -d ' )' | sort -u)
+codes=$( (set -- "" idle; . "$ROOT"/lib/host-2-screen.sh; declare -f code) | grep -oE '^ +[a-z]+\)' | tr -d ' )' | sort -u)
 # code() reaches missing through its default arm
 want=$(printf '%s\n' $codes missing | grep -vx typed | sort -u | tr '\n' ' ')
 have=$(cut -d'|' -f1 <<<"$rows" | sort -u | tr '\n' ' ')

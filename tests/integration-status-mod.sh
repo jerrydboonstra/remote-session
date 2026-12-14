@@ -11,7 +11,7 @@ IFS=. read -r a b c <<<"${v:-0.0.0}"
 (( a > 2 || (a == 2 && b > 1) || (a == 2 && b == 1 && c >= 287) )) || { echo "skipped: needs Claude Code 2.1.287 or later, this one is ${v:-unknown}"; exit 0; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 rs_tmpdir
-( set -- "" idle; . <(cat "$ROOT"/lib/host-[012]-*.sh); install_mod "$t/mod" )
+( set -- "" idle; cat "$ROOT"/lib/host-[012]-*.sh > "$t/host-012.sh"; . "$t/host-012.sh"; install_mod "$t/mod" )
 [ -s "$t/mod/hooks/register.js" ] && ok "install_mod writes the mod" || bad "install_mod wrote no hooks/register.js"
 cp "$ROOT/tests/mod/status.test.ts" "$t/mod/hooks/" 2>/dev/null || bad "can't copy the mod's test"
 out=$(claude plugin validate "$t/mod" 2>&1); rc=$?
