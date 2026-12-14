@@ -1874,8 +1874,11 @@ paste_prompt() {
     fail "sent while busy, but the prompt wasn't seen to go in within 30s (no prompt or turn event after the paste; claude holds a message typed while busy until its turn ends); check with screen"
   fi
   # a slash command runs locally: no prompt event (/clear fires SessionEnd and SessionStart,
-  # /help none at all), so there is nothing to wait for
-  [ -z "$dropped" ] && [[ $1 == /* ]] && { sleep 1; rm -f "$pend"; COMMAND=1; return 0; }
+  # /help none at all), so there is nothing to wait for. Text still in the box a second later means the Enter was lost, as on the busy path
+  if [ -z "$dropped" ] && [[ $1 == /* ]]; then
+    sleep 1; { box_is "$1" || box_pasted; } && fail "sent, but the Enter was lost: the text is still in the prompt box; the next send clears it"
+    rm -f "$pend"; COMMAND=1; return 0
+  fi
   # otherwise wait for this message's own UserPromptSubmit, so an idle check right after is true
   for i in $(seq 1 120); do
     sleep 0.25
