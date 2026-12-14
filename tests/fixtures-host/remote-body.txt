@@ -2269,7 +2269,7 @@ start)
   no_other "$1"
   if [ "$cli" = codex ]; then codex_check "$1"; else
   check_plugin_dirs; check_secrets
-  # the session's settings are built here, after every refusal above and before anything is made, so a failed merge leaves nothing behind
+  # the session's settings are built here, after every refusal above, before anything is made: a failed merge leaves nothing
   install_hooks
   # --allow rules go in this session's own copy of the settings, as permissions.allow; each rule was
   # checked locally to hold none of " \ # &, so it drops into the JSON and the sed below as it stands
@@ -2335,7 +2335,7 @@ PY
   fi
   mkdir -p "$d"
   [ "$cli" = codex ] || trust "$d"
-  # --with-plugin (deprecated alias), after the last refusal above and the worktree, as close to the tmux start as it goes: a refused start leaves no file.
+  # --with-plugin (deprecated alias), after the last refusal above and the worktree, just before the tmux start: a refused start leaves no file.
   # The id comes only from this host's with-plugin file, one <name>@<marketplace> line; a bad file or a settings file that isn't a JSON object warns and changes nothing.
   # The id, the folder and the file go to python3 as arguments, never into its text.
   if [ "$plugin" = on ]; then
@@ -2402,7 +2402,7 @@ PY
   # claude.ai login; under token auth (CLAUDE_CODE_OAUTH_TOKEN) the banner prints "/rc failed".
   rcflag=""
   [ "$rc" = on ] && rcflag=" --remote-control $(printf %q "$rcname")"
-  # the record of the last Remote Control switch (rc_record_set): a start with --remote-control says on, a plain start clears it
+  # the last Remote Control switch (rc_record_set): --remote-control says on, a plain start clears it
   if [ "$rc" = on ]; then rc_record_set on; else rm -f "$RCREC"; fi
   # no model named: no --model, so the session runs on the default a session started by hand here would
   mflag=""; [ -z "$model" ] || mflag=" --model $(printf %q "$model")"
@@ -2446,9 +2446,8 @@ PY
       if [ -n "$advisor" ] && grep -qF "unknown option '--advisor'" <<<"$p"; then
         tm kill-session -t "=$S"; fail "--advisor needs Claude Code 2.1.174 or later, and this host's claude ($(bash -lc 'claude --version' 2>/dev/null | head -1)) doesn't take it; stopped it"
       fi
-      # an older claude, or managed settings, can refuse --plugin-dir, and claude exits: one restart without any, each dropped
-      # path named. Only with claude gone: a resumed conversation can show the same words, and the launch line would be typed
-      # into its prompt
+      # an older claude, or managed settings, can refuse --plugin-dir and exit: one restart without any, each dropped path
+      # named. Only with claude gone: a resumed conversation can show those words, and the line would go into its prompt
       if [ -n "$mod$udirs" ] && why=$(plugin_refusal) && ! claude_alive; then
         [ -z "$mod" ] || say "plugin-dir: $STATE/mod dropped: $why"
         dropped=$udirs dwhy=${why% (disableSideloadFlags)}
@@ -2532,12 +2531,13 @@ cloud)
   # come in: by text in the clone URL, the origin or --github, and by content (a listed root commit)
   # a text line, like a root line below, is read past an inline # comment and the spaces (a CR included) around it, so
   # "project-a # the private repo" refuses project-a rather than standing as a pattern nothing matches
-  nogh() { local w; shopt -s nocasematch; while IFS= read -r w; do w=${w%%#*}; w=${w#"${w%%[![:space:]]*}"}; w=${w%"${w##*[![:space:]]}"}
+  # C on the read: bash 5.2 in UTF-8 reads a newline into a stray byte before it, and a name is lost
+  nogh() { local w; shopt -s nocasematch; while LC_ALL=C IFS= read -r w; do w=${w%%#*}; w=${w#"${w%%[![:space:]]*}"}; w=${w%"${w##*[![:space:]]}"}
     [ -n "$w" ] && [[ $1 == *"$w"* ]] && fail "$1 matches '$w' in never-github, which never goes to GitHub"; done <<<"$never"; shopt -u nocasematch; }
   # a root line is a full sha, read past spaces, a CR and an inline # comment so a stray one can't void it.
   # A shallow checkout's roots are its shallow boundary, not the repo's, so with any root listed it is
-  # refused outright; every local ref counts, not only HEAD
-  roots=$(sed 's/#.*//; s/[[:space:]]//g' <<<"$never" | tr A-F a-f | grep -xE '[0-9a-f]{40}' || true)
+  # refused; every local ref counts, not only HEAD
+  roots=$(export LC_ALL=C; sed 's/#.*//; s/[[:space:]]//g' <<<"$never" | tr A-F a-f | grep -xE '[0-9a-f]{40}' || true)
   noroot() {
     local r; [ -n "$roots" ] || return 0
     [ "$(git -C "$d" rev-parse --is-shallow-repository)" = false ] || fail "$d is a shallow checkout, so its root commit can't be checked against never-github; use a full clone"
@@ -2628,13 +2628,12 @@ idle)
   echo "$st"; [ "${2:-}" != why ] || { w=${w#* }; echo "source: ${w%% *}, ${w#* }"; }
   exit "$(code "$st")" ;;
 clear)
-  # clear <name> <seconds> [save]: empties a stale draft, never waiting: a draft first seen less than <seconds> ago (or changed since
-  # it was first seen) stays, and the caller asks again on its next ring. Never prints the draft, bar save's line below. This reverses "any other text
-  # in the box is the owner's draft" for this verb only: send and reload still refuse over a draft. With the word save, the one
-  # place the draft leaves the host: a marked line, "rs-draft: <base64>", which the caller takes out before it prints anything
+  # clear <name> <seconds> [save]: empties a stale draft, never waiting: one first seen less than <seconds> ago, or changed
+  # since, stays for the caller's next ring. Only this verb empties an owner's draft: send and reload still refuse over one.
+  # The draft is printed only with save, as an "rs-draft: <base64>" line the caller takes out before it prints anything
   sess "$1"; no_cloud "$1" clear; older=$2 save=${3:-}
-  # no events file: nothing can show a submit since a draft was first seen, so a session that has none is never cleared,
-  # however old its draft looks (state would call it busy). A session that is not up is still reported missing
+  # no events file: nothing can show a submit since a draft was first seen, so such a session is never cleared,
+  # however old its draft looks (state would call it busy). One that is not up is still reported missing
   if [ ! -f "$EV" ] && tm has-session -t "=$S" 2>/dev/null; then say "no submit record; left"; exit 6; fi
   st=$(state)
   case $st in busy|permission|exited|missing|limit) draft_gone; echo "$st"; exit "$(code "$st")" ;; esac
@@ -2657,8 +2656,7 @@ clear)
   # encoded before any key is sent: a draft that can't be handed to the caller stays in the box
   b64=""
   [ -z "$save" ] || { b64=$(printf %s "$draft" | base64 | tr -d '\n') && [ -n "$b64" ]; } || fail "$1: couldn't encode the draft to save it; left it in the box"
-  # Ctrl-C empties a Claude Code prompt box; it is sent only while the box holds the same text, since a second one on an
-  # empty box would count toward quitting
+  # Ctrl-C empties the prompt box; sent only while it holds the same text: a second on an empty box counts toward quitting
   for i in 1 2; do
     [ -n "$(draft_text)" ] || break
     [ "$(draft_hash)" = "$h0" ] || { draft_seen "$(draft_hash)" >/dev/null; say "draft too new (0s)"; exit 6; }
@@ -2739,8 +2737,7 @@ clean)
   # a record naming this folder whose session is up
   for f in ${recs[@]+"${recs[@]}"}; do n=$(basename "$f" .workspace)
     ( sess "$n"; tm has-session -t "=$S" 2>/dev/null ) && keep "session $n is running in it"; done
-  # a process with its working directory in the folder: /proc where it has one, else lsof. RS_CLEAN_NO_PROC=1 skips /proc,
-  # so a test can reach the lsof branch on Linux (a seam for tests, not a setting)
+  # a process whose working directory is in the folder: /proc, else lsof. RS_CLEAN_NO_PROC=1 (a test seam) skips /proc
   if [ -z "${RS_CLEAN_NO_PROC:-}" ] && [ -r /proc/self/cwd ]; then
     for c in /proc/[0-9]*/cwd; do w=$(readlink "$c" 2>/dev/null) || continue
       [[ $w == "$d" || $w == "$d"/* ]] && { pid=${c#/proc/}; keep "a process is in it (pid ${pid%/cwd})"; }; done

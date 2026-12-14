@@ -41,6 +41,8 @@ pre=$(. "$here/lib/caller-1-helpers.sh"; printf "NAME_RE='%s'\n%s\n" "$NAME_RE" 
 run() { bash -s -- "" "$@" <<<"$pre"$'\n'"$remote"; }
 
 echo "== no --label: the name is the title"
+# a record an older version left, mode 644: the start replaces it
+mkdir -p "$HOME/.local/state/remote-session"; echo old > "$HOME/.local/state/remote-session/probe.prompt"; chmod 644 "$HOME/.local/state/remote-session/probe.prompt"
 out=$(run cloud probe probe "do the thing" "" "" "" "" sonnet 2>&1)
 grep -q 'started cloud probe: https://claude.ai/code/session_01FAKEFAKEFAKE' <<<"$out" && ok "it starts" || bad "start: $out"
 [ "$(cat "$t/pwd")" = "$HOME/runs/probe" ] && ok "claude --cloud runs in the checkout's folder" || bad "cloud ran in $(cat "$t/pwd")"
@@ -50,7 +52,7 @@ grep -q 'started cloud probe: https://claude.ai/code/session_01FAKEFAKEFAKE' <<<
 [ "$(sed -n 7,8p "$t/args" | tr '\n' '|')" = "--cloud|do the thing|" ] && ok "then --cloud and the prompt, as one argument" || bad "args: $(tr '\n' '|' < "$t/args")"
 [ ! -e "$HOME/.local/state/remote-session/probe.label" ] && [ ! -e "$HOME/.local/state/remote-session/probe.model" ] && [ ! -e "$HOME/.local/state/remote-session/probe.ref" ] && ok "the label, model and ref files are cleaned up" || bad "probe.label, probe.model or probe.ref left behind"
 pm=$(stat -c %a "$HOME/.local/state/remote-session/probe.prompt" 2>/dev/null || stat -f %Lp "$HOME/.local/state/remote-session/probe.prompt" 2>/dev/null)
-[ "$pm" = 600 ] && ok "the kept prompt record is mode 600" || bad "probe.prompt is mode ${pm:-missing}"
+[ "$pm" = 600 ] && ok "the kept prompt record is mode 600, over an older 644 one" || bad "probe.prompt is mode ${pm:-missing}"
 
 echo "== --label with spaces, a middle dot and shell characters stays one argument"
 run stop probe >/dev/null 2>&1
@@ -94,6 +96,40 @@ out=$(run cloud cs cs "x" "" https://github.com/ACME/Payroll "" "acme/payroll" o
 out=$(run cloud cs cs "x" /no/such/Secret-Repo https://github.com/a/b "" "secret-repo" opus 2>&1); rc=$?
 [ "$rc" = 5 ] && grep -q "matches 'secret-repo' in never-github" <<<"$out" && ok "a --clone in another case than the line still refuses" || bad "--clone case: exit $rc: $out"
 [ ! -e "$HOME/runs/cs" ] && ok "and nothing is cloned" || bad "runs/cs left behind"
+
+echo "== a list grep would call binary (a NUL, a Latin-1 byte) is still read, not taken as empty"
+# the whole command, in local mode, so the caller's read of the file is what is tested
+mkdir -p "$t/xdg/remote-session"
+for body in 'acme/payroll\n\0\n' 'acme/payroll  # caf\xe9\n'; do
+  printf "$body" > "$t/xdg/remote-session/never-github"
+  out=$(XDG_CONFIG_HOME=$t/xdg REMOTE_SESSION_HOST=local LC_ALL=C.UTF-8 "$here/bin/remote-session" cloud cs cs --model opus --clone /no/such/repo --github https://github.com/ACME/Payroll x 2>&1); rc=$?
+  [ "$rc" = 5 ] && grep -q "matches 'acme/payroll' in never-github" <<<"$out" && ok "$body still refuses" || bad "$body: exit $rc: $out"
+done
+# bash 5.2 in a UTF-8 locale reads a newline into a stray byte before it: the line is lost, and the line after it too
+# the locale can be set by LC_ALL, or by LC_CTYPE or LANG alone. The caller's read drops comment-only lines, so each
+# stray byte sits on a line that reaches the host's loop
+for loc in unset LC_ALL=C LC_ALL=POSIX LC_ALL=C.UTF-8 LC_ALL=en_US.UTF-8 LC_CTYPE=C.UTF-8 LANG=en_US.UTF-8; do
+  if [ "$loc" = unset ]; then lc=(); else lc=("$loc"); fi
+  for body in 'acme/payroll  # caf\xe9\n' 'other/repo  # caf\xe9\nacme/payroll\n' 'other/repo # \xc3\nacme/payroll\n' 'other/x\xf0\nacme/payroll\n'; do
+    printf "$body" > "$t/xdg/remote-session/never-github"
+    out=$(env -u LANG -u LC_CTYPE -u LC_ALL ${lc[@]+"${lc[@]}"} XDG_CONFIG_HOME="$t/xdg" REMOTE_SESSION_HOST=local "$BASH" "$here/bin/remote-session" cloud cs cs --model opus --clone /no/such/repo --github https://github.com/ACME/Payroll x 2>&1); rc=$?
+    [ "$rc" = 5 ] && grep -q "matches 'acme/payroll' in never-github" <<<"$out" && ok "$loc: $body refuses" || bad "$loc: $body: exit $rc: $out"
+  done
+done
+# over ssh the caller quotes the list in its own locale and the host's bash parses it in another: a fake ssh that runs the
+# body under the host's locale
+mkdir -p "$t/sshbin"
+printf '#!/usr/bin/env bash\nexec env -u LANG -u LC_CTYPE LC_ALL="$RS_HOST_LC" "%s" -s\n' "$BASH" > "$t/sshbin/ssh"; chmod +x "$t/sshbin/ssh"
+for locs in C:C.UTF-8 C.UTF-8:C C.UTF-8:C.UTF-8 C:C; do
+  for body in 'other/repo  # caf\xe9\nacme/payroll\n' 'other/x\xf0\nacme/payroll\n' 'other/x\xc3\nacme/payroll\n'; do
+    printf "$body" > "$t/xdg/remote-session/never-github"
+    out=$(env -u LANG -u LC_CTYPE LC_ALL="${locs%:*}" RS_HOST_LC="${locs#*:}" PATH="$t/sshbin:$PATH" XDG_CONFIG_HOME="$t/xdg" REMOTE_SESSION_HOST=fakehost "$BASH" "$here/bin/remote-session" cloud cs cs --model opus --clone /no/such/repo --github https://github.com/ACME/Payroll x 2>&1); rc=$?
+    [ "$rc" = 5 ] && grep -q "matches 'acme/payroll' in never-github" <<<"$out" && ok "caller ${locs%:*}, host ${locs#*:}: $body refuses" || bad "caller ${locs%:*}, host ${locs#*:}: $body: exit $rc: $out"
+  done
+done
+printf '%s  # caf\xe9\n' "$(git -C "$HOME/runs/probe" rev-list --max-parents=0 HEAD)" > "$t/xdg/remote-session/never-github"
+out=$(XDG_CONFIG_HOME=$t/xdg REMOTE_SESSION_HOST=local LC_ALL=C.UTF-8 "$here/bin/remote-session" cloud cs probe --model opus x 2>&1); rc=$?
+[ "$rc" = 5 ] && grep -q "has root commit .*never-github lists" <<<"$out" && ok "a root line with a Latin-1 comment still refuses" || bad "Latin-1 root line: exit $rc: $out"
 
 echo "== the origin check reads the URL as configured, not as this host rewrites it"
 # a host's global config can rewrite some GitHub https origins to git@ with url.insteadOf

@@ -75,6 +75,10 @@ ln -s "$t/nowhere" "$XDG_CONFIG_HOME/remote-session/never-github"
 rs cloud p probe --model opus x
 [ "$rc" = 5 ] && grep -q "can't read .*never-github" <<<"$out" && ok "a link to nothing: 5" || bad "dangling link: exit $rc: $out"
 rm "$XDG_CONFIG_HOME/remote-session/never-github"
+ln -s /dev/null "$XDG_CONFIG_HOME/remote-session/never-github"   # reads as empty, but is not a file
+rs cloud p probe --model opus x
+[ "$rc" = 5 ] && grep -q "can't read .*never-github" <<<"$out" && ok "a link to /dev/null: 5" || bad "link to /dev/null: exit $rc: $out"
+rm "$XDG_CONFIG_HOME/remote-session/never-github"
 # mode 000 is readable to root anyway, so that case is checked only as another user
 if [ "$(id -u)" != 0 ]; then
   echo acme/payroll > "$XDG_CONFIG_HOME/remote-session/never-github"; chmod 000 "$XDG_CONFIG_HOME/remote-session/never-github"

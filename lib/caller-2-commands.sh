@@ -242,9 +242,10 @@ print(json.dumps(d))'
     # never the account default: Opus for work that needs judgment, Sonnet for routine or cheap runs
     [ -n "$model" ] || die "--model is required (e.g. opus or sonnet, or a model id); nothing picks one for you"
     # a never-github that is there but can't be read as a file (mode 000, a folder) refuses the start: it is not an
-    # empty list. grep's 1 (nothing but comments) is fine, its 2 is not
+    # empty list. grep's 1 (nothing but comments) is fine, its 2 is not.
+    # -a: after a NUL or a Latin-1 byte, grep would call the file binary and print nothing, with exit 0
     ng=$CONF/never-github never="" ngrc=0
-    if [ -e "$ng" ] || [ -L "$ng" ]; then never=$(grep -v '^[[:space:]]*\(#\|$\)' "$ng" 2>/dev/null) || ngrc=$?; [ "$ngrc" -lt 2 ] && [ -f "$ng" ] ||
+    if [ -e "$ng" ] || [ -L "$ng" ]; then never=$(grep -av '^[[:space:]]*\(#\|$\)' "$ng" 2>/dev/null) || ngrc=$?; [ "$ngrc" -lt 2 ] && [ -f "$ng" ] ||
       { echo "remote-session: can't read $ng, the list of repos that never go to GitHub; fix or remove it" >&2; exit 5; }; fi
     remote cloud "$name" "$dir" "$prompt" "$clone" "$github" "$label" "$never" "$model" ;;
   list)   remote list ;;
