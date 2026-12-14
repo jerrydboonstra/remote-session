@@ -564,8 +564,8 @@ clean)
   # a git error is not a clean tree: keep the folder when git can't answer
   dirty=$(git -C "$d" status --porcelain --untracked-files=all 2>/dev/null) || keep "can't read its git status"
   [ -z "$dirty" ] || keep "it has uncommitted edits or untracked files"
-  ahead=$(git -C "$d" rev-list --max-count=1 HEAD --not --remotes 2>/dev/null) || keep "can't tell if HEAD holds commits no remote branch has"
-  [ -z "$ahead" ] || keep "HEAD holds commits no remote branch has"
+  ahead=$(unpushed "$d") || keep "can't tell if HEAD or its reflog holds commits no remote branch has"
+  [ -z "$ahead" ] || keep "HEAD or its reflog holds commits no remote branch has"
   co=$(git -C "$base" worktree remove "$d" 2>&1) || keep "git worktree remove refused: $(tail -1 <<<"$co")"
   git -C "$base" worktree prune >/dev/null 2>&1 || true
   [ "${#recs[@]}" = 0 ] || rm -f "${recs[@]}"
