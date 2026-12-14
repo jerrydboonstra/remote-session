@@ -28,6 +28,8 @@ rs_fake_claude "$t/bin/claude" "$t/real/claude" "$t/fake-claude.sh"
 export CLEARED_DIR=$t
 cat > "$t/fake-claude.sh" <<'EOS'
 case "${1:-}" in --version) echo "9.9.9 (fake)"; exit ;; auth) echo '{"loggedIn": true, "authMethod": "fake"}'; exit ;; -p) echo OK; exit ;; esac
+# bash 3.2 (a Mac's /bin/bash) takes read -t in whole seconds only, and refuses 0.1 or 0.2 outright
+T1=0.1 T2=0.2; [ "${BASH_VERSINFO[0]}" -ge 4 ] || T1=1 T2=1
 echo "$(date +%s) SessionStart" >> "$RS_EVENTS"
 d=$(basename "$PWD"); b=$(printf '─%.0s' $(seq 1 40))
 case "$d" in pasted) box="❯ [Pasted text #1 +40 lines]" ;; midpaste) box="❯ look at [Pasted text #2 +9 lines] please" ;; drafted|sticky|permission|dialog|limit|dead|changing|popsdialog|vanishes|raced) box="❯ half typed words" ;; unicode) box="❯ café ✓" ;; twoline) box=$'❯ first line\n  second line' ;; *) box="❯ " ;; esac
@@ -59,7 +61,7 @@ while :; do
   fi
   # hold: reads what is typed, so the fake stays up until a line ends in /exit
   if [ "$d" = deaf ]; then sleep 0.2
-  elif read -r -t 0.2 line && [[ $line == */exit ]]; then echo "$(date +%s) SessionEnd" >> "$RS_EVENTS"; exit
+  elif read -r -t "$T2" line && [[ $line == */exit ]]; then echo "$(date +%s) SessionEnd" >> "$RS_EVENTS"; exit
   fi
 done
 EOS

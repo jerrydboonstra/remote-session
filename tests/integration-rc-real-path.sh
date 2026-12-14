@@ -59,6 +59,8 @@ rs_fake_claude "$t/bin/claude" "$t/real/claude" "$t/fake-claude.sh"
 export FAKE_DIR=$t
 cat > "$t/fake-claude.sh" <<'EOS'
 case "${1:-}" in --version) echo "9.9.9 (fake)"; exit ;; auth) echo '{"loggedIn": true, "authMethod": "fake"}'; exit ;; -p) echo OK; exit ;; esac
+# bash 3.2 (a Mac's /bin/bash) takes read -t in whole seconds only, and refuses 0.1 or 0.2 outright
+T1=0.1 T2=0.2; [ "${BASH_VERSINFO[0]}" -ge 4 ] || T1=1 T2=1
 D=$FAKE_DIR; on=0 view=plain idx=2
 draw() {
   local f footer=continue; [ -e "$D/footer" ] && read -r footer < "$D/footer"
@@ -72,12 +74,12 @@ echo "$(date +%s) SessionStart" >> "$RS_EVENTS"
 draw
 buf=""
 while :; do
-  if IFS= read -rsn1 -t 0.1 k; then
+  if IFS= read -rsn1 -t "$T1" k; then
     case $k in
       $'\e')
         # a lone Escape, or the start of Up (ESC [ A) or a paste marker (ESC [ 200~ / ESC [ 201~)
-        if IFS= read -rsn1 -t 0.2 k2 && [ "$k2" = "[" ]; then
-          seq=""; while IFS= read -rsn1 -t 0.2 c; do seq+=$c; case $c in [A-Za-z~]) break ;; esac; done
+        if IFS= read -rsn1 -t "$T2" k2 && [ "$k2" = "[" ]; then
+          seq=""; while IFS= read -rsn1 -t "$T2" c; do seq+=$c; case $c in [A-Za-z~]) break ;; esac; done
           case $seq in A) if [ "$view" = menu ] && [ "$idx" -gt 0 ]; then idx=$((idx - 1)); draw; fi ;; esac   # 200~ and 201~: dropped
         elif [ "$view" = menu ]; then view=banner; draw; fi ;;
       ''|$'\r')

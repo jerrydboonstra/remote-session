@@ -27,6 +27,8 @@ rs_claude_copy bashcopy "$t/real/claude"
 rs_fake_claude "$t/bin/claude" "$t/real/claude" "$t/fake-claude.sh"
 cat > "$t/fake-claude.sh" <<'EOS'
 [ "${1:-}" = --version ] && { echo "9.9.9 (fake)"; exit 0; }
+# bash 3.2 (a Mac's /bin/bash) takes read -t in whole seconds only, and refuses 0.1 or 0.2 outright
+T1=0.1 T2=0.2; [ "${BASH_VERSINFO[0]}" -ge 4 ] || T1=1 T2=1
 [ -z "${RS_EVENTS:-}" ] || echo "$(date +%s) SessionStart" >> "$RS_EVENTS"
 bar=────────────────────────────────────────
 draw() { clear; local st=$FAKE_STATE n=${reloaded:-0} dn=${FAKE_DONE:-$(date '+%I:%M %p')}; [ ! -f "$FAKE_LOG.state" ] || st=$(cat "$FAKE_LOG.state")
@@ -51,7 +53,7 @@ while :; do
   else
     buf+=$ch
     # FAKE_LATE=N: a slow host, where the pasted text takes N seconds to show in the box (take the whole paste, then wait)
-    [ -z "${FAKE_LATE:-}" ] || { : > "$FAKE_LOG.got"; while IFS= read -rsn1 -t 0.1 more; do buf+=$more; done; sleep "$FAKE_LATE"; }   # hold: the fake's own delay, a slow draw
+    [ -z "${FAKE_LATE:-}" ] || { : > "$FAKE_LOG.got"; while IFS= read -rsn1 -t "$T1" more; do buf+=$more; done; sleep "$FAKE_LATE"; }   # hold: the fake's own delay, a slow draw
     [ -z "${FAKE_TYPE:-}" ] || [ "$buf" != /reload-plugins ] || buf+=x   # a person typing right after the paste
     [ -z "${FAKE_DOUBLE:-}" ] || [ "$buf" != /reload-plugins ] || buf+=$buf   # a second paste of the same words on top of this one
     # FAKE_FLICKER=1: one frame of other text (zz) for 0.3s after the whole paste, then the pasted text (a transient redraw)
