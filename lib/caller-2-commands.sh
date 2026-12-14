@@ -101,10 +101,21 @@ case $cmd in
       # the caller's settings, a file or inline JSON, read here and carried to the host as one compact JSON object
       --settings) [ $# -ge 2 ] || usage
         command -v python3 >/dev/null 2>&1 || die "--settings needs python3 on this machine to check the caller's settings"
-        if [ -f "$2" ]; then csettings=$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); assert isinstance(d, dict); print(json.dumps(d))' "$2" 2>/dev/null) || csettings=""
-        else csettings=$(python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert isinstance(d, dict); print(json.dumps(d))' "$2" 2>/dev/null) || csettings=""; fi
-        [ -n "$csettings" ] || die "--settings takes a JSON object, inline or in a file: '$2'"
-        python3 -c 'import json, sys; d = json.loads(sys.argv[1]); sys.exit(0 if all(isinstance(d.get(k, {}), dict) for k in ("hooks", "permissions")) else 1)' "$csettings" || die "--settings: hooks and permissions must each be an object"
+        # the JSON goes to python3 on stdin, never as an argument: it may hold env values, and a process list shows arguments
+        local_check='import json, sys
+try:
+    d = json.load(sys.stdin)
+    assert isinstance(d, dict)
+except Exception:
+    sys.exit(1)
+if not all(isinstance(d.get(k, {}), dict) for k in ("hooks", "permissions")):
+    sys.exit(3)
+print(json.dumps(d))'
+        src=0
+        if [ -f "$2" ]; then csettings=$(python3 -I -c "$local_check" 2>/dev/null < "$2") || src=$?
+        else csettings=$(printf %s "$2" | python3 -I -c "$local_check" 2>/dev/null) || src=$?; fi
+        [ "$src" != 3 ] || die "--settings: hooks and permissions must each be an object"
+        [ "$src" = 0 ] && [ -n "$csettings" ] || die "--settings takes a JSON object, inline or in a file: '$2'"
         shift 2 ;;
       -) prompt=$(cat); shift ;; -*) usage ;; *) prompt=$1; shift ;; esac; done
     # Always name a mode: a host's shell may wrap claude with a mode of its own
@@ -126,7 +137,7 @@ case $cmd in
     text=$(text_arg "$2"); [ -n "$text" ] || die "nothing to send"
     remote send "$name" "$text" ;;
   approve)
-    [ $# -eq 1 ] || { [ $# -eq 3 ] && [ "$2" = --expect ]; } || usage
+    [ $# -eq 1 ] || { [ $# -eq 3 ] && [ "$2" = --expect ] && [ -n "$3" ]; } || usage   # an empty text would check nothing
     remote approve "$1" "${3:-}" ;;
   deny) [ $# -eq 1 ] || usage; remote deny "$1" ;;
   clear)

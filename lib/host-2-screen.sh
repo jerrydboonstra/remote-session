@@ -6,6 +6,41 @@ deny_prompt() {
   for i in $(seq 1 40); do sleep 0.25; at_prompt || { echo "$(date +%s) Denied" >> "$EV"; say "denied; the session may keep working, so wait for idle before you send"; exit 0; }; done
   fail "pressed Escape, but the dialog is still up after 10s; check with screen"
 }
+# dlg_read: the open permission dialog, for approve. The dialog is the lines after a border, down to the highlighted "❯ 1. Yes" under it (else the first "1. Yes"), from the last border that has one. The
+# text is taken at that line, so a border drawn under the dialog (as one is under AskUserQuestion's) does not drop it, and a
+# "1. Yes" the command itself draws does not cut it short. The block, down to the next border or the pane's end, must hold
+# one "❯" option line, on "1. Yes". A "❯ 1. Yes" higher up (quoted, or an earlier dialog's) is not this one's.
+# A later block with a "❯" option and no "1. Yes" (a question) takes the answer back.
+# dlg_read's first line is that answer and whether the dialog's top border is on the screen (1 or 0 each), the rest is
+# the dialog's text
+dlg_read() {
+  pane | awk 'function shut() { if (taken) { out = text; top = bord; ok = (marks == 1 && yes == 1) } else if (marks) ok = 0; n = 0; delete d; taken = 0; hl = 0; marks = 0; yes = 0 }
+  function keep(   i) { taken = 1; text = ""; for (i = 1; i <= n; i++) if (d[i] !~ /^[[:space:]]*$/) text = text d[i] "\n" }
+  /^────────/ { shut(); bord = 1; next }
+  /^ *❯ *[0-9]+\./ { marks++ }
+  /^ *❯ *1\. Yes/ { yes++ }
+  !hl && /^ *❯ *1\. Yes/ { hl = 1; keep() }
+  !taken && /^ *1\. Yes/ { keep() }
+  { d[++n] = $0 }
+  END { shut(); print ok + 0, top + 0; printf "%s", out }'
+}
+# what a dialog asks to do, from its text. A command (and any dialog not named here) draws it between two ╌ lines, after a
+# "│" on 2.1.346: a line wrapped at a word goes on with a space, one cut mid-word filled its line. A file or fetch dialog
+# asks about what stands between its title and its ╌ lines (they hold the content); a dialog with no ╌ lines about the line
+# under its title
+dlg_asks() {
+  LC_ALL=C awk 'function chars(s) { gsub(/[\200-\277]/, "", s); return length(s) }
+  { l[NR] = $0 }
+  /^ *(╌)+ *$/ { if (!a) a = NR; b = NR }
+  END {
+    if (l[1] ~ /^ *((Create|Edit|Overwrite|Write|Read) (file|notebook)|Fetch)( |$)/) { from = 2; to = a ? a : 3 }
+    else if (a) { from = a + 1; to = b }
+    else { if (l[1] !~ /^ *Bash command( |$)/) print l[2]; exit }
+    for (i = from; i < to; i++) { s = l[i]; sub(/^ *(│)? ?/, "", s)
+      out = out (i == from ? "" : full && s !~ /^ / ? "" : " ") s; full = (a && chars(l[i]) >= chars(l[a]) - 1) }
+    print out }' <<<"$1"
+}
+squeeze() { printf %s "$1" | LC_ALL=C tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'; }
 # modeline: the permission mode as the status line shows it ("⏸ manual mode on", "⏵⏵ auto mode on"), or nothing when the pane
 # shows no status line. The status line is not the last line of the pane: a session that has started a turn, or shows an
 # incoming message, has transcript text around it. So it is the first line under the prompt line (the last one that starts
@@ -75,7 +110,7 @@ type_lock() {
     if [ -z "$checked" ]; then
       # A separate folder distinguishes an unwritable parent from a session lock changing hands.
       probe=$STATE/typing/.probe-$$-${TTOKEN##* }
-      reason=$(python3 - "$probe" <<'PY'
+      reason=$(python3 -I - "$probe" <<'PY'
 import os, sys
 try:
     os.mkdir(sys.argv[1])

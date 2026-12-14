@@ -29,7 +29,7 @@ mkbin() {
   printf '#!%s\ncase "${1:-}" in -lc) shift; set -- -c "$@" ;; esac\nexec %s --noprofile --norc "$@"\n' "$real_bash" "$real_bash" > "$b/bash"
   rs_fake_claude "$b/claude" <<'EOS'
 #!/usr/bin/env bash
-case "${1:-}" in --version) cat "$HOME/claude-version" 2>/dev/null || echo "9.9.9 (fake)"; [ ! -e "$HOME/claude-version-fails" ]; exit ;; auth) echo '{"loggedIn": true, "authMethod": "fake"}'; exit ;; -p) if [ "${3:-}" = --cloud ]; then echo "Sent to cloud session"; else echo OK; fi; exit ;; esac
+case "${1:-}" in --version) cat "$HOME/claude-version" 2>/dev/null || echo "9.9.9 (fake)"; [ ! -e "$HOME/claude-version-fails" ]; exit ;; auth) echo '{"loggedIn": true, "authMethod": "fake"}'; exit ;; -p) { pwd -P; ls -ld . | cut -c1-10; [ -O . ] && echo own || echo other; printf '%s\n' "$@"; } > "$HOME/p-call"; if [ "${3:-}" = --cloud ]; then echo "Sent to cloud session"; else [ ! -e "$HOME/claude-p-fails" ] || exit 1; echo OK; fi; exit ;; esac
 EOS
   chmod +x "$b/bash" "$b/claude"
 }
@@ -88,6 +88,38 @@ ver "Claude Code, some build"
 touch "$home/claude-version-fails"; ver "9.9.9 (Claude Code)"
 [ "$rc" = 0 ] && grep -q '^  ?     claude: version unknown' <<<"$out" && ! grep -q 'ok    claude' <<<"$out" && ok "a --version that exits non-zero is unknown, whatever it printed" || bad "failing --version: exit $rc: $out"
 rm -f "$home/claude-version" "$home/claude-version-fails"
+
+echo "== claude -p never runs in a folder another account can write to"
+# private <what>: the last -p call ran in a mode-700 folder of this account directly under its HOME, not under /tmp (claude
+# reads instruction files up the tree, and another account can plant one in /tmp), and the folder is gone now
+shared=$(cd /tmp && pwd -P)
+private() {
+  local d; d=$(sed -n 1p "$home/p-call" 2>/dev/null)
+  [ -n "$d" ] && [ "${d%/*}" = "$(cd "$home" && pwd -P)" ] && [ "$(sed -n 2p "$home/p-call")" = drwx------ ] && [ "$(sed -n 3p "$home/p-call")" = own ] && ok "$1: a private folder under HOME" || bad "$1 ran in: $(sed -n 1,3p "$home/p-call" 2>/dev/null | tr '\n' ' ')"
+  [ -n "$d" ] && [ "$d" != "$shared" ] && [ ! -e "$d" ] && ok "$1: the folder is removed afterwards" || bad "$1: ${d:-no folder} is still there"
+}
+rm -f "$home/p-call"; rs notimeout preflight
+private preflight
+a=" $(sed -n '4,$p' "$home/p-call" | tr '\n' ' ')"
+[[ $a == *" --setting-sources user "* && $a == *" --strict-mcp-config "* ]] && ok "preflight loads no project settings or MCP config" || bad "preflight's claude -p arguments:$a"
+rm -f "$home/p-call"; touch "$home/claude-p-fails"; rs notimeout preflight; rm -f "$home/claude-p-fails"
+[ "$rc" = 5 ] && grep -q 'FAIL  model haiku' <<<"$out" && ok "a model that doesn't answer still fails preflight" || bad "failing model call: exit $rc: $out"
+private "a failed preflight"
+echo "sess_fake https://claude.ai/code/session_fake $home/gone" > "$home/.local/state/remote-session/probe.cloud"
+rm -f "$home/p-call"; rs notimeout send probe "hello"
+[ "$rc" = 0 ] && ok "a cloud send whose folder is gone still sends" || bad "cloud send, folder gone: exit $rc: $out"
+private "a cloud send whose folder is gone"
+echo "sess_fake https://claude.ai/code/session_fake $home/runs" > "$home/.local/state/remote-session/probe.cloud"
+rm -f "$home/p-call"; rs notimeout send probe "hello"
+[ "$(sed -n 1p "$home/p-call" 2>/dev/null)" = "$(cd "$home/runs" && pwd -P)" ] && [ -d "$home/runs" ] && ok "a cloud send still runs in the recorded folder, and leaves it" || bad "cloud send with its folder: exit $rc: $(sed -n 1p "$home/p-call" 2>/dev/null)"
+
+# a mktemp that fails: neither call falls back to another folder
+mkbin nomk mktemp; printf '#!/bin/sh\nexit 1\n' > "$t/nomk/mktemp"; chmod +x "$t/nomk/mktemp"
+rm -f "$home/p-call"; rs nomk preflight
+[ "$rc" = 5 ] && grep -q 'FAIL  model haiku: no private folder' <<<"$out" && [ ! -e "$home/p-call" ] && ok "no folder, no model call" || bad "preflight with a failing mktemp: exit $rc: $out"
+echo "sess_fake https://claude.ai/code/session_fake $home/gone" > "$home/.local/state/remote-session/probe.cloud"
+rs nomk send probe "hello"
+[ "$rc" != 0 ] && grep -q 'cloud send failed' <<<"$out" && [ ! -e "$home/p-call" ] && ok "no folder, no cloud send" || bad "cloud send with a failing mktemp: exit $rc: $out"
 
 echo "== the real claude, if there is one, is untouched"
 [ -z "$before" ] && ok "no claude on this PATH to touch" || { [ "$(cksum < "$real_claude")" = "$before" ] && ok "$real_claude is unchanged" || bad "$real_claude was overwritten"; }

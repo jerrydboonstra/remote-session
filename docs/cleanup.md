@@ -17,6 +17,7 @@ The [neckbeard report](neckbeard-report.md#what-it-adds) names the files that sh
 | `<name>.status`, `<name>.status.tmp` | what the status mod says the session is doing: state, times, counts, last tool, session id, process id, version and model | removed |
 | `mod` | the status mod (a folder of three files), which only sessions started by `start` load | stays |
 | `<name>.settings.json` | the session's own settings, from `--allow` or `--settings` (may hold your values) | removed |
+| `.caller-settings.XXXXXX` | the `--settings` JSON on its way into the session's settings (may hold your values) | gone before `start` ends; a `start` killed outright (`kill -9`, power loss) can leave one |
 | `<name>.pending` | text just sent, until the session takes it | removed |
 | `<name>.draft` | a fingerprint of unsent text in the prompt box | removed |
 | `<name>.rc` | the last Remote Control switch | removed |

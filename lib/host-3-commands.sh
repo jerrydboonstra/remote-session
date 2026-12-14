@@ -22,7 +22,7 @@ preflight)
   pf_claude_login "$as"
   # the folder starts run in: $RUNS for this account, <home>/runs for another; trust on it or any folder above it counts
   tr=$home/runs; [ -n "$own" ] && tr=$RUNS
-  j=skip; command -v python3 >/dev/null 2>&1 && j=$(python3 - "$home" "$tr" <<'PY' 2>&1
+  j=skip; command -v python3 >/dev/null 2>&1 && j=$(python3 -I - "$home" "$tr" <<'PY' 2>&1
 import json, os, sys
 h, r = sys.argv[1], sys.argv[2]
 try: d = json.load(open(os.path.join(h, ".claude.json")))
@@ -42,8 +42,9 @@ PY
   # the one named, else Haiku: every preflight makes one small paid call, so with nothing named it takes the cheapest
   # model, not claude's own default (which start still uses)
   model=${model:-haiku}
-  # bounded where timeout exists on the login shell's PATH (a stock Mac has none), checked there, as the version check at start does
-  r=$(lsh "cd /tmp && tmo=''; command -v timeout >/dev/null 2>&1 && tmo='timeout 120'; DISABLE_AUTOUPDATER=1 \$tmo $(printf %q "$cb") -p --model $(printf %q "$model") 'Reply with the single word OK' </dev/null")
+  # bounded where the login shell has timeout (a stock Mac has none). Under HOME: claude reads CLAUDE.md upward, /tmp included
+  pd=$(mktemp -d "$HOME/.rs-p.XXXXXX") || { no "model $model: no private folder"; exit 5; }; trap 'rm -rf "$pd"' EXIT
+  r=$(lsh "cd $(printf %q "$pd") || exit; tmo=''; command -v timeout >/dev/null 2>&1 && tmo='timeout 120'; DISABLE_AUTOUPDATER=1 \$tmo $(printf %q "$cb") -p --model $(printf %q "$model") --setting-sources user --strict-mcp-config 'Reply with the single word OK' </dev/null")
   if grep -qw OK <<<"$r"; then ok "model $model answers"; else no "model $model: $(head -c 300 <<<"$r" | tr '\n' ' ')"; fi
   [ "$bad" = 0 ] || exit 5; exit 0 ;;
 start)
@@ -87,10 +88,13 @@ start)
     # (allow combined with --allow's rules), and any other key takes the caller's value. A failed merge never falls back to
     # the shared hooks file: the session would run without what the caller asked for.
     settings=$STATE/$1.settings.json
-    python3 - "$STATE/hooks.json" "$settings" "$csettings" "$allow" <<'PY' || { rm -f "$settings"; fail "couldn't merge --settings into the session's settings file; nothing was started"; }
+    # env values: python3 gets an owner-only file's path, never the text; the trap removes it
+    ( umask 077; cs=$(mktemp "$STATE/.caller-settings.XXXXXX") && trap 'rm -f "$cs"' EXIT && printf '%s' "$csettings" > "$cs" &&
+      python3 -I - "$STATE/hooks.json" "$settings" "$cs" "$allow" <<'PY'
 import json, os, sys
 base = json.load(open(sys.argv[1]))
-caller = json.loads(sys.argv[3])
+with open(sys.argv[3]) as f:
+    caller = json.load(f)
 rules = [r for r in sys.argv[4].split("\n") if r]
 for k, v in caller.items():
     if k == "disableAllHooks":
@@ -114,6 +118,7 @@ if rules:
 with os.fdopen(os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
     json.dump(base, f)
 PY
+    ) || { rm -f "$settings"; fail "couldn't merge --settings into the session's settings file; nothing was started"; }
   elif [ -n "$allow" ]; then
     list=$(printf '%s\n' "$allow" | sed 's/.*/"&"/' | paste -sd, -)
     settings=$STATE/$1.settings.json
@@ -153,7 +158,7 @@ PY
     fi
     if [ -n "$wp_id" ]; then
       command -v python3 >/dev/null 2>&1 || echo "remote-session: --with-plugin needs python3 on this host to merge the plugin; starting without one" >&2
-      command -v python3 >/dev/null 2>&1 && python3 - "$wp_id" "$d/.claude" "$d/.claude/settings.local.json" <<'PY' || echo "remote-session: couldn't merge the plugin into $d/.claude/settings.local.json (left as it was); starting without one" >&2
+      command -v python3 >/dev/null 2>&1 && python3 -I - "$wp_id" "$d/.claude" "$d/.claude/settings.local.json" <<'PY' || echo "remote-session: couldn't merge the plugin into $d/.claude/settings.local.json (left as it was); starting without one" >&2
 import json, os, sys, tempfile
 pid, folder, path = sys.argv[1:4]
 data = {}
@@ -405,7 +410,7 @@ send)
     read -r id url d < "$CF"
     # no tmux needed: -p with --cloud sends the message and returns without waiting for a reply
     tmo=""; command -v timeout >/dev/null 2>&1 && tmo="timeout 120"
-    out=$(cd "$d" 2>/dev/null || cd /tmp; DISABLE_AUTOUPDATER=1 $tmo claude -p "$text" --cloud "$id" </dev/null 2>&1) \
+    out=$(cd "$d" 2>/dev/null || { p=$(mktemp -d "$HOME/.rs-p.XXXXXX") && trap 'rm -rf "$p"' EXIT && cd "$p"; } || exit; DISABLE_AUTOUPDATER=1 $tmo claude -p "$text" --cloud "$id" </dev/null 2>&1) \
       && grep -q 'Sent to cloud session' <<<"$out" || fail "cloud send failed: $(tail -3 <<<"$out" | tr '\n' ' ')"
     say "sent (cloud; no reply comes back here: read results from git or $url)"; exit 0
   fi
@@ -479,27 +484,28 @@ rc)
   rc_switch "$2" "$3" ;;
 approve)
   sess "$1"; no_cloud "$1" approve; expect=$2; [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
-  # the dialog: the lines after a border, down to the first "1. Yes" under it, from the last border that has one. The text
-  # is taken at that line, so a border drawn under the dialog (as one is under AskUserQuestion's) does not drop it.
-  # Its highlight is read from the same block, down to the next border or the pane's end, in the same capture: the block
-  # must hold one "❯" option line, on "1. Yes". A "❯ 1. Yes" higher up (quoted, or an earlier dialog's) is not this one's.
-  # A later block with a "❯" option and no "1. Yes" (a question) takes the answer back.
-  # The first line awk prints is that answer (1 or 0), the rest is the dialog's text
-  dlg=$(pane | awk 'function shut() { if (taken) { out = text; ok = (marks == 1 && yes == 1) } else if (marks) ok = 0; n = 0; delete d; taken = 0; marks = 0; yes = 0 }
-    /^────────/ { shut(); next }
-    /^ *❯ *[0-9]+\./ { marks++ }
-    /^ *❯ *1\. Yes/ { yes++ }
-    !taken && /^ *(❯ *)?1\. Yes/ { taken = 1; text = ""; for (i = 1; i <= n; i++) if (d[i] !~ /^[[:space:]]*$/) text = text d[i] "\n" }
-    { d[++n] = $0 }
-    END { shut(); print ok + 0; printf "%s", out }')
+  # dlg_read, dlg_asks, squeeze: lib/host-2-screen.sh
+  dlg=$(dlg_read)
   on_yes=${dlg%%$'\n'*}; dlg=${dlg#"$on_yes"}; dlg=${dlg#$'\n'}
-  [ -z "$expect" ] || grep -qF -- "$expect" <<<"$dlg" || fail "the dialog doesn't mention '$expect':
-$dlg"
   # Enter picks the highlighted option, so only when the highlight is on "1. Yes"
+  top=${on_yes#* }; on_yes=${on_yes% *}
   [ "$on_yes" = 1 ] || fail "the highlight isn't on '1. Yes'; read it with screen"
+  if [ -n "$expect" ]; then
+    # with its top scrolled off, a line the command draws could pass for the dialog's own
+    [ "$top" = 1 ] || fail "the dialog's top isn't on the screen, so --expect can't check it; read it with screen"
+    want=$(squeeze "$expect"); got=$(squeeze "$(dlg_asks "$dlg")")
+    [ -n "$want" ] && [ "$want" = "$got" ] || fail "the dialog doesn't ask for exactly '$expect' (pass the whole command, or the line under the title):
+$dlg"; fi
   tm send-keys -t "=$S:" Enter
-  # the dialog closing is the answer; the tool's own event may come much later
-  for i in $(seq 1 40); do sleep 0.25; at_prompt || { echo "$(date +%s) Approved" >> "$EV"; say "approved:"; sed 's/^/  /' <<<"$dlg"; exit 0; }; done
+  # the dialog closing is the answer; the tool's own event may come much later. Another dialog may open at once: the same
+  # one gone, seen twice. That one logs no event here, which would hide its own permission event
+  prev=""
+  for i in $(seq 1 40); do sleep 0.25
+    at_prompt || { echo "$(date +%s) Approved" >> "$EV"; say "approved:"; sed 's/^/  /' <<<"$dlg"; exit 0; }
+    now=$(dlg_read); case $now in *$'\n'*) now=${now#*$'\n'} ;; *) now="" ;; esac
+    [ -n "$now" ] && [ "$now" != "$dlg" ] && [ "$now" = "$prev" ] && { say "approved; another dialog is now up: read it with screen"; sed 's/^/  /' <<<"$dlg"; exit 0; }
+    prev=$now
+  done
   fail "pressed Enter, but the dialog is still up after 10s; check with screen" ;;
 deny)
   sess "$1"; no_cloud "$1" answer; [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
