@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# integration-local-args.sh: a good start --mode, --model or screen --lines gets past the local side's checks and goes
+# integration-local-args.sh: a good start --mode, --model or screen --lines, or a cloud with a readable never-github, gets past the local side's checks and goes
 # on to the host, the counterpart of unit-local-args.sh's refusals. The host is a name that never resolves, so each
 # command reaches ssh and fails there, naming the host; nothing starts and no network is touched.
 # Usage: tests/integration-local-args.sh
@@ -17,5 +17,14 @@ for args in "start n d --mode auto hi" "start n d --mode default --model opus hi
   # past the local checks, the only thing left to fail is the host that never resolves, and it names itself
   [ "$rc" != 64 ] && grep -q 'no-such-host' <<<"$out" && ok "$args: passes the local checks (exit $rc, then the unreachable host)" || bad "$args: exit $rc: $out"
 done
+
+echo "== cloud: a readable never-github, even one of only comments, gets past the local checks"
+mkdir -p "$XDG_CONFIG_HOME/remote-session"
+for body in "# nothing listed yet" "acme/payroll  # private"; do
+  printf '%s\n' "$body" > "$XDG_CONFIG_HOME/remote-session/never-github"
+  rs cloud p probe --model opus x
+  [ "$rc" != 64 ] && grep -q 'no-such-host' <<<"$out" && ok "never-github '$body': on to the unreachable host (exit $rc)" || bad "never-github '$body': exit $rc: $out"
+done
+rm -f "$XDG_CONFIG_HOME/remote-session/never-github"
 
 rs_summary
