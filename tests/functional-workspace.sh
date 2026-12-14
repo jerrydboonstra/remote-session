@@ -114,8 +114,12 @@ rs clean "$wt"
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 ( cd "$wt" && echo more > g && git add g && git commit -qm local )
 rs clean "$wt"
-[ "$rc" = 5 ] && grep -q "^kept $wt: HEAD holds commits no remote branch has" <<<"$out" && [ -d "$wt" ] && ok "a commit no remote branch has keeps it, and says so" || bad "unpushed: exit $rc: $out"
-git -C "$wt" reset -q --hard "$tip"
+[ "$rc" = 5 ] && grep -q "^kept $wt: HEAD or its reflog holds commits no remote branch has" <<<"$out" && [ -d "$wt" ] && ok "a commit no remote branch has keeps it, and says so" || bad "unpushed: exit $rc: $out"
+# the session moves HEAD away: the commit is now only in the worktree's HEAD reflog, which remove would delete
+git -C "$wt" checkout -q --detach "$tip"
+rs clean "$wt"
+[ "$rc" = 5 ] && grep -q "^kept $wt: HEAD or its reflog holds commits no remote branch has" <<<"$out" && [ -d "$wt" ] && ok "a commit only HEAD's reflog has keeps it" || bad "reflog-only commit: exit $rc: $out"
+git -C "$wt" reflog expire --expire-unreachable=now --all
 rs clean "$wt"
 [ "$rc" = 0 ] && [ "$out" = "removed $wt" ] && [ ! -e "$wt" ] && ok "a clean, stopped worktree is removed" || bad "clean: exit $rc: $out / $err"
 [ "$(git -C "$base" branch --list | sort)" = "$branches" ] && ok "the base's branch list is unchanged" || bad "branches changed"
