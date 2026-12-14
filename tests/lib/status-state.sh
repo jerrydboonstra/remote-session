@@ -8,20 +8,41 @@
 #   rs_turn_reads                             how many times the last rs_state read the pane for a finished-turn line
 
 rs_status() {
-  local f=$1 now k; shift; now=$(date +%s)
-  local -a keys=(state turn since progress tool open_tools aborted session_id pid version model gen started written prompts reason permission_source seq end)
-  local -A v=([state]=$1 [turn]=t1 [since]=$now [progress]=$now [tool]= [open_tools]=0 [aborted]= [session_id]=s1 [pid]=200
-    [version]=2.1.332 [model]=m [gen]=1 [started]=$((now - 100)) [written]=$now [prompts]=1 [reason]= [permission_source]= [seq]=7 [end]=7)
-  shift
-  for k in "$@"; do v[${k%%=*}]=${k#*=}; done
-  for k in "${keys[@]}"; do printf '%s=%s\n' "$k" "${v[$k]}"; done > "$f"
+  # bash 3.2 has no associative arrays: the defaults are key=value lines in the file's order, and an override key=value
+  # replaces its key's value (the last one given wins); an override for a key not listed is ignored, as before
+  local f=$1 st=$2 now kv o; shift 2; now=$(date +%s)
+  while IFS= read -r kv; do
+    for o in "$@"; do [ "${o%%=*}" != "${kv%%=*}" ] || kv=$o; done
+    printf '%s\n' "$kv"
+  done > "$f" <<DEFAULTS
+state=$st
+turn=t1
+since=$now
+progress=$now
+tool=
+open_tools=0
+aborted=
+session_id=s1
+pid=200
+version=2.1.332
+model=m
+gen=1
+started=$((now - 100))
+written=$now
+prompts=1
+reason=
+permission_source=
+seq=7
+end=7
+DEFAULTS
 }
 
 rs_state() {
   rm -f "$t/reads" "$t/sleeps"
   RS_ROOT_DIR=$ROOT RS_T=$t RS_SCREEN=$1 REMOTE_SESSION_STATE_SOURCE=${RS_SOURCE:-auto} RS_PANE=${RS_PANE:-} TZ=UTC bash -s <<'EOF'
 set -- "" idle
-. <(cat "$RS_ROOT_DIR"/lib/host-[012]-*.sh)
+# a file, not . <(...): bash 3.2 sources nothing from a process substitution
+cat "$RS_ROOT_DIR"/lib/host-[012]-*.sh > "$RS_T/host-012.sh"; . "$RS_T/host-012.sh"
 S=rs-x EV=$RS_T/x.events
 pane() { cat "$RS_SCREEN"; }
 tm() { case $1 in
