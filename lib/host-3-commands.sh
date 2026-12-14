@@ -340,8 +340,8 @@ cloud)
   # come in: by text in the clone URL, the origin or --github, and by content (a listed root commit)
   # a text line, like a root line below, is read past an inline # comment and the spaces (a CR included) around it, so
   # "project-a # the private repo" refuses project-a rather than standing as a pattern nothing matches
-  nogh() { local w; while IFS= read -r w; do w=${w%%#*}; w=${w#"${w%%[![:space:]]*}"}; w=${w%"${w##*[![:space:]]}"}
-    [ -n "$w" ] && [[ $1 == *"$w"* ]] && fail "$1 matches '$w' in never-github, which never goes to GitHub"; done <<<"$never"; return 0; }
+  nogh() { local w; shopt -s nocasematch; while IFS= read -r w; do w=${w%%#*}; w=${w#"${w%%[![:space:]]*}"}; w=${w%"${w##*[![:space:]]}"}
+    [ -n "$w" ] && [[ $1 == *"$w"* ]] && fail "$1 matches '$w' in never-github, which never goes to GitHub"; done <<<"$never"; shopt -u nocasematch; }
   # a root line is a full sha, read past spaces, a CR and an inline # comment so a stray one can't void it.
   # A shallow checkout's roots are its shallow boundary, not the repo's, so with any root listed it is
   # refused outright; every local ref counts, not only HEAD
