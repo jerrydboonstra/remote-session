@@ -82,6 +82,15 @@ out=$(run cloud probe probe "x" "" "" "" "  example/example  # the private one"$
 [ "$rc" = 5 ] && grep -q "matches 'example/example' in never-github" <<<"$out" && ok "a text line with an inline comment still refuses" || bad "commented text line: exit $rc: $out"
 run stop probe >/dev/null 2>&1
 out=$(run cloud probe probe "x" "" "" "" "   # only a comment" opus 2>&1) && ok "a line that is only a comment refuses nothing" || bad "comment-only line refused: $out"
+run stop probe >/dev/null 2>&1
+# GitHub names have no case, so a line matches an origin, a --clone or a --github in any case
+out=$(run cloud probe probe "x" "" "" "" "Example/EXAMPLE" opus 2>&1); rc=$?
+[ "$rc" = 5 ] && grep -q "matches 'Example/EXAMPLE' in never-github" <<<"$out" && ok "a line in another case than the origin still refuses" || bad "case: exit $rc: $out"
+out=$(run cloud cs cs "x" "" https://github.com/ACME/Payroll "" "acme/payroll" opus 2>&1); rc=$?
+[ "$rc" = 5 ] && grep -q "matches 'acme/payroll' in never-github" <<<"$out" && ok "a --github in another case than the line still refuses" || bad "--github case: exit $rc: $out"
+out=$(run cloud cs cs "x" /no/such/Secret-Repo https://github.com/a/b "" "secret-repo" opus 2>&1); rc=$?
+[ "$rc" = 5 ] && grep -q "matches 'secret-repo' in never-github" <<<"$out" && ok "a --clone in another case than the line still refuses" || bad "--clone case: exit $rc: $out"
+[ ! -e "$HOME/runs/cs" ] && ok "and nothing is cloned" || bad "runs/cs left behind"
 
 echo "== the origin check reads the URL as configured, not as this host rewrites it"
 # a host's global config can rewrite some GitHub https origins to git@ with url.insteadOf

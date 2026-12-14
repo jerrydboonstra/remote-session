@@ -66,6 +66,23 @@ echo "== cloud: the caller checks --model before any ssh"
 "$RS" cloud p probe --model 'opus; touch /tmp/rs-pwned' x >/dev/null 2>&1; rc=$?
 [ "$rc" = 64 ] && ok "a --model with shell characters is a usage error" || bad "bad --model exit $rc (want 64)"
 
+echo "== cloud: a never-github that can't be read is a refusal (5) before any ssh, not an empty list"
+mkdir -p "$XDG_CONFIG_HOME/remote-session/never-github"   # a folder where the file goes
+rs cloud p probe --model opus x
+[ "$rc" = 5 ] && grep -q "can't read .*never-github" <<<"$out" && ! grep -q 'no-such-host' <<<"$out" && ok "a folder: 5, saying so, not sent" || bad "folder: exit $rc: $out"
+rmdir "$XDG_CONFIG_HOME/remote-session/never-github"
+ln -s "$t/nowhere" "$XDG_CONFIG_HOME/remote-session/never-github"
+rs cloud p probe --model opus x
+[ "$rc" = 5 ] && grep -q "can't read .*never-github" <<<"$out" && ok "a link to nothing: 5" || bad "dangling link: exit $rc: $out"
+rm "$XDG_CONFIG_HOME/remote-session/never-github"
+# mode 000 is readable to root anyway, so that case is checked only as another user
+if [ "$(id -u)" != 0 ]; then
+  echo acme/payroll > "$XDG_CONFIG_HOME/remote-session/never-github"; chmod 000 "$XDG_CONFIG_HOME/remote-session/never-github"
+  rs cloud p probe --model opus x
+  [ "$rc" = 5 ] && grep -q "can't read .*never-github" <<<"$out" && ok "mode 000: 5" || bad "mode 000: exit $rc: $out"
+  rm -f "$XDG_CONFIG_HOME/remote-session/never-github"
+fi
+
 echo "== the host file is read from \$XDG_CONFIG_HOME, and no host is a refusal here (64)"
 out=$(env -u REMOTE_SESSION_HOST "$RS" list 2>&1); rc=$?
 [ "$rc" = 64 ] && grep -qF "$XDG_CONFIG_HOME/remote-session/host" <<<"$out" && ok "no host: 64, naming \$XDG_CONFIG_HOME's file" || bad "no host: exit $rc: $out"
