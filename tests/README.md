@@ -34,6 +34,8 @@ The status mod: `unit-status-reader.sh` and `unit-state-parity.sh` run the host'
 
 `unit-paste-control.sh` checks that a Claude start prompt or send text that starts with `!` (shell mode) or holds a control character other than newline, tab and CR is refused with 64 before any ssh, and by the host's own `paste_safe` with 5.
 
+`integration-ssh-keepalive.sh` runs `idle`, `send` and `start` against a fake ssh that records its arguments and exits 255, as ssh does when a link dies mid-command. It checks that each call keeps `BatchMode` and `ConnectTimeout` and adds `ServerAliveInterval` and `ServerAliveCountMax`, so a dead link ends within two minutes, that the 255 comes back as exit 5, and that `start` still ends stderr with `start-left: unknown`.
+
 ## Setup they share
 
 A test sources `lib/common.sh` for the ok and bad counters, the temp folder and its trap, the claude.json stub, the fake ssh and the closing summary, rather than copying them. Its header lists each helper. `rs_tmpdir tmux` also unsets `TMUX`, because tmux follows `$TMUX` before `$TMUX_TMPDIR` and a run inside a tmux session (a release run's) would otherwise have its EXIT trap's `kill-server` end that outer server; a test that starts tmux also unsets `TMUX` in its first 20 lines, which `unit-tmux-isolation.sh` checks, and `integration-outer-tmux-safe.sh` shows an outer server survive.
