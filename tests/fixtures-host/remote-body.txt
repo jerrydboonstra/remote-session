@@ -1855,6 +1855,10 @@ paste_prompt() {
   put "$1"
   sleep 0.5
   if [ -e "$STATE/${S#rs-}.drop-enter" ]; then rm -f "$STATE/${S#rs-}.drop-enter"; dropped=1
+  # a permission prompt or dialog that opened since send's check (a busy turn reaching a tool) would take this Enter as its
+  # answer; the record stays, so a send after it is dealt with clears the text
+  elif at_prompt || dialog_open; then
+    fail "the text was pasted, but a permission prompt or dialog opened before its Enter; no Enter was sent. Read it with screen; once it is dealt with, the next send clears the text"
   else tm send-keys -t "=$S:" Enter || fail "the text was pasted, but tmux couldn't send its Enter; check with screen"; fi
   type_unlock
   # sent while busy, Claude queues it, and its prompt event fires only when the turn reaches it. A queued message
