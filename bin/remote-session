@@ -100,6 +100,9 @@ set -euo pipefail
 SLEFT=none
 start_left_exit() { local rc=$?; [ "$rc" = 0 ] || [ "$rc" = 64 ] || echo "remote-session: start-left: $SLEFT" >&2; exit "$rc"; }
 [ "${1:-}" != start ] || trap start_left_exit EXIT
+# HOME checked by hand, not left to set -u: on bash 3.2 (a Mac caller) an EXIT trap sees $? as 0 after a set -u abort, so
+# start_left_exit would report a start that died here as a success
+[ -n "${HOME:-}" ] || { echo "remote-session: HOME is not set" >&2; exit 1; }
 CONF=${XDG_CONFIG_HOME:-$HOME/.config}/remote-session
 HOST=${REMOTE_SESSION_HOST:-$(cat "$CONF/host" 2>/dev/null || true)}
 DEFAULT_MODEL=${REMOTE_SESSION_MODEL:-}
