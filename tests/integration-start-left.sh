@@ -204,8 +204,11 @@ rs start nostdin run --mode default --no-remote-control - <"$t" >"$t/out" 2>"$t/
 gone nostdin && ok "no rs-nostdin session" || bad "rs-nostdin is running"
 
 echo "== the entry fails before its config is read (HOME and XDG_CONFIG_HOME unset): exit 1, start-left: none"
-env -u HOME -u XDG_CONFIG_HOME "$here/remote-session" start nohome run --mode default --no-remote-control >"$t/out" 2>"$t/err"; rc=$?; last=$(tail -n 1 "$t/err")
-[ "$rc" = 1 ] && lastis none && [ "$(grep -c 'start-left:' "$t/err")" = 1 ] && ok "exit 1 as before, one start-left line, last: none" || bad "exit $rc, last '$last': $(cat "$t/err")"
+# /bin/bash is 3.2 on a Mac, even when the runner's bash is Homebrew's newer one.
+for caller_bash in "$BASH" /bin/bash; do
+  env -u HOME -u XDG_CONFIG_HOME "$caller_bash" "$here/remote-session" start nohome run --mode default --no-remote-control >"$t/out" 2>"$t/err"; rc=$?; last=$(tail -n 1 "$t/err")
+  [ "$rc" = 1 ] && lastis none && [ "$(grep -c 'start-left:' "$t/err")" = 1 ] && ok "$caller_bash: exit 1 as before, one start-left line, last: none" || bad "$caller_bash: exit $rc, last '$last': $(cat "$t/err")"
+done
 gone nohome && ok "no rs-nohome session" || bad "rs-nohome is running"
 
 echo "== a usage error (64) carries no start-left line"

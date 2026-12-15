@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# integration-bang-refused.sh: send and start refuse text whose first non-space character is !, which Claude Code takes as
+# integration-bang-refused.sh: send and start refuse text whose first visible character is !, which Claude Code takes as
 # its shell prefix: exit 64 and nothing typed. A ! later in the text, and a leading /, still go through. A fake claude (a
 # copy of cat under claude's name) writes what it's given to a file, in a throwaway tmux server in local mode. Runs
 # offline, on Linux or a Mac. Usage: tests/integration-bang-refused.sh
@@ -28,17 +28,21 @@ busy() { echo "$(date +%s) PreToolUse" >> "$HOME/.local/state/remote-session/$1.
 got() { local i; for i in $(seq 1 80); do [ "$(cat "$t/got.$1" 2>/dev/null)" = "$2" ] && return 0; sleep 0.25; done; return 1; }   # poll
 refused() { [ "$rc" = 64 ] && grep -q 'may not start with "!"' <<<"$out"; }
 
+. "$(dirname "$0")/lib/bang-prefixes.sh"
 bang="!touch $t/marker"
 echo "== send"
 rs start snd snd --mode default --no-remote-control
 [ "$rc" = 0 ] && ok "start" || bad "start: exit $rc: $out"
-for text in "$bang" "   $bang" $'\t'"$bang" $'\n \n'"$bang"; do
-  busy snd
-  rs send snd "$text"
-  refused && ok "send refuses $(printf %q "$text")" || bad "send $(printf %q "$text"): exit $rc: $out"
-  busy snd
-  rs send snd - <<<"$text"
-  refused && ok "send - refuses $(printf %q "$text")" || bad "send - $(printf %q "$text"): exit $rc: $out"
+for loc in "${bang_locales[@]}"; do
+  for lead in "${bang_prefixes[@]}"; do
+    text=$lead$bang
+    busy snd
+    out=$(LC_ALL=$loc "$here/remote-session" send snd "$text" 2>&1); rc=$?
+    refused && ok "send refuses $(printf %q "$lead")! under $loc" || bad "send prefix: exit $rc: $out"
+    busy snd
+    out=$(LC_ALL=$loc "$here/remote-session" send snd - <<<"$text" 2>&1); rc=$?
+    refused && ok "send - refuses $(printf %q "$lead")! under $loc" || bad "send - prefix: exit $rc: $out"
+  done
 done
 busy snd
 rs send snd "say hello! and stop"
@@ -60,4 +64,37 @@ rs list
 ! grep -qE 'st1|st2' <<<"$out" && [ ! -e "$t/got.st1" ] && [ ! -e "$t/got.st2" ] && ok "and starts nothing" \
   || bad "something started: $out"
 rs stop st1; rs stop st2
+# The caller's start guards, including Codex, before transport. The fake ssh records
+# any text allowed through, so a regression never starts a real provider process.
+mkdir -p "$t/caller-bin"
+printf '%s\n' '#!/usr/bin/env bash' 'cat > "$SENT"' > "$t/caller-bin/ssh"
+chmod +x "$t/caller-bin/ssh"
+export PATH=$t/caller-bin:$PATH REMOTE_SESSION_HOST=fake-host SENT=$t/sent
+for loc in "${bang_locales[@]}"; do
+  for cli in claude codex; do
+    for lead in "${bang_prefixes[@]}"; do
+      for input in argument stdin; do
+        rm -f "$SENT"
+        if [ "$input" = stdin ]; then
+          out=$(LC_ALL=$loc "$here/remote-session" start n n --mode default --cli "$cli" - <<<"$lead$bang" 2>&1); rc=$?
+        else
+          out=$(LC_ALL=$loc "$here/remote-session" start n n --mode default --cli "$cli" "$lead$bang" 2>&1); rc=$?
+        fi
+        expected='remote-session: the prompt may not start with "!": Claude Code runs a line that starts with ! as a shell command on the host'
+        [ "$cli" != codex ] || expected='remote-session: Codex prompt may not start with / or !'
+        [ "$rc" = 64 ] && [ "$out" = "$expected" ] && [ ! -e "$SENT" ] \
+          && ok "$cli start $input refuses $(printf %q "$lead")! under $loc before transport" || bad "$cli start $input prefix: exit $rc: $out"
+      done
+    done
+    for text in 'hello!' $'\xef\xbb\xbfhello!' ' hello!'; do
+      rm -f "$SENT"
+      out=$(LC_ALL=$loc "$here/remote-session" start n n --mode default --cli "$cli" "$text" 2>&1); rc=$?
+      [ "$rc" = 0 ] && [ -s "$SENT" ] && ok "$cli start accepts $(printf %q "$text") under $loc" || bad "$cli start control: exit $rc: $out"
+    done
+  done
+  rm -f "$SENT"
+  out=$(LC_ALL=$loc "$here/remote-session" start n n --mode default '/compact' 2>&1); rc=$?
+  [ "$rc" = 0 ] && [ -s "$SENT" ] && ok "Claude start accepts a slash command under $loc" || bad "Claude slash start: exit $rc: $out"
+done
+
 rs_summary

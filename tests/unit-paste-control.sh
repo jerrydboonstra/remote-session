@@ -9,7 +9,7 @@ set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 RS=$ROOT/bin/remote-session
-. "$ROOT/tests/lib/host-body.sh"
+. "$ROOT/tests/lib/bang-prefixes.sh"
 rs_tmpdir
 unset REMOTE_SESSION_MODEL; export REMOTE_SESSION_HOST=no-such-host.invalid XDG_CONFIG_HOME=$t/xdg
 rs() { out=$("$RS" "$@" 2>&1); rc=$?; }
@@ -36,9 +36,7 @@ rs start n d --mode default --cli codex "$breakout"
 [ "$rc" = 64 ] && grep -q 'Codex prompt may not hold control characters' <<<"$out" && ok "start --cli codex keeps its own check" || bad "start codex breakout: exit $rc: $out"
 
 echo "== the host's paste_safe() refuses it too (5), and passes plain text"
-remote=$(rs_host_text "$ROOT")
-psfn=$(awk '/^paste_safe\(\) \{/ { on = 1 } on { print } on && /; \}$/ { exit }' <<<"$remote")
-[ -n "$psfn" ] || { echo "couldn't read paste_safe() from $ROOT/lib"; exit 2; }
+psfn=$(cat "$ROOT/lib/host-2-screen.sh")
 # hostcheck <locale> <text>: paste_safe with fail() faked as the host's; prints what it said and its exit status
 hostcheck() {
   LC_ALL=$1 PSFN=$psfn bash -c 'fail() { echo "remote-session: $*"; exit 5; }
@@ -58,5 +56,30 @@ for txt in '/compact' 'ok! then run !this'; do
 done
 r=$(hostcheck C "")
 [ "$r" = "rc 0" ] && ok "an empty prompt (a start with none) passes" || bad "host empty: $r"
+
+# Call plain_text directly: allowed controls must return without reaching a host.
+callercheck() (
+  export LC_ALL=$1
+  . "$ROOT/lib/caller-1-helpers.sh"
+  die() { echo "remote-session: $*"; exit 64; }
+  plain_text "$2" 'the message'
+)
+for loc in "${bang_locales[@]}"; do
+  for lead in "${bang_prefixes[@]}"; do
+    label="$(printf %q "$lead")! under $loc"
+    rc=0; r=$(callercheck "$loc" "$lead!id") || rc=$?
+    [ "$rc" = 64 ] && [ "$r" = 'remote-session: the message may not start with "!": Claude Code runs a line that starts with ! as a shell command on the host' ] \
+      && ok "caller refuses $label" || bad "caller $label: exit $rc: $r"
+    r=$(hostcheck "$loc" "$lead!id")
+    [ "$r" = $'remote-session: the message starts with "!", which Claude Code runs as a shell command; nothing was typed\nrc 5' ] \
+      && ok "host refuses $label" || bad "host $label: $r"
+  done
+  for txt in $'\xef\xbb\xbfhello!' $'\xef\xbb\xbf/compact' 'ok! then run !this' ''; do
+    rc=0; r=$(callercheck "$loc" "$txt") || rc=$?
+    [ "$rc" = 0 ] && ok "caller accepts $(printf %q "$txt") under $loc" || bad "caller control: exit $rc: $r"
+    r=$(hostcheck "$loc" "$txt")
+    [ "$r" = 'rc 0' ] && ok "host accepts $(printf %q "$txt") under $loc" || bad "host control: $r"
+  done
+done
 
 rs_summary

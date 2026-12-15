@@ -1,5 +1,14 @@
 # remote-session changelog
 
+## 0.5.41 (2026-12-14)
+
+### Fixes
+
+- `start --cli codex --no-tools` no longer fails when a short-lived Codex startup process exits during its process check. A live process it can't read, or a running tool process, still stops the start.
+- `start` with `HOME` unset now exits 1 and prints its `start-left` line on macOS's bash 3.2, where it exited 0. From pull request #14.
+- `cloud` now refuses a listed repository when the `never-github` list starts with a byte order mark, uses CR-only line endings, or has a no-break space around an entry. Each of these let a listed repo through.
+- `start` and `send` now refuse text whose first visible character is `!` after invisible characters, such as a byte order mark or a zero-width space, the same way as a plain leading `!`. Such text was left as a draft in the prompt box.
+
 ## 0.5.40 (2026-12-14)
 
 ### Fixes

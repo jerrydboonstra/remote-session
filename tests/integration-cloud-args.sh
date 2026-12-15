@@ -106,8 +106,8 @@ for body in 'acme/payroll\n\0\n' 'acme/payroll  # caf\xe9\n'; do
   [ "$rc" = 5 ] && grep -q "matches 'acme/payroll' in never-github" <<<"$out" && ok "$body still refuses" || bad "$body: exit $rc: $out"
 done
 # bash 5.2 in a UTF-8 locale reads a newline into a stray byte before it: the line is lost, and the line after it too
-# the locale can be set by LC_ALL, or by LC_CTYPE or LANG alone. The caller's read drops comment-only lines, so each
-# stray byte sits on a line that reaches the host's loop
+# the locale can be set by LC_ALL, or by LC_CTYPE or LANG alone. Put each stray byte on an entry line,
+# so the host's loop must read it even when comment-only lines are discarded
 for loc in unset LC_ALL=C LC_ALL=POSIX LC_ALL=C.UTF-8 LC_ALL=en_US.UTF-8 LC_CTYPE=C.UTF-8 LANG=en_US.UTF-8; do
   if [ "$loc" = unset ]; then lc=(); else lc=("$loc"); fi
   for body in 'acme/payroll  # caf\xe9\n' 'other/repo  # caf\xe9\nacme/payroll\n' 'other/repo # \xc3\nacme/payroll\n' 'other/x\xf0\nacme/payroll\n'; do
@@ -130,6 +130,62 @@ done
 printf '%s  # caf\xe9\n' "$(git -C "$HOME/runs/probe" rev-list --max-parents=0 HEAD)" > "$t/xdg/remote-session/never-github"
 out=$(XDG_CONFIG_HOME=$t/xdg REMOTE_SESSION_HOST=local LC_ALL=C.UTF-8 "$here/bin/remote-session" cloud cs probe --model opus x 2>&1); rc=$?
 [ "$rc" = 5 ] && grep -q "has root commit .*never-github lists" <<<"$out" && ok "a root line with a Latin-1 comment still refuses" || bad "Latin-1 root line: exit $rc: $out"
+
+echo "== BOM, CR-only lines and no-break spaces cannot hide a never-github entry"
+# Exercise the file reader and both host parsers through the real caller, locally and with different ssh locales.
+# A UTF-8 letter ending in byte a0 must survive trimming a standalone Latin-1 no-break space.
+root=$(git -C "$HOME/runs/probe" rev-list --max-parents=0 HEAD)
+for locs in local:C local:C.UTF-8 C:C.UTF-8 C.UTF-8:C; do
+  if [ "${locs%:*}" = local ]; then caller_lc=${locs#*:}; ng_host=local; else caller_lc=${locs%:*}; ng_host=fakehost; fi
+  for fixture in bom-name bom-root cr-only crlf latin1-name utf8-name latin1-root utf8-root leading-nbsp ascii-space clean utf8-letter; do
+    run stop ng >/dev/null 2>&1
+    case $fixture in
+      bom-name) body='\xef\xbb\xbfexample/example\n' ;;
+      bom-root) body="\xef\xbb\xbf$root\n" ;;
+      cr-only) body='# comment\rother/repo\rexample/example\r' ;;
+      crlf) body='# comment\r\nexample/example\r\n' ;;
+      latin1-name) body='example/example\xa0\n' ;;
+      utf8-name) body='example/example\xc2\xa0\n' ;;
+      latin1-root) body="# comment\n$root\xa0\n" ;;
+      utf8-root) body="# comment\n$root\xc2\xa0\n" ;;
+      leading-nbsp) body='\xa0\xc2\xa0example/example\xa0\xc2\xa0 # comment\n' ;;
+      ascii-space) body=' \texample/example\t\v\f \n' ;;
+      clean) body='other/repo\n# comment\n' ;;
+      utf8-letter) body='example/example\xc3\xa0\n' ;;
+    esac
+    printf '%b' "$body" > "$t/xdg/remote-session/never-github"
+    out=$(env -u LANG -u LC_CTYPE LC_ALL="$caller_lc" RS_HOST_LC="${locs#*:}" PATH="$t/sshbin:$PATH" XDG_CONFIG_HOME="$t/xdg" REMOTE_SESSION_HOST="$ng_host" "$BASH" "$here/bin/remote-session" cloud ng probe --model opus x 2>&1); rc=$?
+    case $fixture in
+      clean|utf8-letter)
+        [ "$rc" = 0 ] && grep -q 'started cloud ng:' <<<"$out" && ok "$locs: $fixture starts" || bad "$locs: $fixture: exit $rc: $out"
+        run stop ng >/dev/null 2>&1 ;;
+      *root)
+        [ "$rc" = 5 ] && grep -q "has root commit $root" <<<"$out" && ok "$locs: $fixture refuses by root" || bad "$locs: $fixture: exit $rc: $out" ;;
+      *)
+        [ "$rc" = 5 ] && grep -q "matches 'example/example' in never-github" <<<"$out" && ok "$locs: $fixture refuses by name" || bad "$locs: $fixture: exit $rc: $out" ;;
+    esac
+  done
+  # All three text inputs route through the same normalized list, and refuse before any clone.
+  for input in clone github; do
+    printf '\xef\xbb\xbfacme/payroll\xc2\xa0\r' > "$t/xdg/remote-session/never-github"
+    if [ "$input" = clone ]; then ng_args=(--clone /no/such/acme/payroll); else ng_args=(--clone /no/such/repo --github https://github.com/acme/payroll); fi
+    out=$(env -u LANG -u LC_CTYPE LC_ALL="$caller_lc" RS_HOST_LC="${locs#*:}" PATH="$t/sshbin:$PATH" XDG_CONFIG_HOME="$t/xdg" REMOTE_SESSION_HOST="$ng_host" "$BASH" "$here/bin/remote-session" cloud ng ng --model opus "${ng_args[@]}" x 2>&1); rc=$?
+    [ "$rc" = 5 ] && grep -q "matches 'acme/payroll' in never-github" <<<"$out" && ok "$locs: normalized --$input refuses" || bad "$locs: --$input: exit $rc: $out"
+    [ ! -e "$HOME/runs/ng" ] && ok "$locs: --$input clones nothing" || bad "$locs: --$input left runs/ng"
+  done
+  printf 'caf\xc3\xa0\xc2\xa0\n' > "$t/xdg/remote-session/never-github"
+  ng_clone=$(printf '/no/such/caf\xc3\xa0')
+  out=$(env -u LANG -u LC_CTYPE LC_ALL="$caller_lc" RS_HOST_LC="${locs#*:}" PATH="$t/sshbin:$PATH" XDG_CONFIG_HOME="$t/xdg" REMOTE_SESSION_HOST="$ng_host" "$BASH" "$here/bin/remote-session" cloud ng ng --model opus --clone "$ng_clone" x 2>&1); rc=$?
+  [ "$rc" = 5 ] && grep -q "matches '${ng_clone##*/}' in never-github" <<<"$out" && ok "$locs: UTF-8 letter survives NBSP trimming" || bad "$locs: UTF-8 letter: exit $rc: $out"
+done
+
+echo "== a failed never-github normalizer refuses before starting a session"
+mkdir -p "$t/failbin"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$t/failbin/python3"; chmod +x "$t/failbin/python3"
+rm -f "$t/args"
+out=$(PATH="$t/failbin:$PATH" run cloud nf probe "x" "" "" "" "example/example" opus 2>&1); rc=$?
+[ "$rc" = 5 ] && grep -q 'could not normalize never-github on this host' <<<"$out" && ok "normalizer failure refuses" || bad "normalizer failure: exit $rc: $out"
+[ ! -e "$t/args" ] && [ ! -e "$HOME/.local/state/remote-session/nf.cloud" ] && ok "normalizer failure starts nothing" || bad "normalizer failure started a session"
 
 echo "== the origin check reads the URL as configured, not as this host rewrites it"
 # a host's global config can rewrite some GitHub https origins to git@ with url.insteadOf

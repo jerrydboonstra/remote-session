@@ -66,13 +66,23 @@ except OSError:
 ' "$1" 2>/dev/null )
 }
 text_arg() { if [ "${1:-}" = - ]; then cat; else printf '%s' "${1:-}"; fi; }
+# bang_first <text>: the first visible character is ! after whitespace, controls and the listed Unicode marks.
+# Read bytes under C so locale cannot change the check. Keep this list in step with its twin in lib/host-2-screen.sh.
+bang_first() ( LC_ALL=C; t=$1
+  while :; do
+    was=$t; t=${t#"${t%%[![:space:][:cntrl:]]*}"}
+    for u in $'\xc2\x85' $'\xc2\xa0' $'\xe1\x9a\x80' $'\xe1\xa0\x8e' $'\xe2\x80'{$'\x80',$'\x81',$'\x82',$'\x83',$'\x84',$'\x85',$'\x86',$'\x87',$'\x88',$'\x89',$'\x8a',$'\x8b',$'\x8c',$'\x8d',$'\x8e',$'\x8f',$'\xa8',$'\xa9',$'\xaf'} \
+      $'\xe2\x81\x9f' $'\xe2\x81\xa0' $'\xe3\x80\x80' $'\xef\xbb\xbf'; do t=${t#"$u"}; done
+    [ "$t" != "$was" ] || break
+  done
+  [[ $t == !* ]] )
 # plain_text <text> <what>: text pasted into Claude's prompt box doesn't start with "!" and holds no control character but
 # newline, tab and CR. A box that starts with "!" is Claude Code's shell mode, so the Enter after the paste would run the
 # rest as a shell command on the host; an escape could end the bracketed paste early (ESC [201~) and type the rest as keys.
 # A "/" stays allowed: slash commands are sent on purpose. Codex text has its own, stricter check
 plain_text() {
   local c=${1//$'\n'/}; c=${c//$'\t'/}; c=${c//$'\r'/}
-  [[ ${1#"${1%%[![:space:]]*}"} != !* ]] || die "$2 may not start with \"!\": Claude Code runs a line that starts with ! as a shell command on the host"
+  ! bang_first "$1" || die "$2 may not start with \"!\": Claude Code runs a line that starts with ! as a shell command on the host"
   [[ $c != *[[:cntrl:]]* ]] || die "$2 may not hold control characters other than newline, tab and carriage return (an escape could end the paste early and type the rest as keys)"
 }
 # here_first <name>: a command about an existing session looks for it on this machine first, when only the host file
