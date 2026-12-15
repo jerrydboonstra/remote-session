@@ -124,7 +124,7 @@ print(json.dumps(d))'
       [ "$mode" != plan ] || { [ -z "$adirs" ] || die "--add-dir is not supported with --mode plan"; [ -z "$network" ] || die "--network is not supported with --mode plan"; }
       case $prompt in /*|!*) die "Codex prompt may not start with / or !" ;; esac
       ! bang_first "$prompt" || die "Codex prompt may not start with / or !"
-      clean=${prompt//$'\n'/}; clean=${clean//$'\t'/}
+      clean=$(printf %s "$prompt" | LC_ALL=C tr -d '\n\t')   # tr: see plain_text
       [[ $clean != *[[:cntrl:]]* ]] || die "Codex prompt may not hold control characters other than newline and tab"
     else plain_text "$prompt" "the prompt"
     fi
