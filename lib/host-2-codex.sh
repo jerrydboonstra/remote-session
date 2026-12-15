@@ -295,7 +295,8 @@ codex_snapshot() {
   [ -n "$roots" ] || return 1
   snapshot=$(LC_ALL=C TZ=UTC ps -A -o pid= -o ppid= -o lstart= -o comm= 2>/dev/null) || return 1
   # debt: repeated parent scans can be quadratic in a long chain; bounded by the host process table. Upgrade to a child queue.
-  awk -v roots="$roots" '
+  # roots on one line: macOS awk refuses a -v value that holds a newline, and a window with two panes gives two pids
+  awk -v roots="${roots//$'\n'/ }" '
     { parent[$1]=$2; stamp[$1]=$3 " " $4 " " $5 " " $6 " " $7
       row=$0; for(i=1;i<=7;i++) sub(/^[[:space:]]*[^[:space:]]+[[:space:]]*/, "", row)
       gsub(/[[:cntrl:]]/, "?", row); command[$1]=row }
