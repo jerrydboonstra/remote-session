@@ -20,6 +20,48 @@ out=$(codex_tools_process_check 2>&1); rc=$?
 process='/usr/bin/codex -C /tmp/project-no-mcp -c mcp_servers.alpha.enabled=false'
 out=$(codex_tools_process_check 2>&1); rc=$?
 [ "$rc" = 0 ] && ok 'Codex argv is not mistaken for an MCP process' || bad "Codex process: $out"
+# Each detail read advances the fake table, so the race never depends on timing.
+for detail in failed empty; do
+  for table in gone present reparented unreadable empty malformed tool; do
+    rm -f "$t/process-read"
+    out=$(
+      codex_processes() {
+        if [ ! -e "$t/process-read" ]; then printf '111\n222\n333\n'; return; fi
+        case $table in
+          gone|reparented|tool) printf '111\n333\n' ;;
+          present) printf '111\n222\n333\n' ;;
+          unreadable) return 1 ;;
+          empty) return 0 ;;
+          malformed) echo unknown ;;
+        esac
+      }
+      ps() {
+        if [ "$1" = -A ]; then
+          case $table in
+            gone|tool) printf '  111\n 1222\n333 \n' ;;
+            present|reparented) printf ' 111\n 222 \n333\n' ;;
+            unreadable) return 1 ;;
+            empty) return 0 ;;
+            malformed) echo unknown ;;
+          esac
+          return
+        fi
+        case $2 in
+          222) : > "$t/process-read"; [ "$detail" != failed ]; return ;;
+          333) if [ "$table" = tool ]; then echo '/usr/bin/node /opt/tools/node_repl.js'; return; fi ;;
+        esac
+        echo '/usr/bin/codex'
+      }
+      codex_tools_process_check
+    ); rc=$?
+    case $table in
+      gone) [ "$rc" = 0 ] && [ -z "$out" ] && ok "exited process skipped after $detail detail read" || bad "exited process refused after $detail detail read: $rc: $out" ;;
+      present|reparented) [ "$rc" = 1 ] && [ "$out" = 'tool process 222 could not be read' ] && ok "$table live unreadable process named after $detail detail read" || bad "$table live unreadable process after $detail detail read: $rc: $out" ;;
+      tool) [ "$rc" = 1 ] && [[ $out == 'tool process 333 is still on or unreadable:'* ]] && ok "tool after exited process refused after $detail detail read" || bad "tool after exited process after $detail detail read: $rc: $out" ;;
+      *) [ "$rc" = 1 ] && [ -n "$out" ] && ok "$table snapshot refuses after $detail detail read" || bad "$table snapshot passed after $detail detail read: $rc: $out" ;;
+    esac
+  done
+done
 # A plugin's server leaves the listing once plugins are off; the process check must still know its command.
 prepared=$(
   fail() { echo "FAIL: $*"; exit 5; }

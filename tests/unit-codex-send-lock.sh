@@ -5,6 +5,7 @@ set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 rs_tmpdir
 scenario() (
+  . "$root/lib/host-2-screen.sh"
   . "$root/lib/host-2-codex.sh"
   mode=$1
   message=hello
@@ -103,4 +104,30 @@ for mode in success lost moving-idle draft-approval draft-approval-prefix real-a
     ! grep -qE '^(paste|Enter)$' "$actions" 2>/dev/null && ok "$mode: nothing typed" || bad "$mode typed"
   fi
 done
+# Call the host directly: CLI send's plain_text check must not mask this guard.
+. "$root/tests/lib/bang-prefixes.sh"
+sendcheck() (
+  export LC_ALL=$1
+  . "$root/lib/host-2-screen.sh"
+  . "$root/lib/host-2-codex.sh"
+  type_lock() { echo 'reached typing lock'; exit 42; }
+  codex_send demo "$2"
+)
+for loc in "${bang_locales[@]}"; do
+  for lead in "${bang_prefixes[@]}"; do
+    rc=0; out=$(sendcheck "$loc" "$lead!id" 2>&1) || rc=$?
+    [ "$rc" = 64 ] && [ "$out" = 'remote-session: Codex send requires plain text, without a leading / or ! or control characters other than newline and tab' ] \
+      && ok "host Codex refuses $(printf %q "$lead")! under $loc before locking" || bad "host Codex prefix: exit $rc: $out"
+  done
+  for message in 'hello!' $'\xef\xbb\xbfhello!' ' hello!' $'line one\n\tline two!'; do
+    rc=0; out=$(sendcheck "$loc" "$message" 2>&1) || rc=$?
+    [ "$rc" = 42 ] && [ "$out" = 'reached typing lock' ] \
+      && ok "host Codex accepts $(printf %q "$message") under $loc" || bad "host Codex control: exit $rc: $out"
+  done
+  for message in '' '   ' '/help' $'a\rb'; do
+    rc=0; out=$(sendcheck "$loc" "$message" 2>&1) || rc=$?
+    [ "$rc" = 64 ] && ok "host Codex keeps existing refusal $(printf %q "$message") under $loc" || bad "host Codex old refusal: exit $rc: $out"
+  done
+done
+
 rs_summary

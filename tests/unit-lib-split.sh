@@ -24,6 +24,10 @@ echo "== every file in bin/ and lib/ is under 45,000 bytes"
 got=$(rs_oversize "$src")
 [ -z "$got" ] && ok "none reaches 45,000" || bad "over the limit: $got"
 
+echo "== host-3-commands.sh keeps room for the next change: at most 40,000 bytes"
+n=$(wc -c < "$src/lib/host-3-commands.sh" | tr -d ' ')
+[ "$n" -le 40000 ] && ok "host-3-commands.sh is $n bytes" || bad "host-3-commands.sh is $n bytes, over 40,000"
+
 echo "== the caller's side is in lib/caller-*.sh"
 n=$(ls "$src"/lib/caller-*.sh 2>/dev/null | wc -l | tr -d ' ')
 [ "$n" -ge 2 ] && ok "$n caller files" || bad "lib/ holds $n caller files, want 2 or more"

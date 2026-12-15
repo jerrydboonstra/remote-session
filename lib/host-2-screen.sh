@@ -152,10 +152,20 @@ exit_claude() {
   put /exit; sleep 0.3; tm send-keys -t "=$S:" Enter
   type_unlock
 }
+# bang_first <text>: the first visible character is ! after whitespace, controls and the listed Unicode marks.
+# Read bytes under C so locale cannot change the check. Keep this list in step with its twin in lib/caller-1-helpers.sh.
+bang_first() ( LC_ALL=C; t=$1
+  while :; do
+    was=$t; t=${t#"${t%%[![:space:][:cntrl:]]*}"}
+    for u in $'\xc2\x85' $'\xc2\xa0' $'\xe1\x9a\x80' $'\xe1\xa0\x8e' $'\xe2\x80'{$'\x80',$'\x81',$'\x82',$'\x83',$'\x84',$'\x85',$'\x86',$'\x87',$'\x88',$'\x89',$'\x8a',$'\x8b',$'\x8c',$'\x8d',$'\x8e',$'\x8f',$'\xa8',$'\xa9',$'\xaf'} \
+      $'\xe2\x81\x9f' $'\xe2\x81\xa0' $'\xe3\x80\x80' $'\xef\xbb\xbf'; do t=${t#"$u"}; done
+    [ "$t" != "$was" ] || break
+  done
+  [[ $t == !* ]] )
 # paste_safe <text> <what>: the host's own check of text bound for Claude's prompt box (the caller refuses it first, with 64):
 # no leading "!" (shell mode: the Enter would run it on the host) and no control character but newline, tab and CR
 paste_safe() { local c=${1//$'\n'/}; c=${c//$'\t'/}; c=${c//$'\r'/}
-  [[ ${1#"${1%%[![:space:]]*}"} != !* ]] || fail "$2 starts with \"!\", which Claude Code runs as a shell command; nothing was typed"
+  ! bang_first "$1" || fail "$2 starts with \"!\", which Claude Code runs as a shell command; nothing was typed"
   [[ $c != *[[:cntrl:]]* ]] || fail "$2 holds a control character other than newline, tab and carriage return; nothing was typed"; }
 # unpushed <dir>: a commit in <dir> that no remote branch has, from HEAD or from its reflog, which clean's `git worktree remove`
 # deletes (a commit a detached HEAD moved off is only there). Prints nothing when there is none; fails when git can't tell.

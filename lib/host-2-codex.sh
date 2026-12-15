@@ -195,13 +195,20 @@ codex_tools_prepare() {
 
 # Inspect only descendants of this session. Diagnostics contain a server name or PID, never a process command line.
 codex_tools_process_check() {
-  local pids pid args result
+  local pids pid args result again
   pids=$(codex_processes) || { echo 'tool process tree could not be read'; return 1; }
   [ -n "$pids" ] || { echo 'tool process tree could not be read'; return 1; }
   while IFS= read -r pid; do
     [[ $pid =~ ^[0-9]+$ ]] || { echo 'tool process tree could not be read'; return 1; }
-    args=$(ps -p "$pid" -o args= 2>/dev/null) || { echo "tool process $pid could not be read"; return 1; }
-    [ -n "$args" ] || { echo "tool process $pid could not be read"; return 1; }
+    if ! args=$(ps -p "$pid" -o args= 2>/dev/null) || [ -z "$args" ]; then
+      again=$(ps -A -o pid= 2>/dev/null) || { echo 'tool process tree could not be read'; return 1; }
+      if [ -z "$again" ] || grep -qvE '^[[:blank:]]*[0-9]+[[:blank:]]*$' <<<"$again"; then
+        echo 'tool process tree could not be read'; return 1
+      fi
+      # A live child can be reparented out of the session tree; check the whole host before skipping it.
+      if ! grep -qE "^[[:blank:]]*$pid[[:blank:]]*$" <<<"$again"; then continue; fi
+      echo "tool process $pid could not be read"; return 1
+    fi
     result=$(printf '%s\0%s' "$CODEX_TOOL_SERVERS" "$args" | python3 -I -c '
 import json, os, re, shlex, sys
 try:
@@ -666,7 +673,7 @@ codex_send() {
   local n=$1 prompt=$2 first blanks clean kind body count rc=0 baseline size
   blanks=${prompt%%[![:space:]]*}; first=${prompt#"$blanks"}
   clean=${prompt//$'\n'/}; clean=${clean//$'\t'/}
-  if [ -z "$first" ] || [[ $first = /* || $first = !* || $clean == *[[:cntrl:]]* ]]; then
+  if [ -z "$first" ] || bang_first "$prompt" || [[ $first = /* || $clean == *[[:cntrl:]]* ]]; then
     echo 'remote-session: Codex send requires plain text, without a leading / or ! or control characters other than newline and tab' >&2
     exit 64
   fi
