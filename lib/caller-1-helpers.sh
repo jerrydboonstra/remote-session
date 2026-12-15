@@ -81,7 +81,8 @@ bang_first() ( LC_ALL=C; t=$1
 # rest as a shell command on the host; an escape could end the bracketed paste early (ESC [201~) and type the rest as keys.
 # A "/" stays allowed: slash commands are sent on purpose. Codex text has its own, stricter check
 plain_text() {
-  local c=${1//$'\n'/}; c=${c//$'\t'/}; c=${c//$'\r'/}
+  # tr, not ${1//$'\n'/}: bash 3.2 (a Mac's) takes minutes over that on a long text with many lines
+  local c; c=$(printf %s "$1" | LC_ALL=C tr -d '\n\t\r')
   ! bang_first "$1" || die "$2 may not start with \"!\": Claude Code runs a line that starts with ! as a shell command on the host"
   [[ $c != *[[:cntrl:]]* ]] || die "$2 may not hold control characters other than newline, tab and carriage return (an escape could end the paste early and type the rest as keys)"
 }

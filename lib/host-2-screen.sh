@@ -164,7 +164,8 @@ bang_first() ( LC_ALL=C; t=$1
   [[ $t == !* ]] )
 # paste_safe <text> <what>: the host's own check of text bound for Claude's prompt box (the caller refuses it first, with 64):
 # no leading "!" (shell mode: the Enter would run it on the host) and no control character but newline, tab and CR
-paste_safe() { local c=${1//$'\n'/}; c=${c//$'\t'/}; c=${c//$'\r'/}
+# tr, not ${1//$'\n'/}: bash 3.2 (a Mac host's) takes minutes over that on a long text with many lines
+paste_safe() { local c; c=$(printf %s "$1" | LC_ALL=C tr -d '\n\t\r')
   ! bang_first "$1" || fail "$2 starts with \"!\", which Claude Code runs as a shell command; nothing was typed"
   [[ $c != *[[:cntrl:]]* ]] || fail "$2 holds a control character other than newline, tab and carriage return; nothing was typed"; }
 # unpushed <dir>: a commit in <dir> that no remote branch has, from HEAD or from its reflog, which clean's `git worktree remove`
