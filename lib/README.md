@@ -13,6 +13,8 @@ The parts of `bin/remote-session`, which finds this folder by resolving its own 
 
 **Cloud command:** `host-2-cloud.sh` holds `rs_cloud_cmd`, the host half of `cloud`; the `cloud)` branch in `host-3-commands.sh` calls it.
 
+**Login command:** `host-2-cloud.sh` also holds `rs_login_cmd`, the host half of `login`; the `login)` branch in `host-3-commands.sh` calls it.
+
 **Codex adapter:** `host-2-codex.sh` holds definitions for opt-in argument checks, launch-only trust, visible-screen matching, initial and follow-up prompt delivery, tmux session marking, checked session termination and survivor reporting. Start and send share the typing loop; send holds one lock through its state check, paste and confirmation. Claude's `launch_flags` stays in `host-0-mod.sh`.
 
 Every file in `bin/` and `lib/` stays under 45,000 bytes, so a tool that reads 50 KB of a file reads it whole: `tests/unit-lib-split.sh` fails when one reaches 45,000. Bash 3.2 compatible, as the entry is.

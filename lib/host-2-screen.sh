@@ -182,7 +182,8 @@ unpushed() { local rl; rl=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null
 put() {
   [ -n "$TLOCK" ] || fail "put without the typing lock"
   printf '%s' "$1" | tm load-buffer -b "$S" - || fail "tmux couldn't take the text into a buffer"
-  tm paste-buffer -p -d -b "$S" -t "${PT:-=$S:}" || fail "tmux couldn't paste the text into $S"
+  # -d drops the buffer after a paste that worked; a paste that failed leaves it, so it is deleted here, whatever the text was
+  tm paste-buffer -p -d -b "$S" -t "${PT:-=$S:}" || { tm delete-buffer -b "$S" >/dev/null 2>&1; fail "tmux couldn't paste the text into $S"; }
 }
 # box_is <text>: the prompt box holds exactly that text. Compared as the pane wraps it, so without whitespace, and
 # without the hint Claude shows while a message is queued.

@@ -249,6 +249,17 @@ print(json.dumps(d))'
     if [ -e "$ng" ] || [ -L "$ng" ]; then never=$(cat "$ng" 2>/dev/null) || ngrc=$?; [ "$ngrc" = 0 ] && [ -f "$ng" ] ||
       { echo "remote-session: can't read $ng, the list of repos that never go to GitHub; fix or remove it" >&2; exit 5; }; fi
     remote cloud "$name" "$dir" "$prompt" "$clone" "$github" "$label" "$never" "$model" ;;
+  login)
+    # login <name> <provider>: start the provider's own sign-in; login <name> --paste: one line from stdin, typed into that pane
+    # (it rides in the body remote() sends, never in an argument); login <name> --check: status, then closes the pane
+    [ $# -eq 2 ] || usage; name=$1; namecheck name "$name" 5
+    case $2 in
+      claude|codex) remote login "$name" start "$2" ;;
+      --check) remote login "$name" check ;;
+      --paste) IFS= read -r line || true; [ -n "$line" ] || die "nothing to paste: --paste reads one line from stdin"
+        plain_text "$line" "the pasted line"; remote login "$name" paste "" "$line" ;;
+      *) usage ;;
+    esac ;;
   list)   remote list ;;
   reload)
     all="" name="" socks="" nodef=""

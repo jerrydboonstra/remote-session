@@ -9,6 +9,7 @@ Entry: `${CLAUDE_PLUGIN_ROOT}/bin/remote-session`, on PATH while enabled. For Co
 
 ```
 remote-session preflight [--cli claude|codex] [--model M] [--home DIR]
+remote-session login <name> claude|codex   sign a provider in on the host; then --paste (Claude only, the code on stdin) and --check
 remote-session start <name> <dir> --mode P|--permission-mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
   [--plugin-dir PATH]... [--secret SCOPE]... [--cli claude|codex] [--effort E] [--add-dir PATH]... [--network] [--no-tools]
 remote-session send <name> <text> | -

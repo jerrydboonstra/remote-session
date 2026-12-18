@@ -1,5 +1,11 @@
 # remote-session changelog
 
+## 0.5.43 (2026-12-18)
+
+### New
+
+- `login <name> claude|codex` starts a provider's own sign-in on the host and prints its address (and Codex's code). `--paste` types Claude's code in from stdin without keeping it, and `--check` says whether the sign-in worked.
+
 ## 0.5.42 (2026-12-18)
 
 ### Fixes

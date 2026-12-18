@@ -327,6 +327,8 @@ PY
   if [ -n "$prompt" ]; then QUEUED=""; paste_prompt "$prompt" retry; say "sent the prompt"; fi ;;
 cloud)
   rs_cloud_cmd "$@" ;;
+login)
+  rs_login_cmd "$@"; exit $? ;;
 send)
   sess "$1"; text=$2
   paste_safe "$text" "the message"
