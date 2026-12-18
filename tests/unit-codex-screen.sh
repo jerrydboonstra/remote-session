@@ -40,6 +40,19 @@ for ver in 0.169.0 0.174.0; do
   done
 done
 check "$root/tests/fixtures-codex/update-0.160.0.screen" update
+retirement="$root/tests/fixtures-codex/model-retirement-0.177.4.screen"
+check "$retirement" model-retirement
+# Exercise the generic confirmation footer with the same two choices.
+sed 's/^  enter\/esc confirm .*$/  Press enter to confirm or esc to cancel/' "$retirement" > "$t/model-retirement-menu.screen"
+check "$t/model-retirement-menu.screen" model-retirement
+sed -e 's/^› 1\./  1./' -e 's/^  2\./› 2./' "$retirement" > "$t/model-retirement-second-choice.screen"
+check "$t/model-retirement-second-choice.screen" model-retirement
+# A real approval can quote the notice in its details.
+{
+  sed '$d' "$retirement"
+  printf '\n%s\n' '› 1. Yes, proceed' '  2. No, cancel' '  Press enter to confirm or esc to cancel'
+} > "$t/approval-quoting-model-retirement.screen"
+check "$t/approval-quoting-model-retirement.screen" approval
 # Hand-made from the footer shape observed in rs-codex-probe-2, step 5; not a real capture.
 check "$root/tests/fixtures-codex/hand-made-footer.screen" busy
 # Hand-made: wrapped status and a composer quoting all misleading markers, on a normal screen.

@@ -94,6 +94,8 @@ if kind in ("hooks", "trust", "login"):
     draw(capture(kind))
 elif kind == "update":
     draw((fixtures / "update-0.160.0.screen").read_text())
+elif kind == "model-retirement":
+    draw((fixtures / "model-retirement-0.177.4.screen").read_text())
 elif kind in ("unknown", "hup"):
     draw("Unknown Codex startup screen\n")  # Hand-made: unavailable screen/error.
 else:

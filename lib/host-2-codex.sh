@@ -504,6 +504,11 @@ codex_screen() {
     { lines[NR]=$0; if ($0 ~ /^›/) mark=NR; if ($0 !~ /^[[:space:]]*$/) last=NR }
     END {
       all=""; for (i=1;i<=NR;i++) all=all "\n" lines[i]
+      # The selected choice identifies the current menu, even when an approval quotes an earlier notice.
+      first_choice = lines[mark] ~ /^› 2\. Use existing model[[:blank:]]*$/ ? mark-1 : mark
+      retirement = mark && all ~ / retires on / &&
+        lines[first_choice] ~ /^[[:blank:]]*(› )?1\. Try new model[[:blank:]]*$/ &&
+        lines[first_choice+1] ~ /^[[:blank:]]*(› )?2\. Use existing model[[:blank:]]*$/
       # A last-line key hint establishes a menu before status-like words in quoted commands can count.
       if (lines[last] ~ /[Pp]ress enter to confirm or esc to cancel|enter (confirm|continue) · esc (skip|cancel)/) {
         if (mode == "--composer" || mode == "--conversation") exit
@@ -511,6 +516,7 @@ codex_screen() {
         else if (all ~ /Trust this folder\?/) print "trust"
         else if (all ~ /Choose how you want to use Codex\./) print "login"
         else if (all ~ /Update available ·/ && lines[last] ~ /enter continue · esc skip/) print "update"
+        else if (retirement) print "model-retirement"
         else if (mark && lines[mark] ~ /^› [0-9]+\. / && lines[last] ~ /[Pp]ress enter to confirm or esc to cancel/) print "approval"
         else print "unknown"
         exit
@@ -558,6 +564,7 @@ codex_screen() {
       else if (all ~ /Trust this folder\?/) print "trust"
       else if (all ~ /Choose how you want to use Codex\./) print "login"
       else if (all ~ /Update available ·/ && lines[last] ~ /enter continue · esc skip/) print "update"
+      else if (retirement) print "model-retirement"
       else if (mark && lines[mark] ~ /^› [0-9]+\. / && lines[last] ~ /[Pp]ress enter to confirm or esc to cancel/) print "approval"
       else print "unknown"
     }'
@@ -584,6 +591,7 @@ codex_wait() {
           if [ -z "$update" ]; then tm send-keys -t "${PT:-=$S:}" Escape; update=1; fi ;;
         trust) fail "codex stopped at Trust this folder?; the one-launch trust was not taken" ;;
         login) fail "codex stopped at a login screen" ;;
+        model-retirement) fail "codex stopped at a model retirement notice. Pass --model or change the default model in Codex's configuration" ;;
       esac
     elif [ -n "$seen" ]; then fail "codex exited: $p"; fi
     now=$(date +%s)
@@ -665,15 +673,25 @@ codex_owned() {
 
 # A clipped draft can look like an approval: a confirmation hint anywhere in our input makes that proof ambiguous.
 codex_approval_safe() {
-  local message=${1//[[:space:]]/}
-  [[ $message == *[Pp]ressentertoconfirmoresctocancel* ]] && return 1
+  local message letters=ressentertoconfirmoresctocancel
+  message=$(printf %s "$1" | tr -d '[:space:]') || return 1
+  [[ $message == *[Pp]"$letters"* ]] && return 1
+  # If tr leaves multibyte whitespace, match the hint with Bash's locale rules.
+  if [[ $message == *[[:space:]]* ]]; then
+    local hint='[Pp]' remaining=$letters
+    while [ -n "$remaining" ]; do
+      hint+="[[:space:]]*${remaining:0:1}"
+      remaining=${remaining:1}
+    done
+    [[ $message =~ $hint ]] && return 1
+  fi
   return 0
 }
 
 codex_send() {
   local n=$1 prompt=$2 first blanks clean kind body count rc=0 baseline size
   blanks=${prompt%%[![:space:]]*}; first=${prompt#"$blanks"}
-  clean=${prompt//$'\n'/}; clean=${clean//$'\t'/}
+  clean=$(printf %s "$prompt" | LC_ALL=C tr -d '\n\t') || fail "$n: the Codex message could not be checked. Nothing was typed"
   if [ -z "$first" ] || bang_first "$prompt" || [[ $first = /* || $clean == *[[:cntrl:]]* ]]; then
     echo 'remote-session: Codex send requires plain text, without a leading / or ! or control characters other than newline and tab' >&2
     exit 64
