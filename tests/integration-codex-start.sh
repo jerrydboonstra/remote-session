@@ -103,6 +103,14 @@ if [ -f "$t/log/filedefault/argv" ]; then
   grep -q claude-file-default "$t/log/filedefault/argv" && bad 'Claude model file leaked' || ok 'Claude model file ignored'
 fi
 stopped filedefault
+
+echo model-retirement > "$t/how"
+rs start retired demo --cli codex --mode auto
+[ "$rc" = 5 ] && grep -qF "codex stopped at a model retirement notice. Pass --model or change the default model in Codex's configuration" <<<"$out" \
+  && [ "${out##*$'\n'}" = 'remote-session: start-left: none' ] && [ ! -s "$t/log/retired/keys" ] \
+  && [ ! -e "$state/retired.startfail" ] \
+  && ok 'model retirement stops startup and leaves the menu unanswered' || bad "model retirement: $rc: $out"
+
 for version in 0.169.0 0.174.0; do
   for screen in alternate normal; do
     # Normal-screen variants are hand-made drawings of alternate-screen capture bytes.
@@ -115,6 +123,10 @@ for version in 0.169.0 0.174.0; do
           [ "$kind" != hooks ] || { grep -q '/hooks' <<<"$out" && [ "$(cat "$t/log/demo/keys")" = 3 ] && ok 'hooks skipped without Enter' || bad "hooks keys/warning: $out"; }
           stopped demo ;;
         *) [ "$rc" = 5 ] && [ "${out##*$'\n'}" = 'remote-session: start-left: none' ] && ok "$kind fails cleanly" || bad "$kind: $rc: $out"
+          if [ "$kind" = unknown ]; then
+            grep -qF "codex showed an unknown screen; saved to $state/demo.startfail" <<<"$out" && [ -s "$state/demo.startfail" ] \
+              && ok "$version $screen unknown keeps the original diagnostic" || bad "unknown diagnostic: $out"
+          fi
           if [ "$kind" = exit ]; then
             grep -q 'codex exited' <<<"$out" && [ "$(( $(date +%s) - start ))" -lt 10 ] && ok 'instant exit fails promptly with output' || bad "instant exit: $out"
           fi ;;

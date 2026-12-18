@@ -21,6 +21,27 @@ esac
 exec "$real" "\$@"
 EOS
 chmod +x "$t/bin/tmux"
+# Emulate macOS awk's rejection of literal newlines in -v values on Linux too.
+printf '#!/usr/bin/env bash\nreal_awk=%q\n' "$(command -v awk)" > "$t/bin/awk"
+cat >> "$t/bin/awk" <<'SH'
+check_assignments() {
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      -v) shift; [ "$#" -gt 0 ] || break ;;
+      -v?*) ;;
+      *) shift; continue ;;
+    esac
+    if [[ $1 == *=*$'\n'* ]]; then
+      echo 'awk: newline in string' >&2
+      return 2
+    fi
+    shift
+  done
+}
+check_assignments "$@" || exit $?
+exec "$real_awk" "$@"
+SH
+chmod +x "$t/bin/awk"
 started demo
 mark=$(tmux show-option -v -t '=rs-demo:' @rs_cli 2>&1); mark_rc=$?
 [ "$mark_rc" = 0 ] && [ "$mark" = codex ] && ok 'kind lives in the tmux session' || bad "mark missing: $mark_rc: $(printf %q "$mark")"
@@ -37,15 +58,25 @@ rs idle demo --why
 rs screen demo
 [ "$rc" = 0 ] && grep -q 'Ask Codex to do anything' <<<"$out" && ok 'screen works' || bad "screen: $rc: $out"
 rs list
-grep -qx 'demo codex' <<<"$out" && ok 'list says codex' || bad "list: $out"
+[ "$rc" = 0 ] && grep -qx 'demo codex' <<<"$out" && ok 'one-pane list says codex with strict awk' || bad "one-pane list: $rc: $out"
 # The original pane may change; a second pane still contains Codex and the session mark stays decisive.
 tmux respawn-pane -k -t '=rs-demo:' 'sleep 600'
+echo send-ready > "$t/how"
 cmd="RS_EVENTS=$(printf %q "$state/other.events") $(printf %q "$t/bin/codex")"
-tmux split-window -d -t '=rs-demo:' "$cmd"
-rs_wait_file "$t/log/other/pid"
+split_pane=$(tmux split-window -d -P -F '#{pane_id}' -t '=rs-demo:' "$cmd") || bad 'could not split the Codex session'
+rs_wait_pane "$split_pane" 'Ask Codex to do anything'
+echo ready > "$t/how"
 rs list
-grep -qx 'demo codex' <<<"$out" && ok 'list finds Codex in any pane' || bad "split list: $out"
-stopped demo
+[ "$rc" = 0 ] && grep -qx 'demo codex' <<<"$out" && ok 'split list finds Codex in an inactive pane with strict awk' || bad "split list: $rc: $out"
+tmux select-pane -t "$split_pane" || bad 'could not select the Codex pane'
+rs idle demo
+[ "$rc" = 0 ] && [ "$out" = idle ] && ok 'split idle reads the Codex pane with strict awk' || bad "split idle: $rc: $out"
+rs send demo 'message to the split pane'
+[ "$rc" = 0 ] && [ -f "$t/log/other/message" ] && [ "$(cat "$t/log/other/message")" = 'message to the split pane' ] \
+  && ok 'split send delivers to the Codex pane with strict awk' || bad "split send: $rc: $out"
+rs stop demo
+[ "$rc" = 0 ] && grep -qF '(codex session ended)' <<<"$out" && ! grep -qF "couldn't check for processes left by demo" <<<"$out" \
+  && ! tmux has-session -t '=rs-demo' 2>/dev/null && ok 'split stop ends Codex with a readable snapshot under strict awk' || bad "split stop: $rc: $out"
 started idlequit
 tmux respawn-pane -k -t '=rs-idlequit:' 'sleep 600'
 rs idle idlequit --why

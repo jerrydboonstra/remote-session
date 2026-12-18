@@ -108,10 +108,18 @@ rs clear drafted --older-than 5
 echo "== Unicode draft counts are characters in the default and C locales"
 count_cases=(default C)
 # Prefer an additional real GNU wc case where available: its -m count depends on the locale.
+# On uutils wc, only C-gnu reproduces clear's locale-dependent count.
 count_wc=$(command -v gnuwc || command -v gwc || true)
 if [ -n "$count_wc" ]; then
   mkdir -p "$t/count-gnu"; ln -s "$count_wc" "$t/count-gnu/wc"
   count_cases+=(C-gnu)
+else
+  echo "  skip  C-gnu Unicode clear: neither gnuwc nor gwc is installed"
+fi > "$t/count-selection.log"
+cat "$t/count-selection.log"
+if [ -z "$count_wc" ]; then
+  grep -qF 'skip  C-gnu Unicode clear:' "$t/count-selection.log" \
+    || bad 'C-gnu Unicode clear was skipped without a visible message'
 fi
 for count_locale in "${count_cases[@]}"; do
   rs start unicode unicode --mode default --no-remote-control

@@ -1,5 +1,13 @@
 # remote-session changelog
 
+## 0.5.42 (2026-12-18)
+
+### Fixes
+
+- `idle`, `send` and `stop` now read the processes of a Codex session in a tmux window with several panes on macOS, so such a session shows as running. From pull request #24.
+- `send` and `start` now check a long text in seconds on macOS's bash 3.2, where the check was slow, and still stop before typing when the text fails a check. From pull request #26.
+- `start --cli codex` now stops with exit 5 at Codex's model retirement notice, says how to choose another model, and leaves the notice unanswered.
+
 ## 0.5.41 (2026-12-14)
 
 ### Fixes
