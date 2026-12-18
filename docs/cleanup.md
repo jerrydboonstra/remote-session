@@ -20,6 +20,7 @@ The [neckbeard report](neckbeard-report.md#what-it-adds) names the files that sh
 | `.caller-settings.XXXXXX` | the `--settings` JSON on its way into the session's settings (may hold your values) | gone before `start` ends; a `start` killed outright (`kill -9`, power loss) can leave one |
 | `<name>.pending` | text just sent, until the session takes it | removed |
 | `<name>.draft` | a fingerprint of unsent text in the prompt box | removed |
+| `<name>.provider` | which provider (claude or codex) a `login` pane signs in (the file is named for the pane, rs-login-NAME, so the `<name>` here is `rs-login-` and the name), for its `--check`; the code a person pastes is never kept | removed by `login <name> --check` |
 | `<name>.rc` | the last Remote Control switch | removed |
 | `typing` | a folder of locks, one per tmux server and session, each held while text is pasted into it | each lock goes once its text is sent; the folder stays |
 | `<name>.plain` | a mark for a `--tmux-name` session | removed |

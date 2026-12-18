@@ -1,5 +1,6 @@
-# The cloud command's host half: start a Claude Code cloud session from a checkout on the host. Called by the cloud) branch of
-# host-3-commands.sh with the host body's arguments; its variables are globals, which the EXIT trap it sets reads
+# The host half of two commands that reach a provider's own service: cloud, which starts a Claude Code cloud session from a checkout on the host,
+# and login (rs_login_cmd, after rs_cloud_cmd). Called by the cloud) and login) branches of host-3-commands.sh with the host body's arguments;
+# rs_cloud_cmd's variables are globals, which the EXIT trap it sets reads
 rs_cloud_cmd() {
   sess "$1"; dir=$2 prompt=$3 clone=$4 github=$5 label=${6:-$1} never=${7:-} model=${8:-}
   # always named by the caller: a cloud session must never run on the account's default model
@@ -88,4 +89,75 @@ sys.stdout.buffer.write("\n".join(entries).encode("utf-8", "surrogateescape"))
   [ -n "$url" ] && grep -q 'RS-EXIT=0' <<<"$p" || fail "no cloud session: $(grep -v '^[[:space:]]*$' <<<"$p" | tail -5 | tr '\n' ' ')"
   echo "${url##*/} $url $d" > "$CF"; cloned=""
   say "started cloud $1: $url"
+}
+# rs_login_cmd: the login command's host half: sign a provider's CLI in on this host, with the owner finishing the sign-in. Called by the
+# login) branch of host-3-commands.sh with the host body's arguments: <name> <action> [<provider>] [<line>]. The pane is the tmux
+# session rs-login-<name>, in the account's own home. The credential files are never read, copied or moved here, and the code
+# the owner pastes is typed into the pane and written nowhere: no file, no log, no events file
+rs_login_cmd() {
+  local name=$1 action=$2 prov=${3:-} line=${4:-} rec scr url code i end st
+  sess "login-$name"; rec=$STATE/$S.provider
+  case $action in
+    start)
+      case $prov in claude|codex) ;; *) fail "login takes claude or codex: '$prov'" ;; esac
+      tm has-session -t "=$S" 2>/dev/null && fail "$S is already running; finish it with 'login $name --check', which closes it"
+      mkdir -p "$STATE" || fail "couldn't make $STATE"
+      local c="claude auth login"; [ "$prov" = codex ] && c="codex login --device-auth"
+      # the login shell finds the provider's binary; the shell then waits, so a login that ends fast leaves its last words on the screen
+      tm new-session -d -s "$S" -x 200 -y 50 -c "$HOME" "${scrub}bash -lc $(printf %q "$c"); echo \"login exited: \$?\"; exec sleep 600" </dev/null >/dev/null 2>&1 ||
+        fail "couldn't make the tmux session $S"
+      # the session is the lock: the record is written only by the call that made it, so a loser of a race touches nothing of the winner's
+      printf '%s\n' "$prov" > "$rec" || { tm kill-session -t "=$S" >/dev/null 2>&1; fail "couldn't write $rec"; }
+      end=$((SECONDS + ${RS_LOGIN_WAIT:-45})); url="" code=""
+      while [ "$SECONDS" -lt "$end" ]; do
+        # -J joins a wrapped address into one line
+        scr=$(tm capture-pane -p -J -t "=$S:" 2>/dev/null) || break
+        url=$(grep -oE 'https?://[^[:space:]]+' <<<"$scr" | head -1)
+        code=$(grep -oE '(^|[[:space:]])[A-Z0-9]{4}-[A-Z0-9]{4,5}([[:space:]]|$)' <<<"$scr" | head -1 | tr -d '[:space:]')
+        if [ "$prov" = claude ]; then [ -n "$url" ] && grep -q 'Paste code here' <<<"$scr" && break
+        else [ -n "$url" ] && [ -n "$code" ] && break; fi
+        url="" code=""; sleep 0.5
+      done
+      if [ -z "$url" ]; then
+        scr=$(tm capture-pane -p -J -t "=$S:" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -15)
+        tm kill-session -t "=$S" >/dev/null 2>&1; rm -f "$rec"
+        fail "no sign-in address from $prov within ${RS_LOGIN_WAIT:-45}s; the pane ended with:"$'\n'"$scr"
+      fi
+      # an address or code with a control character is not one a person should be shown
+      if [[ $url$code == *[[:cntrl:]]* ]]; then tm kill-session -t "=$S" >/dev/null 2>&1; rm -f "$rec"; fail "the sign-in address from $prov held a control character; nothing is shown"; fi
+      say "address: $url"; [ -z "$code" ] || say "code: $code"
+      say "$S is waiting; finish the sign-in in a browser${code:+, entering the code}, then: remote-session login $name $([ "$prov" = claude ] && echo '--paste (the code on stdin), then ')--check" ;;
+    paste)
+      tm has-session -t "=$S" 2>/dev/null || fail "$S is not running; start it with 'login $name claude'"
+      IFS= read -r st < "$rec" 2>/dev/null || st=""
+      [ "$st" = claude ] || fail "$S signs $st in by device code, which takes no pasted line; finish it in the browser, then --check"
+      [ -n "$line" ] || fail "nothing to paste"
+      paste_safe "$line" "the pasted line"
+      type_lock paste || busy_typing
+      put "$line"; tm send-keys -t "=$S:" Enter; type_unlock
+      # the screen and its history hold the code until the terminal is reset and its scrollback cleared, and the provider's own screen may
+      # redraw after that while it is still working. So the reset waits for the state that ends it: the pane's shell says "login exited:"
+      # (up to 30s); a sign-in still running then is reset anyway, and the line says so
+      end=$((SECONDS + ${RS_LOGIN_PASTE_WAIT:-30})); st=""
+      while [ "$SECONDS" -lt "$end" ]; do
+        tm capture-pane -p -J -t "=$S:" 2>/dev/null | grep -q '^login exited:' && { st=ended; break; }
+        sleep 0.25
+      done
+      tm send-keys -t "=$S:" -R; tm clear-history -t "=$S:"
+      if [ "$st" = ended ]; then say "pasted into $S, and its sign-in has ended; check it with: remote-session login $name --check"
+      else say "pasted into $S; its sign-in was still running after ${RS_LOGIN_PASTE_WAIT:-30}s, so the pane was cleared anyway and may redraw; check it with: remote-session login $name --check"; fi ;;
+    check)
+      IFS= read -r st < "$rec" 2>/dev/null || st=$prov
+      case $st in claude|codex) ;; *) fail "login --check needs the provider: no login for $name is pending ('login $name claude' or 'codex' starts one)" ;; esac
+      # a provider's status text may name the account: only its exit code, or for Claude the signed-in flag and method, is read
+      local ok=1 m=""
+      if [ "$st" = codex ]; then bounded 30 env bash -lc 'codex login status' >/dev/null 2>&1 && ok=0
+      else
+        m=$(bounded 30 env bash -lc 'claude auth status' 2>/dev/null) && [[ $m == *'"loggedIn": true'* ]] && ok=0
+        m=$(sed -n 's/.*"authMethod": *"\([^"]*\)".*/\1/p' <<<"$m")
+      fi
+      tm kill-session -t "=$S" >/dev/null 2>&1; rm -f "$rec"
+      if [ "$ok" = 0 ]; then say "$st: signed in${m:+ ($m)}"; return 0; fi
+      say "$st: not signed in"; return 1 ;;
+  esac
 }
