@@ -449,7 +449,7 @@ dim_text() { on_host "tmux ${REMOTE_SESSION_TMUX_SOCKET:+-L $REMOTE_SESSION_TMUX
 # a session like the ones remote-session starts, but with suggestions on: start's own settings file with
 # promptSuggestionEnabled true, and no CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION in the environment
 dim_on_setup() {
-  on_host "S=\$HOME/.local/state/remote-session; sed 's/\"promptSuggestionEnabled\":false/\"promptSuggestionEnabled\":true/' \$S/hooks.json > \$S/$N.dim.json; : > \$S/$N.events
+  on_host "S=\$HOME/.local/state/remote-session; sed 's/\"promptSuggestionEnabled\":false/\"promptSuggestionEnabled\":true/' \$S/reply-hooks.json > \$S/$N.dim.json; : > \$S/$N.events
     tmux ${REMOTE_SESSION_TMUX_SOCKET:+-L $REMOTE_SESSION_TMUX_SOCKET} new-session -d -s rs-$N -x 200 -y 50 -c $R/rs-live-tests/two \
       \"env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION RS_EVENTS=\$S/$N.events DISABLE_AUTOUPDATER=1 claude --model haiku --permission-mode default --settings \$S/$N.dim.json\""
   on_host "grep -q '\"promptSuggestionEnabled\":true' \$HOME/.local/state/remote-session/$N.dim.json" || bad "the settings copy for suggestions on didn't take (no promptSuggestionEnabled:true)"

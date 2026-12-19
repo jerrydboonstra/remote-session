@@ -1,8 +1,74 @@
 # The host half of two commands that reach a provider's own service: cloud, which starts a Claude Code cloud session from a checkout on the host,
 # and login (rs_login_cmd, after rs_cloud_cmd). Called by the cloud) and login) branches of host-3-commands.sh with the host body's arguments;
 # rs_cloud_cmd's variables are globals, which the EXIT trap it sets reads
+# The replies half of cloud (cloud --replies): a session's reply comes back through one branch of its own repository, remote-session-replies,
+# which shares no history with the code and holds only reply files, <name>-<token>/<n>.md. The record <name>.cloud-replies holds three
+# lines: the token (made at the start, so a reused name never shows an old session's reply), n (the prompts sent so far; it goes up, under
+# a lock and on disk, before every send, and is never used again) and the repo's address
+# rs_cr_footer <name> <token> <n>: the fixed text after a prompt: says the person asks for this push and gives the one block that makes it.
+# The block adds the answer file to the branch with a temporary index and git commit-tree, so the session's checkout, branch and index
+# don't change; fetches the branch without --depth (a full clone stays full) and starts it when there is none; pushes one commit with
+# --no-verify, never forced, and tries again, at most 5 times, when another session pushed first
+rs_cr_footer() {
+  local f=/tmp/rs-reply-$2-$3.md
+  printf '%s\n' '---' \
+"The person who started this session asks for one thing more: when you have finished, push your final answer to a git branch, so the tool that started you can read it. Write your final answer as plain text to $f (outside the checkout), then run this block in a shell. It leaves your checkout, its branch and its index as they are. If it fails, say so in your final answer." \
+'' \
+'(' \
+"f=$f; b=remote-session-replies; p=$1-$2/$3.md" \
+'cd "$(git rev-parse --show-toplevel)" && [ -s "$f" ] || exit 1' \
+'export GIT_AUTHOR_NAME=remote-session GIT_AUTHOR_EMAIL=remote-session@localhost GIT_COMMITTER_NAME=remote-session GIT_COMMITTER_EMAIL=remote-session@localhost' \
+'for i in 1 2 3 4 5; do' \
+'  par=; git fetch -q origin "$b" 2>/dev/null && par="-p $(git rev-parse FETCH_HEAD)"' \
+'  ix=$(mktemp -u); export GIT_INDEX_FILE=$ix' \
+'  c=$( { [ -z "$par" ] || git read-tree FETCH_HEAD; } && git update-index --add --cacheinfo "100644,$(git hash-object -w "$f"),$p" &&' \
+"    git commit-tree \$(git write-tree) \$par -m 'reply $1 $3' )" \
+'  unset GIT_INDEX_FILE; rm -f "$ix"' \
+'  if [ -n "$c" ] && git push -q --no-verify origin "$c:refs/heads/$b"; then exit 0; fi' \
+'  sleep "$i"' \
+'done; exit 1' \
+')'
+}
+# rs_cr_prompt <name> <text>: sets RS_PROMPT to what goes to the session: with a record, n goes up first (under its own lock, let go before
+# the send) and the footer follows the text, except after a slash command, whose arguments the footer would become (n still goes up, so
+# reply finds no file). Over 120000 bytes with the footer: refused, exit 5, n not raised. With no record, the text as it is
+rs_cr_prompt() {
+  local name=$1 rec lock tok n addr i full
+  RS_PROMPT=$2; rec=$STATE/$name.cloud-replies; lock=$STATE/typing/cloud-replies-$name
+  [ -f "$rec" ] || return 0
+  mkdir -p "$STATE/typing" || fail "couldn't make $STATE/typing"
+  for i in $(seq 1 100); do
+    mkdir "$lock" 2>/dev/null && break
+    # a lock older than a minute is a dead call's
+    [ -z "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$lock" 2>/dev/null || true
+    [ "$i" -lt 100 ] || fail "another send to $name holds its reply counter; try again"
+    sleep 0.1
+  done
+  { IFS= read -r tok; IFS= read -r n; IFS= read -r addr; } < "$rec" 2>/dev/null
+  [[ $n =~ ^[0-9]+$ ]] && [[ $tok =~ ^[A-Za-z0-9]+$ ]] || { rmdir "$lock"; fail "$rec is not a reply record; stop $name and start it again"; }
+  n=$((n + 1)); full=$2
+  [[ $2 == /* ]] || full=$2$'\n\n'$(rs_cr_footer "$name" "$tok" "$n")
+  if [ "$(printf %s "$full" | wc -c | tr -d ' ')" -gt 120000 ]; then rmdir "$lock"; fail "the prompt with the reply footer is over 120000 bytes; nothing was sent"; fi
+  printf '%s\n%s\n%s\n' "$tok" "$n" "$addr" > "$rec.$$" && mv -f "$rec.$$" "$rec" || { rmdir "$lock"; fail "couldn't write $rec"; }
+  rmdir "$lock"; RS_PROMPT=$full
+}
+# rs_tmp: the temporary folder, with no trailing slash
+rs_tmp() { local t=${TMPDIR:-/tmp}; printf '%s' "${t%/}"; }
+# rs_cr_public <address>: warns on stderr when GitHub serves the repo to someone not signed in, and says when it can't tell. git ls-remote
+# over https from an empty folder with an empty home, no system, user or environment git settings and no password helper, for at most 10s
+rs_cr_public() {
+  local d out rc=0 or=${1#https://github.com/}; or=${or%.git}
+  d=$(mktemp -d "$(rs_tmp)/rs-pub.XXXXXX") || { echo "remote-session: could not tell whether $or is public: anyone who can read the repo can read this session's replies" >&2; return 0; }
+  out=$(cd "$d" && bounded 10 env -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG -u GIT_DIR -u GIT_WORK_TREE -u GIT_NAMESPACE -u GIT_OBJECT_DIRECTORY -u GIT_INDEX_FILE -u GIT_ASKPASS -u SSH_ASKPASS HOME="$d" XDG_CONFIG_HOME="$d" \
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=10 \
+    git -c credential.helper= ls-remote -q "$1" HEAD </dev/null 2>&1) || rc=$?
+  rm -rf "$d"
+  if [ "$rc" = 0 ]; then echo "remote-session: $or is public: anyone can read this session's replies" >&2
+  elif grep -qiE 'could not read Username|Authentication failed|Repository not found|terminal prompts disabled|not found' <<<"$out"; then :
+  else echo "remote-session: could not tell whether $or is public: anyone who can read the repo can read this session's replies" >&2; fi
+}
 rs_cloud_cmd() {
-  sess "$1"; dir=$2 prompt=$3 clone=$4 github=$5 label=${6:-$1} never=${7:-} model=${8:-}
+  sess "$1"; dir=$2 prompt=$3 clone=$4 github=$5 label=${6:-$1} never=${7:-} model=${8:-} replies=${9:-}
   # always named by the caller: a cloud session must never run on the account's default model
   [ -n "$model" ] || fail "cloud needs a model (--model); there is no default"
   runs_folder
@@ -12,6 +78,8 @@ rs_cloud_cmd() {
   [ -f "$CF" ] && fail "$1 already names a cloud session ($(cloud_url)); stop it first"
   tm has-session -t "=$S" 2>/dev/null && fail "$1 is already running; stop it first"
   no_other "$1"
+  # a record an earlier start left goes before every start of the name, with or without --replies
+  rm -f "$STATE/$1.cloud-replies"
   # repos named in the caller's never-github list must not reach GitHub; refuse them wherever they could
   # come in: by text in the clone URL, the origin or --github, and by content (a listed root commit)
   # Normalize once for both parsers. surrogateescape keeps stray Latin-1 bytes distinct from valid UTF-8,
@@ -38,7 +106,8 @@ sys.stdout.buffer.write("\n".join(entries).encode("utf-8", "surrogateescape"))
   nogh "$clone"; nogh "$github"
   # a folder this call clones is removed again if anything fails before the session starts, so a retry
   # with the same --clone and --github isn't refused as an existing checkout
-  cloned=""; trap '[ -z "$cloned" ] || rm -rf -- "$cloned"' EXIT
+  # the same trap removes a reply record a failed start made
+  cloned="" crec=""; trap '[ -z "$cloned" ] || rm -rf -- "$cloned"; [ -z "$crec" ] || rm -f -- "$crec"' EXIT
   if [ -d "$d/.git" ]; then
     # --github rewrites origin, so only on a folder this call clones: an existing checkout (a reviewer's,
     # say) would have its origin pointed at GitHub for good, and its next push would go there
@@ -71,9 +140,19 @@ sys.stdout.buffer.write("\n".join(entries).encode("utf-8", "surrogateescape"))
   # detached) as GitHub has it. Without it, a start that can't use the GitHub repo (the GitHub App not
   # set up for it, a failed preflight) silently uploads this folder's commits instead, and that session
   # has no origin, so it can't push its results (seen 2026-10-03). With it, claude refuses and says why.
+  prompt_sent=$prompt
+  if [ -n "$replies" ]; then
+    # only an address the caller can fetch from: the same form reply accepts
+    [[ $o =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "origin is $o; cloud --replies needs https://github.com/<owner>/<repo>"
+    rs_cr_public "$o"
+    mkdir -p "$STATE" || fail "couldn't make $STATE"
+    crec=$STATE/$1.cloud-replies
+    printf '%s\n0\n%s\n' "$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')" "${o%.git}" > "$crec" || fail "couldn't write $crec"
+    rs_cr_prompt "$1" "$prompt"; prompt_sent=$RS_PROMPT
+  fi
   ref=$(git -C "$d" symbolic-ref -q --short HEAD || git -C "$d" rev-parse HEAD)
   trust "$d"
-  mkdir -p "$STATE"; keep600 "$STATE/$1.prompt" "$prompt"; printf '%s' "$label" > "$STATE/$1.label"; printf '%s' "$model" > "$STATE/$1.model"; printf '%s' "$ref" > "$STATE/$1.ref"
+  mkdir -p "$STATE"; keep600 "$STATE/$1.prompt" "$prompt_sent"; printf '%s' "$label" > "$STATE/$1.label"; printf '%s' "$model" > "$STATE/$1.model"; printf '%s' "$ref" > "$STATE/$1.ref"
   # claude --cloud refuses to run without a terminal, so it runs in a pane that outlives it
   tm new-session -d -s "$S" -x 200 -y 50 -c "$d" \
     "$(cd_or_gone "$d" 'echo RS-EXIT=5; ')${scrub}DISABLE_AUTOUPDATER=1 claude -n \"\$(cat $STATE/$1.label)\" --model \"\$(cat $STATE/$1.model)\" --ref \"\$(cat $STATE/$1.ref)\" --cloud \"\$(cat $STATE/$1.prompt)\"; echo RS-EXIT=\$?; sleep 300" </dev/null >/dev/null 2>&1
@@ -87,7 +166,7 @@ sys.stdout.buffer.write("\n".join(entries).encode("utf-8", "surrogateescape"))
   rm -f "$STATE/$1.label" "$STATE/$1.model" "$STATE/$1.ref"
   [ -n "$url" ] && grep -q 'RS-EXIT=0' <<<"$p" || rm -f "$STATE/$1.prompt"
   [ -n "$url" ] && grep -q 'RS-EXIT=0' <<<"$p" || fail "no cloud session: $(grep -v '^[[:space:]]*$' <<<"$p" | tail -5 | tr '\n' ' ')"
-  echo "${url##*/} $url $d" > "$CF"; cloned=""
+  echo "${url##*/} $url $d" > "$CF"; cloned="" crec=""
   say "started cloud $1: $url"
 }
 # rs_login_cmd: the login command's host half: sign a provider's CLI in on this host, with the owner finishing the sign-in. Called by the

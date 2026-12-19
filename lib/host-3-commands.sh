@@ -82,7 +82,7 @@ start)
   install_hooks
   # --allow rules go in this session's own copy of the settings, as permissions.allow; each rule was
   # checked locally to hold none of " \ # &, so it drops into the JSON and the sed below as it stands
-  settings=$STATE/hooks.json; rm -f "$STATE/$1.settings.json"   # one per name, never a stale one
+  settings=$STATE/reply-hooks.json; rm -f "$STATE/$1.settings.json"   # one per name, never a stale one
   if [ -n "$csettings" ]; then
     # the caller's settings (checked to be one JSON object on the calling side) merged into the session's settings file:
     # remote-session's hooks stay (the caller's disableAllHooks is ignored), the caller's entries for a shared event come after them, permissions merge key by key
@@ -91,7 +91,7 @@ start)
     settings=$STATE/$1.settings.json
     # env values: python3 gets an owner-only file's path, never the text; the trap removes it
     ( umask 077; cs=$(mktemp "$STATE/.caller-settings.XXXXXX") && trap 'rm -f "$cs"' EXIT && printf '%s' "$csettings" > "$cs" &&
-      python3 -I - "$STATE/hooks.json" "$settings" "$cs" "$allow" <<'PY'
+      python3 -I - "$STATE/reply-hooks.json" "$settings" "$cs" "$allow" <<'PY'
 import json, os, sys
 base = json.load(open(sys.argv[1]))
 with open(sys.argv[3]) as f:
@@ -123,7 +123,7 @@ PY
   elif [ -n "$allow" ]; then
     list=$(printf '%s\n' "$allow" | sed 's/.*/"&"/' | paste -sd, -)
     settings=$STATE/$1.settings.json
-    sed "s#}\$#,\"permissions\":{\"allow\":[$list]}}#" "$STATE/hooks.json" > "$settings"
+    sed "s#}\$#,\"permissions\":{\"allow\":[$list]}}#" "$STATE/reply-hooks.json" > "$settings"
   fi
   fi   # Claude-only settings
   if [ -n "$ws" ]; then
@@ -205,6 +205,7 @@ PY
   mkdir -p "$STATE" || fail "couldn't make the session state folder $STATE"
   new_pane "$1"
   ev_file "$1"; : > "$EV" || fail "couldn't create the session events file $EV"
+  reply_forget "$EV"
   rm -f "$STATE/$1.draft"   # a session that ended without stop leaves its first-seen record; the submit count restarts at 0 here, so a stale record could match again
   if [ "$cli" = codex ]; then codex_start "$1"; exit 0; fi
   # Remote Control is off unless the caller passed --remote-control (see the local start): it needs a full
@@ -288,7 +289,7 @@ PY
     # the shell's screen still shows the old claude, notice included: clear it (update_shown reads only below the last
     # launch line in any case)
     else tm send-keys -t "=$S:" -R; tm clear-history -t "=$S:"; fi
-    : > "$EV"; rm -f "$STATE/$1.draft"   # the count restarts at 0, so the old first-seen record goes with it
+    : > "$EV"; reply_forget "$EV"; rm -f "$STATE/$1.draft"   # the count restarts at 0, so the old first-seen record goes with it
     say "restarted $1: Claude Code had installed an update"
     launch_wait
     ! update_shown || say "  warning: still shows the update notice after one restart"
@@ -324,7 +325,7 @@ PY
     say "  warning: started anyway; tests/live.sh hasn't passed on this host's version, $cv"
     say "  to check it (tests/live.sh makes paid calls), from the remote-session plugin folder on the calling machine ($callroot), run: REMOTE_SESSION_HOST=$(printf %q "$callhost") bash tests/live.sh"
   fi
-  if [ -n "$prompt" ]; then QUEUED=""; paste_prompt "$prompt" retry; say "sent the prompt"; fi ;;
+  if [ -n "$prompt" ]; then QUEUED=""; type_lock start || busy_typing; asked_write "$prompt"; paste_prompt "$prompt" retry; say "sent the prompt"; fi ;;
 cloud)
   rs_cloud_cmd "$@" ;;
 login)
@@ -334,10 +335,13 @@ send)
   paste_safe "$text" "the message"
   if [ -f "$CF" ]; then
     read -r id url d < "$CF"
+    # a session started with --replies: n goes up, and the footer follows the text, before the send
+    rs_cr_prompt "$1" "$text"; text=$RS_PROMPT
     # no tmux needed: -p with --cloud sends the message and returns without waiting for a reply
     tmo=""; command -v timeout >/dev/null 2>&1 && tmo="timeout 120"
     out=$(cd "$d" 2>/dev/null || { p=$(mktemp -d "$HOME/.rs-p.XXXXXX") && trap 'rm -rf "$p"' EXIT && cd "$p"; } || exit; DISABLE_AUTOUPDATER=1 $tmo claude -p "$text" --cloud "$id" </dev/null 2>&1) \
       && grep -q 'Sent to cloud session' <<<"$out" || fail "cloud send failed: $(tail -3 <<<"$out" | tr '\n' ' ')"
+    if [ -f "$STATE/$1.cloud-replies" ]; then say "sent (cloud; its reply may come back through git: remote-session reply $1, or its page $url)"; exit 0; fi
     say "sent (cloud; no reply comes back here: read results from git or $url)"; exit 0
   fi
   send_into "$1" "$text"
@@ -346,20 +350,11 @@ send)
   else say "sent"; fi ;;
 idle)
   # idle <name> [why]: with why, a second line names the source of the word and what the status file was
-  sess "$1"; no_cloud "$1" watch; w=$(state_why); st=${w%% *}
-  # typed: idle, but the prompt box holds text this launcher didn't send (the owner's draft), so a paste would join it. An
-  # earlier send's own text, left by a lost Enter, is not a draft: the next send clears it
-  if [ "$st" = idle ] && [ -n "$(draft_text)" ]; then
-    pend=$STATE/${S#rs-}.pending
-    [ -f "$pend" ] && { box=$(draft_text | tr -d '[:space:]'); [ "$box" = "$(tr -d '[:space:]' < "$pend")" ] || [[ $box == "[Pastedtext"* ]]; } || st=typed
-    # a draft typed in an idle session: note when it was first seen, for clear
-    [ "$st" != typed ] || draft_seen "$(draft_hash)" >/dev/null
-  fi
-  # anything but a draft in an idle box ends the note: a draft that was submitted must not hand its age to the next one
-  # the owner types (busy included: the turn that took the draft has begun)
-  [ "$st" = typed ] || draft_gone
+  sess "$1"; no_cloud "$1" watch; idle_check "$1"
   echo "$st"; [ "${2:-}" != why ] || { w=${w#* }; echo "source: ${w%% *}, ${w#* }"; }
   exit "$(code "$st")" ;;
+reply)
+  rs_reply_cmd "$@" ;;
 clear)
   # clear <name> <seconds> [save]: empties a stale draft, never waiting: one first seen less than <seconds> ago, or changed
   # since, stays for the caller's next ring. Only this verb empties an owner's draft: send and reload still refuse over one.
@@ -498,13 +493,14 @@ stop)
   slug "$1"; stale_marker "$1"
   sess "$1"
   if [ -f "$CF" ]; then
-    url=$(cloud_url); rm -f "$CF" "$STATE/$1.prompt"
+    url=$(cloud_url); rm -f "$CF" "$STATE/$1.prompt" "$STATE/$1.cloud-replies"
     say "forgot cloud $1; it keeps running until archived at $url (no API to stop it)"; exit 0
   fi
   # no events file: remote-session didn't start it, so a session of that name is someone else's, left alone
   [ -f "$EV" ] || { tm has-session -t "=$S" 2>/dev/null && fail "$S wasn't started by remote-session (it has no events file), so it's left alone"
     say "$1 was not running"; exit 0; }
   rm -f "$STATE/$1.pending" "$STATE/$1.drop-enter" "$STATE/$1.draft" "$STATE/$1.rc"
+  reply_forget "$EV"
   rm -f "$STATE/$1.status" "$STATE/$1.status.tmp"   # also for a session already gone, which returns below
   st=$(state)
   [ "$st" = missing ] && { rm -f "$STATE/$1.plain"; say "$1 was not running"; exit 0; }   # a stopped session's marker goes, so a later session of that name is nobody's but its owner's
@@ -513,6 +509,7 @@ stop)
   # a kill keeps the last screen beside the events, so the reason can still be read
   rm -f "$STATE/$1.last-screen"; [ "$how" = "claude exited" ] || pane > "$STATE/$1.last-screen"
   tm kill-session -t "=$S"; rm -f "$STATE/$1.plain" "$STATE/$1.settings.json"
+  reply_forget "$EV"   # a hook still running as the session ended may have written one
   rm -f "$STATE/$1.status" "$STATE/$1.status.tmp"   # claude writes once more as it ends
   say "stopped $1 ($how)" ;;
 list)

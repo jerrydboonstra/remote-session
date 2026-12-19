@@ -1,6 +1,10 @@
 # What remote-session leaves on your machines, and how to remove it
 
-Everything listed here is written on the host (with the host `local`, that is your own machine). When the host is another machine, remote-session writes no file on yours. It only reads there: its settings, in `~/.config/remote-session/` (or `$XDG_CONFIG_HOME/remote-session/`), and the state files of a session it can see on your machine.
+**The host decides where these files are.**
+
+- **Host `local`:** the files listed here are on your own machine.
+- **Another host:** remote-session writes no file on yours. It only reads there: its settings, in `~/.config/remote-session/` (or `$XDG_CONFIG_HOME/remote-session/`), and the state files of a session it can see on your machine.
+- **One exception:** `reply` on a `--replies` cloud session fetches the reply into a temporary folder in `$TMPDIR` (`/tmp` if unset) on your machine and removes it.
 
 The [neckbeard report](neckbeard-report.md#what-it-adds) names the files that ship in the plugin that may write; this page says what they write.
 
@@ -10,7 +14,10 @@ The [neckbeard report](neckbeard-report.md#what-it-adds) names the files that sh
 
 | File | What it holds | After `stop` |
 |---|---|---|
-| `hook.sh`, `hooks.json` | the hook script, and the settings that run it | stay |
+| `reply-hook.sh`, `reply-hooks.json` | the hook script `reply` uses, and the settings that run it; the older hook.sh and hooks.json of earlier versions are neither made nor removed by this one | stay |
+| `<name>.asked` | a fingerprint of the last message `send` or `start` typed, this session's tmux id and start time, and the time; no text | removed |
+| `<name>.turn` | a fingerprint of the message the session's turn began with, written by the hook; no text | removed |
+| `<name>.reply` | that turn's fingerprint, then the session's last reply (it can hold anything the session wrote) | removed |
 | `<name>.startfail` | visible Codex screen after an unknown-startup timeout | removed when the session still exists; after a failed start it stays until the next start of that name |
 | `<name>.codex-exit` | the Codex command's exit code, written by its shell | removed when the session still exists; after a failed start it stays until the next start of that name |
 | `<name>.events` | one line per session event: the time and the kind | stays |
@@ -27,6 +34,7 @@ The [neckbeard report](neckbeard-report.md#what-it-adds) names the files that sh
 | `<name>.workspace` | the worktree `start --workspace` made | stays until `clean` |
 | `<name>.last-screen` | the screen, if `claude` had to be killed (it can hold anything shown there) | written by `stop`, then stays |
 | `<name>.cloud`, `<name>.prompt` | a cloud session's address, folder and first prompt | removed |
+| `<name>.cloud-replies` | a `cloud --replies` session's token, how many prompts it was sent and its repo's address | removed |
 | `<name>.label`, `<name>.model`, `<name>.ref` | a cloud start's title, model and branch | gone when the start ends |
 | `<name>.drop-enter` | a test switch that the live and integration tests make | removed |
 | `live-passed-version` | the Claude Code version `tests/live.sh` last passed on | stays |

@@ -3,7 +3,7 @@
 [ -z "$SOCK" ] || [[ $SOCK =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || die "the tmux socket is a name, not a path: '$SOCK'"
 while IFS= read -r s; do [ -z "$s" ] || [[ $s =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || die "$CONF/tmux-socket-also takes tmux socket names, one a line: '$s'"; done <<<"$ALSO"
 case $cmd in
-  send|approve|deny|idle|clear|rc|screen|stop) [ $# -eq 0 ] || here_first "$1" ;;
+  send|approve|deny|idle|clear|rc|reply|screen|stop) [ $# -eq 0 ] || here_first "$1" ;;
   reload) [ $# -ne 1 ] || [[ $1 == -* ]] || here_first "$1" ;;
 esac
 case $cmd in
@@ -139,6 +139,23 @@ print(json.dumps(d))'
     text=$(text_arg "$2"); [ -n "$text" ] || die "nothing to send"
     plain_text "$text" "the message"
     remote send "$name" "$text" ;;
+  reply)
+    [ $# -eq 1 ] || usage; name=$1; namecheck name "$name" 5
+    command -v python3 >/dev/null 2>&1 || { echo "remote-session: reply needs python3 on this machine, to decode and clean the reply" >&2; exit 5; }
+    # the host answers "rs-reply: host <time asked> <seconds ago>", then the message in base64. Anything else is not a reply
+    rrc=0; out=$(remote reply "$name") || rrc=$?
+    [ "$rrc" = 0 ] || { [ -z "$out" ] || printf '%s\n' "$out" >&2; exit "$rrc"; }   # not a reply: stdout stays empty
+    head1=$(sed -n 1p <<<"$out"); read -r tag kind asked_t ago_s <<<"$head1"
+    # a cloud session started with --replies: "rs-reply: cloud <token> <n> <address>", then its page. The reply is fetched from git here
+    if [ "$tag" = rs-reply: ] && [ "$kind" = cloud ]; then
+      read -r _ _ ctok cn caddr extra <<<"$head1"
+      [ -z "$extra" ] || { echo "remote-session: the host's answer to reply couldn't be read" >&2; exit 5; }
+      cloud_reply "$name" "$ctok" "$cn" "$caddr" "$(sed -n 2p <<<"$out")"; exit $?
+    fi
+    [ "$tag" = rs-reply: ] && [ "$kind" = host ] && [[ $ago_s =~ ^[0-9]+$ ]] && [[ $asked_t =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || { echo "remote-session: the host's answer to reply couldn't be read" >&2; exit 5; }
+    text=$(sed -n 2p <<<"$out" | clean_reply) || { echo "remote-session: the host's answer to reply couldn't be read" >&2; exit 5; }
+    printf '%s\n' "$text"
+    echo "remote-session: the reply to the message sent $asked_t ($(ago_text "$ago_s") ago)" >&2 ;;
   approve)
     [ $# -eq 1 ] || { [ $# -eq 3 ] && [ "$2" = --expect ] && [ -n "$3" ]; } || usage   # an empty text would check nothing
     remote approve "$1" "${3:-}" ;;
@@ -222,9 +239,11 @@ print(json.dumps(d))'
     remote clean "$1" ;;
   cloud)
     [ $# -ge 2 ] || usage; name=$1 dir=$2; shift 2
-    prompt="" clone="" github="" label="" model=""
+    prompt="" clone="" github="" label="" model="" replies=""
     while [ $# -gt 0 ]; do case $1 in
       --clone) [ $# -ge 2 ] || usage; clone=$2; shift 2 ;;
+      # the session pushes its replies to a branch of its repository, which reply reads
+      --replies) replies=1; shift ;;
       --advisor) die "a cloud session cannot take an advisor; start it without --advisor" ;;
       --plugin-dir) die "--plugin-dir does not apply to a cloud session (it runs on claude.ai, not on a host)" ;;
       --secret) die "--secret does not apply to a cloud session (it runs on claude.ai, not on a host with tackroom)" ;;
@@ -248,7 +267,7 @@ print(json.dumps(d))'
     ng=$CONF/never-github never="" ngrc=0
     if [ -e "$ng" ] || [ -L "$ng" ]; then never=$(cat "$ng" 2>/dev/null) || ngrc=$?; [ "$ngrc" = 0 ] && [ -f "$ng" ] ||
       { echo "remote-session: can't read $ng, the list of repos that never go to GitHub; fix or remove it" >&2; exit 5; }; fi
-    remote cloud "$name" "$dir" "$prompt" "$clone" "$github" "$label" "$never" "$model" ;;
+    remote cloud "$name" "$dir" "$prompt" "$clone" "$github" "$label" "$never" "$model" "$replies" ;;
   login)
     # login <name> <provider>: start the provider's own sign-in; login <name> --paste: one line from stdin, typed into that pane
     # (it rides in the body remote() sends, never in an argument); login <name> --check: status, then closes the pane

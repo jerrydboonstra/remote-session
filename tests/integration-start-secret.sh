@@ -57,7 +57,7 @@ EOS
 rs() { out=$("$here/remote-session" "$@" 2>&1); rc=$?; }
 # typed: the launch lines remote-session typed, from the tmux log
 typed() { sed -n 's/^.*send-keys -t =rs-[a-z0-9-]*: -l //p' "$t/tmux.log" | grep -F 'RS_EVENTS='; }
-nothing_made() { ! "$real_tmux" has-session -t "=rs-$1" 2>/dev/null && [ -z "$(ls "$S/$1".* 2>/dev/null)" ] && [ ! -e "$S/hooks.json" ]; }
+nothing_made() { ! "$real_tmux" has-session -t "=rs-$1" 2>/dev/null && [ -z "$(ls "$S/$1".* 2>/dev/null)" ] && [ ! -e "$S/reply-hooks.json" ]; }
 wrap="sh -c 'exec \"\$0\" \"\$@\" >/dev/tty 2>&1' env "
 
 echo "== a name tackroom wouldn't take is refused here, before ssh"
@@ -118,7 +118,7 @@ echo "== without the flag the launch line is unchanged"
 rm -f "$t/tmux.log"; rs start same run --mode default; plain=$(typed); rs stop same
 rm -f "$t/tmux.log"; rs start same run --mode default --secret second; with=$(typed); rs stop same
 # the line as the version before --secret typed it
-today="RS_EVENTS=$S/same.events RS_STATUS=$S/same.status DISABLE_AUTOUPDATER=1 CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false claude --permission-mode default --settings $S/hooks.json --plugin-dir $S/mod"
+today="RS_EVENTS=$S/same.events RS_STATUS=$S/same.status DISABLE_AUTOUPDATER=1 CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false claude --permission-mode default --settings $S/reply-hooks.json --plugin-dir $S/mod"
 [ "$plain" = "$today" ] && ok "without --secret: the same line as before" || bad "plain line: $plain; before: $today"
 [ -n "$plain" ] && [ "$with" = "tackroom run second -- $wrap$plain" ] && ok "the flag only puts the wrapper in front" || bad "plain: $plain / with: $with"
 

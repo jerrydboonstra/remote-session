@@ -52,7 +52,7 @@ remote() {
 save_draft() {
   ( umask 077; python3 -I -c '
 import base64, os, sys
-data = base64.b64decode(sys.stdin.buffer.read(), validate=True)
+data = base64.b64decode(sys.stdin.buffer.read().strip(), validate=True)
 try:
     fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 except FileExistsError:
@@ -127,4 +127,53 @@ here_first() {
   [ "$found" = y ] || return 0
   echo "remote-session: $1 runs on this machine, so this acts on it here, not on $HOST; set REMOTE_SESSION_HOST=$HOST to reach $HOST's" >&2
   HOST=local
+}
+# clean_reply: the one place a session's reply is turned into text for the caller's stdout: base64 on stdin, UTF-8 out, every Unicode
+# control character (category Cc) dropped but newline and tab, one newline at the end. A reply never reaches stdout any other way
+clean_reply() {
+  python3 -I -c '
+import base64, sys, unicodedata
+try:
+    t = base64.b64decode(sys.stdin.buffer.read().strip(), validate=True).decode("utf-8", "replace")
+except Exception:
+    sys.exit(1)
+t = "".join(c for c in t if c in "\n\t" or unicodedata.category(c) != "Cc")
+sys.stdout.buffer.write(t.rstrip("\n").encode("utf-8") + b"\n")'
+}
+# ago_text <seconds>: "5s", "3 min", "2h", "4d"
+ago_text() {
+  local n=$1
+  if [ "$n" -lt 60 ]; then echo "${n}s"; elif [ "$n" -lt 3600 ]; then echo "$((n / 60)) min"
+  elif [ "$n" -lt 172800 ]; then echo "$((n / 3600))h"; else echo "$((n / 86400))d"; fi
+}
+
+# cloud_reply <name> <token> <n> <address> <page>: the caller's half of reply for a cloud session started with --replies. The host has said where
+# the reply is; this fetches that one branch (remote-session-replies) into a temporary folder, reads <name>-<token>/<n>.md and prints it through
+# clean_reply. Only an address of the form https://github.com/<owner>/<repo> is used, and nothing else is run; git never asks for a password.
+# Exit 0 the reply; 8 no file for the last prompt, or no branch yet; 5 git couldn't read the repo, or the host's answer couldn't be read
+cloud_reply() {
+  local name=$1 tok=$2 n=$3 addr=$4 page=$5 d rc=0 err tmo="" sz
+  [[ $tok =~ ^[A-Za-z0-9]+$ ]] && [[ $n =~ ^[0-9]+$ ]] && [[ $addr =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] ||
+    { echo "remote-session: the host's answer to reply couldn't be read" >&2; return 5; }
+  command -v git >/dev/null 2>&1 || { echo "remote-session: reply on a cloud session needs git on this machine, to read the reply. Its page: $page" >&2; return 5; }
+  command -v timeout >/dev/null 2>&1 && tmo="timeout 60"
+  d=$(mktemp -d "${TMPDIR:-/tmp}/rs-reply.XXXXXX") || { echo "remote-session: couldn't make a temporary folder" >&2; return 5; }
+  # git never asks: no terminal prompt, no password program, and a stalled link ends after 20s
+  gerr() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_NAMESPACE -u GIT_OBJECT_DIRECTORY -u GIT_INDEX_FILE GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS=true GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=20 $tmo git "$@"; }
+  err=$(gerr ls-remote --exit-code "$addr" refs/heads/remote-session-replies 2>&1 >/dev/null </dev/null) || rc=$?
+  if [ "$rc" = 2 ]; then rm -rf "$d"; echo "remote-session: no reply from $name yet: it may still be working, or it ended without pushing one. Its page: $page" >&2; return 8
+  elif [ "$rc" != 0 ]; then rm -rf "$d"; echo "remote-session: git couldn't read $addr: $(grep -v '^[[:space:]]*$' <<<"$err" | tail -2 | tr '\n' ' ' | LC_ALL=C tr -d '\000-\010\013-\037\177')Its page: $page" >&2; return 5; fi
+  rc=0
+  err=$(gerr -C "$d" init -q 2>&1 && gerr -C "$d" fetch -q --no-tags "$addr" remote-session-replies 2>&1 </dev/null) || rc=$?
+  if [ "$rc" != 0 ]; then rm -rf "$d"; echo "remote-session: git couldn't read $addr: $(grep -v '^[[:space:]]*$' <<<"$err" | tail -2 | tr '\n' ' ' | LC_ALL=C tr -d '\000-\010\013-\037\177')Its page: $page" >&2; return 5; fi
+  # git's own stderr above is cleaned of control characters; a reply is read only up to 1000000 bytes
+  sz=$(gerr -C "$d" cat-file -s "FETCH_HEAD:$name-$tok/$n.md" 2>/dev/null) || sz=0
+  if [[ $sz =~ ^[0-9]+$ ]] && [ "$sz" -gt 1000000 ]; then rm -rf "$d"; echo "remote-session: the reply from $name is over 1000000 bytes, so it isn't read. Its page: $page" >&2; return 5; fi
+  if ! gerr -C "$d" cat-file -p "FETCH_HEAD:$name-$tok/$n.md" > "$d/reply.txt" 2>/dev/null || [ ! -s "$d/reply.txt" ]; then
+    rm -rf "$d"; echo "remote-session: no reply from $name yet: it may still be working, or it ended without pushing one. Its page: $page" >&2; return 8
+  fi
+  base64 < "$d/reply.txt" | tr -d '\n' | clean_reply || rc=$?
+  rm -rf "$d"
+  [ "$rc" = 0 ] || echo "remote-session: the reply couldn't be read" >&2
+  return "$rc"
 }
