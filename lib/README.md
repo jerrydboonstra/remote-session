@@ -11,7 +11,7 @@ The parts of `bin/remote-session`, which finds this folder by resolving its own 
 - **When they are missing or checked:** with no host part, or one it can't read, any other command prints one line naming lib/ (a `start` adds its `start-left: none` line, from the entry's exit trap) and exits 5. `tests/fixtures-host/remote-body.txt` is that body as the single-file script built it, and `tests/integration-host-body.sh` fails unless the sent body equals it byte for byte.
 - **The status mod,** `host-0-mod.sh`: it sorts first and holds only definitions: the mod's three files (`install_mod`), the version gate (`mod_on`) and the one interactive `claude` command line (`launch_flags`). `status_state` in `host-1-helpers.sh` is the only reader of the file the mod writes. It takes `permission` from the `PermissionRequest` hook and confirms it on the screen, and the mod resets on `SessionStart`, which `/clear` also raises.
 
-**Cloud command:** `host-2-cloud.sh` holds `rs_cloud_cmd`, the host half of `cloud`; the `cloud)` branch in `host-3-commands.sh` calls it.
+**Cloud command:** `host-2-cloud.sh` holds `rs_cloud_cmd`, the host half of `cloud`; the `cloud)` branch in `host-3-commands.sh` calls it. The replies half of `cloud --replies` is `rs_cr_footer`, `rs_cr_prompt` and `rs_cr_public` there (the `send` and `reply` branches call `rs_cr_prompt` and read the record). The caller's fetch is `cloud_reply` in `caller-1-helpers.sh`.
 
 **Login command:** `host-2-cloud.sh` also holds `rs_login_cmd`, the host half of `login`; the `login)` branch in `host-3-commands.sh` calls it.
 

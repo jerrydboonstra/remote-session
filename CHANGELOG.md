@@ -1,5 +1,13 @@
 # remote-session changelog
 
+## 0.5.44 (2026-12-18)
+
+### New
+
+- `reply <name>` prints a session's reply to the last message `send` or `start` typed to it, once that turn has ended. Exit 8 means there is no reply yet.
+- Cloud sessions can reply through git: start one with `cloud --replies`, and `reply <name>` reads its answer from the repo's `remote-session-replies` branch. Anyone who can read the repo can read the replies.
+- `start --cli codex` now warns when a session in a linked git worktree can't write the repository's git folder, and names the folder to pass with `--add-dir`.
+
 ## 0.5.43 (2026-12-18)
 
 ### New

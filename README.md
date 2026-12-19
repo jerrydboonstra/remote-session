@@ -12,7 +12,7 @@ We think a session that didn't write the work checks it better than the one that
 
 - **Your own machines:** Claude Code runs in tmux, locally or over ssh. Your laptop can sleep while a job runs on another host.
 - **Codex, on the same machines:** `idle` reads its screen to tell you when it is done.
-- **The cloud:** `cloud` starts a claude.ai/code session on Anthropic's machines, so none of yours has to stay awake. It takes messages by name and reports by pushing to git.
+- **The cloud:** `cloud` starts a claude.ai/code session on Anthropic's machines, so none of yours has to stay awake. It takes messages by name and reports by pushing to git; `cloud --replies` lets `reply` read it.
 
 ## Set up
 
@@ -59,7 +59,7 @@ The commands, in the order you use them:
 - **Codex sessions:** `start`, `send`, `idle`, `screen`, `list` and `stop` work. `send` accepts plain text into an idle session and confirms delivery from the screen. Very fast answers or drafts taller than the screen can leave delivery unconfirmed: read `screen` before sending again. The host needs Codex installed and signed in ([options](skills/remote-session/sections/start-options.md#codex-starts)).
   - **Hand-started Codex:** use `start --cli codex`. When the launcher finds Codex and no Claude process in an unmarked window, `idle` and `send` exit 5 with a restart instruction, `list` shows `codex?`, and `screen` reads the pane.
 - **Cloud sessions** ([cloud.md](skills/remote-session/sections/cloud.md)):
-  - They send no reply. Watch git for pushes, and follow up with `send`.
+  - No reply by default: watch git for pushes, then follow up with `send`. With `cloud --replies`, `reply <name>` prints the answer from the branch `remote-session-replies` (a session can forget to push; anyone with access to the repo can see its replies).
   - `idle`, `approve`, `deny` and `screen` refuse cloud names (exit 5).
   - A host with no GitHub login clones a private repo from a reachable copy with `--clone <URL> --github <GitHub URL>`.
   - `never-github` blocks listed repos, origins or root commits.

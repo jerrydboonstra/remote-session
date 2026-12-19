@@ -60,7 +60,7 @@ echo "== a hook event both define: remote-session's entry first, the caller's af
 printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo caller"}]}],"Extra":[{"hooks":[{"type":"command","command":"echo x"}]}]}}' > "$t/hooks.json"
 out=$(rs start hk run --mode default --no-remote-control --settings "$t/hooks.json"); rc=$?
 f=$st/hk.settings.json
-[ "$rc" = 0 ] && [ "$(j "$f" 'len(d["hooks"]["Stop"])')" = 2 ] && [ "$(j "$f" '"hook.sh Stop" in d["hooks"]["Stop"][0]["hooks"][0]["command"]')" = True ] \
+[ "$rc" = 0 ] && [ "$(j "$f" 'len(d["hooks"]["Stop"])')" = 2 ] && [ "$(j "$f" '"reply-hook.sh Stop" in d["hooks"]["Stop"][0]["hooks"][0]["command"]')" = True ] \
   && [ "$(j "$f" 'd["hooks"]["Stop"][1]["hooks"][0]["command"]')" = "echo caller" ] && ok "Stop holds remote-session's entry, then the caller's" || bad "Stop: exit $rc: $out; $(cat "$f" 2>/dev/null)"
 [ "$(j "$f" '"Extra" in d["hooks"] and "SessionStart" in d["hooks"]')" = True ] && ok "an event only the caller defines is added; the rest stay" || bad "events: $(cat "$f" 2>/dev/null)"
 rs stop hk >/dev/null; rm -f "$t/args"
@@ -103,7 +103,7 @@ rs stop noag >/dev/null; rm -f "$t/args"
 
 echo "== a start without --settings still passes the shared hooks file, as before"
 out=$(rs start plain run --mode default --no-remote-control); rc=$?
-grep -qxF "$st/hooks.json" "$t/args" && [ ! -e "$st/plain.settings.json" ] && ok "nothing changes with no --settings and no --allow" || bad "plain: exit $rc: $out; args: $(args)"
+grep -qxF "$st/reply-hooks.json" "$t/args" && [ ! -e "$st/plain.settings.json" ] && ok "nothing changes with no --settings and no --allow" || bad "plain: exit $rc: $out; args: $(args)"
 rs stop plain >/dev/null; rm -f "$t/args"
 
 echo "== a refused value starts nothing"

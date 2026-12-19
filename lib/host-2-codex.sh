@@ -56,6 +56,24 @@ codex_check() {
     extra+="${extra:+$'\n'}$a"
   done <<<"$adirs"
   adirs=$extra
+  codex_git_warn
+}
+
+# A Codex seat in a linked worktree writes objects and refs into the repository's common git folder, which lies outside its
+# workspace; unless an --add-dir covers it, git commits and queue writes there fail ("Operation not permitted"). Warn, start anyway.
+codex_git_warn() {
+  local g a covered=""
+  g=$(git -C "$d" rev-parse --git-common-dir 2>/dev/null) || return 0
+  [ -n "$g" ] || return 0
+  case $g in /*) ;; *) g=$d/$g ;; esac
+  g=$(codex_path "$g") || return 0
+  [[ $g == "$d"/* ]] && return 0
+  while IFS= read -r a; do
+    [ -n "$a" ] || continue
+    [[ $g == "$a" || $g == "$a"/* ]] && covered=1
+  done <<<"$adirs"
+  [ -n "$covered" ] || echo "remote-session: this Codex session can't write the common git folder $g, so git commits and queue writes there will fail; it starts anyway. Add --add-dir $g" >&2
+  return 0
 }
 
 codex_launch() {
@@ -422,7 +440,7 @@ codex_gate() {
       SOCK=$(sed -n '1p' <<<"$route"); dflt=$(sed -n '2p' <<<"$route"); S=$(sed -n '3p' <<<"$route"); owner=$(sed -n '4p' <<<"$route")
       codex_end "$n" "$owner" stop || fail "$n: Codex session was not ended"
       say "stopped $n (codex session ended)"; exit 0 ;;
-    clear|rc|approve|deny|reload) fail "$n is a Codex session; $cmd doesn't support Codex yet" ;;
+    clear|rc|approve|deny|reload|reply) fail "$n is a Codex session; $cmd doesn't support Codex yet" ;;
   esac
 }
 codex_list_state() {

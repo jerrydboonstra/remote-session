@@ -33,7 +33,7 @@ differ() {
 page=$here/docs/cleanup.md
 echo "== the state files docs/cleanup.md lists are the code's"
 out=$(differ "$page" "$here" 2>/dev/null) && ok "the same $(wc -l < "$t/code" | tr -d ' ') names" || bad "they differ: $(tr '\n' ';' <<<"${out:-the page lists none}")"
-for n in '<name>.events' '<name>.cloud' 'hook.sh' 'hooks.json'; do
+for n in '<name>.events' '<name>.cloud' 'reply-hook.sh' 'reply-hooks.json' '<name>.asked' '<name>.turn' '<name>.reply'; do
   grep -qxF -- "$n" "$t/code" && ok "the code read finds $n" || bad "the code read misses $n"
 done
 

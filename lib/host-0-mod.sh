@@ -1,5 +1,7 @@
 # The status mod: a Claude Code mod that only sessions started here load. It writes what the session is doing to the file
 # RS_STATUS names, and state_why reads it before the events and the screen. This file holds definitions only (it sorts first).
+# It also holds the other thing every session carries: the hook (install_hooks) and the records reply reads (fingerprints, .asked,
+# the idle check and rs_reply_cmd).
 # MOD_MIN: the oldest Claude Code that gets the mod
 MOD_MIN=2.1.287
 # mod_on <claude --version line>: whether this start loads the mod
@@ -243,4 +245,155 @@ export function register(on) {
 }
 MOD
   mv -f "$d/hooks/register.js.$$" "$d/hooks/register.js"
+}
+
+# RS_FP_PY: the one fingerprint: SHA-256 of a text with line endings made newlines, the white space at its two ends trimmed, and
+# exactly one wrapper removed: Claude Code gives the hook a long paste as "\n\n<pasted_content id=\"X\">\n" + text + "\n</pasted_content
+# id=\"X\">\n" (same id in both tags; tests/fixtures-hooks). Any other shape is hashed as it is, so it does not match: no reply
+RS_FP_PY='import hashlib, re
+def fp(t):
+    t = t.replace("\r\n", "\n").replace("\r", "\n")
+    m = re.fullmatch(r"\n\n<pasted_content id=\"([A-Za-z0-9]+)\">\n(.*)\n</pasted_content id=\"\1\">\n", t, re.S)
+    if m: t = m.group(2)
+    return hashlib.sha256(t.strip().encode("utf-8")).hexdigest()'
+# fp <text>: its fingerprint, from python3 (no python3, no replies)
+fp() { printf %s "$1" | python3 -I -c "$RS_FP_PY"$'\nimport sys\nprint(fp(sys.stdin.buffer.read().decode("utf-8", "replace")))'; }
+# asked_write <text>: the record of the last message this version sends: <name>.asked holds its fingerprint, this session's tmux id
+# and start time, and the time in UTC. Written under the typing lock, after every refusal check and just before the paste, with
+# the saved turn and reply removed first. With no python3 nothing is written (reply says so); a record that can't be written
+# refuses the send, nothing typed
+asked_write() {
+  command -v python3 >/dev/null 2>&1 || return 0
+  local base=${EV%.events} h id
+  h=$(fp "$1") && [ -n "$h" ] || fail "couldn't fingerprint the message; nothing typed"
+  id=$(tm display-message -p -t "=$S:" '#{session_id} #{session_created}' 2>/dev/null)
+  rm -f "$base.turn" "$base.reply"
+  ( umask 077; printf '%s\n%s\n%s\n' "$h" "$id" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$base.asked.$$" ) && mv -f "$base.asked.$$" "$base.asked" ||
+    { rm -f "$base.asked.$$"; fail "couldn't record the message sent in $base.asked; nothing typed"; }
+}
+# reply_forget <events file>: this session's three reply records (a start empties the events file, stop ends the session)
+# the records, by their names under the state folder: $STATE/$S.asked $STATE/$S.turn $STATE/$S.reply
+reply_forget() { local b=${1%.events}; rm -f "$b.asked" "$b.turn" "$b.reply"; }
+# RS_HOOK_PY: what the hook does with its input (after fp, from RS_FP_PY): saves the turn, and the reply for it. It holds no single quote
+RS_HOOK_PY='import json, os, sys, tempfile
+ev, base = sys.argv[1], sys.argv[2]
+def rm(*suffixes):
+    for x in suffixes:
+        try: os.unlink(base + x)
+        except OSError: pass
+def put(suffix, text):
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(base) or ".", prefix=".reply.")
+    with os.fdopen(fd, "w", encoding="utf-8") as f: f.write(text)
+    os.replace(tmp, base + suffix)
+try:
+    d = json.load(sys.stdin)
+    if not isinstance(d, dict): d = None
+except Exception:
+    d = None
+try:
+    if ev == "SessionStart":
+        # a compaction keeps the turn; so does a source that cannot be read
+        src = d.get("source") if d else None
+        if src is not None and src != "compact": rm(".turn", ".reply")
+    elif ev == "UserPromptSubmit":
+        rm(".reply")
+        p = d.get("prompt") if d else None
+        if isinstance(p, str): put(".turn", fp(p) + "\n")
+        else: rm(".turn")
+    elif ev == "Stop":
+        try: turn = open(base + ".turn", encoding="utf-8").readline().strip()
+        except OSError: turn = ""
+        m = d.get("last_assistant_message") if d else None
+        if turn and isinstance(m, str) and m: put(".reply", turn + "\n" + m)
+except Exception:
+    pass'
+# install_hooks: the hook script and a settings file naming it for every event we track. The names are this version's own
+# (reply-hook.sh, reply-hooks.json): an older start rewrites only hook.sh and hooks.json, so a session started here keeps its hook
+install_hooks() {
+  mkdir -p "$STATE"
+  {
+    cat <<'HOOK'
+#!/bin/bash
+# remote-session hook: one line per event to $RS_EVENTS, and the saved turn and reply reply reads. Never blocks, never fails the session.
+f=${RS_EVENTS:-}; ev=${1:-}; [ -n "$f" ] && [ -n "$ev" ] || exit 0
+input=$(cat 2>/dev/null)
+if [ "$ev" = Notification ]; then
+  # only a permission prompt matters; the other notifications (idle reminders) change nothing
+  grep -q '"notification_type" *: *"permission_prompt"' <<<"$input" || exit 0
+  ev=Permission
+fi
+HOOK
+    printf 'FP_PY=%q\nHOOK_PY=%q\n' "$RS_FP_PY" "$RS_HOOK_PY"
+    cat <<'HOOK'
+case $ev in
+  UserPromptSubmit|Stop|SessionStart)
+    # before the Stop line below: a caller that sees the session idle finds its reply already saved
+    if command -v python3 >/dev/null 2>&1; then
+      t=""; command -v timeout >/dev/null 2>&1 && t="timeout 2"
+      printf '%s' "$input" | $t python3 -I -c "$FP_PY"$'\n'"$HOOK_PY" "$ev" "${f%.events}" >/dev/null 2>&1
+    fi ;;
+esac
+echo "$(date +%s) $ev" >> "$f" 2>/dev/null
+exit 0
+HOOK
+  } > "$STATE/reply-hook.sh.$$"
+  chmod +x "$STATE/reply-hook.sh.$$"; mv -f "$STATE/reply-hook.sh.$$" "$STATE/reply-hook.sh"
+  local e hooks=""
+  for e in SessionStart UserPromptSubmit PreToolUse PostToolUse Notification Stop SessionEnd; do
+    hooks+="${hooks:+,}\"$e\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"$STATE/reply-hook.sh $e\"}]}]"
+  done
+  # editorMode: the account may use vim keys; a driven session gets the plain, modeless editor
+  # promptSuggestionEnabled: Claude Code's dim suggested prompt in an empty box reads as typed text to a caller
+  echo "{\"editorMode\":\"normal\",\"promptSuggestionEnabled\":false,\"hooks\":{$hooks}}" > "$STATE/reply-hooks.json.$$"
+  mv -f "$STATE/reply-hooks.json.$$" "$STATE/reply-hooks.json"
+}
+# idle_check: what idle says, drafts included: sets w (the word and its source) and st (the word). typed: idle, but the prompt box holds
+# text this launcher didn't send (the owner's draft), so a paste would join it. An earlier send's own text, left by a lost Enter, is
+# not a draft: the next send clears it
+idle_check() {
+  local pend box
+  w=$(state_why); st=${w%% *}
+  if [ "$st" = idle ] && [ -n "$(draft_text)" ]; then
+    pend=$STATE/${S#rs-}.pending
+    [ -f "$pend" ] && { box=$(draft_text | tr -d '[:space:]'); [ "$box" = "$(tr -d '[:space:]' < "$pend")" ] || [[ $box == "[Pastedtext"* ]]; } || st=typed
+    # a draft typed in an idle session: note when it was first seen, for clear
+    [ "$st" != typed ] || draft_seen "$(draft_hash)" >/dev/null
+  fi
+  # anything but a draft in an idle box ends the note: a draft that was submitted must not hand its age to the next one
+  # the owner types (busy included: the turn that took the draft has begun)
+  [ "$st" = typed ] || draft_gone
+}
+# rs_reply_cmd <name>: the host half of reply. Idle's own check first (any word but idle: nothing on stdout, the word on stderr,
+# idle's code). When idle, the saved reply is printed only if its fingerprint is .asked's and this session's id and start time are the
+# ones .asked holds; it is looked for again for up to 2s, since the hook may still be finishing. The answer is a first line
+# "rs-reply: host <time asked> <seconds ago>", then the message in base64, so the session's words can never read as anything else
+rs_reply_cmd() {
+  sess "$1"
+  if [ -f "$CF" ]; then
+    # a cloud session: the host only says where the reply is; the caller fetches it. "rs-reply: cloud <token> <n> <address>", then the page
+    local crec=$STATE/$1.cloud-replies ctok cn caddr
+    [ -f "$crec" ] || { echo "remote-session: $1 was started without --replies, so there is no reply to read; its page: $(cloud_url)" >&2; exit 5; }
+    { IFS= read -r ctok; IFS= read -r cn; IFS= read -r caddr; } < "$crec" 2>/dev/null
+    [[ $ctok =~ ^[A-Za-z0-9]+$ ]] && [[ $cn =~ ^[0-9]+$ ]] || fail "$crec is not a reply record; its page: $(cloud_url)"
+    echo "rs-reply: cloud $ctok $cn $caddr"; cloud_url; exit 0
+  fi
+  command -v python3 >/dev/null 2>&1 || fail "this host has no python3, which reply needs to read the saved reply"
+  local base=${EV%.events} end=$((SECONDS + 2)) af id want got asked_t ago
+  while :; do
+    idle_check "$1"
+    [ "$st" = idle ] || { echo "$st" >&2; exit "$(code "$st")"; }
+    # no record, or one a different session left: no reply to look for
+    [ -f "$base.asked" ] || break
+    { IFS= read -r af; IFS= read -r want; IFS= read -r asked_t; } < "$base.asked" 2>/dev/null
+    id=$(tm display-message -p -t "=$S:" '#{session_id} #{session_created}' 2>/dev/null)
+    [ "$id" = "$want" ] || break
+    got=""; [ ! -f "$base.reply" ] || IFS= read -r got < "$base.reply" 2>/dev/null
+    if [ -n "$got" ] && [ "$got" = "$af" ]; then
+      ago=$(( $(date +%s) - $(date -u -d "$asked_t" +%s 2>/dev/null || python3 -I -c 'import sys, calendar, time; print(calendar.timegm(time.strptime(sys.argv[1], "%Y-%m-%dT%H:%M:%SZ")))' "$asked_t") )); [ "$ago" -ge 0 ] || ago=0   # a clock stepped back
+      echo "rs-reply: host $asked_t $ago"; tail -n +2 "$base.reply" | base64 | tr -d '\n'; echo; exit 0
+    fi
+    [ "$SECONDS" -lt "$end" ] || break
+    sleep 0.2
+  done
+  echo "remote-session: no reply to the last message sent; read the screen" >&2; exit 8
 }

@@ -56,32 +56,6 @@ modeline() {
 # screen shows the interrupt hint Claude draws while a turn runs
 turn_started() { grep -qE ' (UserPromptSubmit|PreToolUse|PostToolUse)$' "$EV" 2>/dev/null || pane | grep -q 'esc to interrupt'; }
 code() { case $1 in idle) echo 0 ;; busy) echo 1 ;; permission) echo 2 ;; exited) echo 3 ;; typed) echo 6 ;; limit) echo 7 ;; dialog) echo 9 ;; *) echo 4 ;; esac; }
-# install_hooks: the hook script and a settings file naming it for every event we track
-install_hooks() {
-  mkdir -p "$STATE"
-  cat > "$STATE/hook.sh.$$" <<'HOOK'
-#!/bin/bash
-# remote-session hook: one line per event to $RS_EVENTS. Never blocks, never fails the session.
-f=${RS_EVENTS:-}; ev=${1:-}; [ -n "$f" ] && [ -n "$ev" ] || exit 0
-input=$(cat 2>/dev/null)
-if [ "$ev" = Notification ]; then
-  # only a permission prompt matters; the other notifications (idle reminders) change nothing
-  grep -q '"notification_type" *: *"permission_prompt"' <<<"$input" || exit 0
-  ev=Permission
-fi
-echo "$(date +%s) $ev" >> "$f" 2>/dev/null
-exit 0
-HOOK
-  chmod +x "$STATE/hook.sh.$$"; mv -f "$STATE/hook.sh.$$" "$STATE/hook.sh"
-  local e hooks=""
-  for e in SessionStart UserPromptSubmit PreToolUse PostToolUse Notification Stop SessionEnd; do
-    hooks+="${hooks:+,}\"$e\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"$STATE/hook.sh $e\"}]}]"
-  done
-  # editorMode: the account may use vim keys; a driven session gets the plain, modeless editor
-  # promptSuggestionEnabled: Claude Code's dim suggested prompt in an empty box reads as typed text to a caller
-  echo "{\"editorMode\":\"normal\",\"promptSuggestionEnabled\":false,\"hooks\":{$hooks}}" > "$STATE/hooks.json.$$"
-  mv -f "$STATE/hooks.json.$$" "$STATE/hooks.json"
-}
 # The typing lock. Two remote-sessions typing into one session at once leave one command twice, unsent, in its prompt box, so
 # every put runs under a lock: a folder under $STATE/typing, one per tmux server and session, held from the empty-box check
 # through the paste and its Enter, never through the wait for what comes of it. A lock older than 120s was left by a dead run.
@@ -484,7 +458,7 @@ send_into() {
   # is, not what it says: the text is the owner's, and a caller may log this line
   draft=$(draft_text); [ -z "$draft" ] || fail "$1 has a draft in its prompt box ($(printf %s "$draft" | wc -c | tr -d ' ') bytes); a paste would join it and the Enter would send both. Read it with screen, or ask the owner to clear it"
   draft_gone   # the box is empty, so no draft's first-seen note is still true
-  QUEUED="" COMMAND=""; paste_prompt "$2"
+  QUEUED="" COMMAND=""; asked_write "$2"; paste_prompt "$2"
 }
 
 # reload_pane: /reload-plugins into the claude in the pane PT (session $S, hook log $EV, /dev/null for a session

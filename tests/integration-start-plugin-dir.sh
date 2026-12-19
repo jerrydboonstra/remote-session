@@ -38,7 +38,7 @@ EOS
 rs() { out=$("$here/remote-session" "$@" 2>&1); rc=$?; }
 # dirs: the values claude got after each --plugin-dir, one a line
 dirs() { awk 'p { print; p = 0; next } $0 == "--plugin-dir" { p = 1 }' "$t/args" 2>/dev/null; }
-nothing_made() { ! tmux has-session -t "=rs-$1" 2>/dev/null && [ -z "$(ls "$S/$1".* 2>/dev/null)" ] && [ ! -e "$S/hooks.json" ] && [ ! -e "$S/hook.sh" ]; }
+nothing_made() { ! tmux has-session -t "=rs-$1" 2>/dev/null && [ -z "$(ls "$S/$1".* 2>/dev/null)" ] && [ ! -e "$S/reply-hooks.json" ] && [ ! -e "$S/hook.sh" ]; }
 
 echo "== refused before anything is made"
 for bad_path in rel/path "" $'/a\nb'; do
