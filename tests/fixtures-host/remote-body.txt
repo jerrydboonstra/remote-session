@@ -545,6 +545,7 @@ list_all() {
       [ -f "$f" ] || continue; n=$(basename "$f" .plain)
       if plain_ours "$n"; then sess "$n"; codex_list_line "$n" || failed=5; fi
     done
+    hand_started_local
   fi
   for f in "$STATE"/*.cloud; do [ -f "$f" ] && echo "$(basename "$f" .cloud) cloud $(cut -d' ' -f2 "$f")"; done
   return "$failed"
@@ -552,19 +553,20 @@ list_all() {
 # list_servers: each server's sessions with its socket's name. The chosen server shows every rs- session, as before; the others
 # only those remote-session started. A server reached by two names is read once
 list_servers() {
-  local srv panes p s idc start n want seen=" " chosen=1 failed=0
+  local srv panes p s idc start n want hs seen=" " chosen=1 failed=0
   while IFS= read -r srv; do
     panes=$(panes_of "$srv" | awk -F'\t' '!x[$1]++') || panes=""
     p=$(awk -F'\t' 'NR == 1 { print $3 }' <<<"$panes")
     if [ -n "$p" ] && [[ $seen != *" $p "* ]]; then
-      seen+="$p "
+      seen+="$p "; hs=""
       while IFS=$'\t' read -r s idc _ start; do
         want=""; [ ! -f "$STATE/$s.plain" ] || IFS= read -r want < "$STATE/$s.plain" || true
         if [ -n "$want" ] && [ "$want" = "$idc" ]; then n=$s
         elif [[ $s == rs-* ]] && { [ -n "$chosen" ] || { [ -f "$STATE/${s#rs-}.events" ] && [[ $start == *'unset $(env | awk'* ]]; }; }; then n=${s#rs-}
-        else continue; fi
+        else hs+="${idc%% *}"$'\t'"$s"$'\n'; continue; fi
         ( use_server "$srv"; S=$s; EV=$STATE/$n.events; codex_list_line "$n" "(${p##*/} socket)" ) </dev/null || failed=5
       done <<<"$panes"
+      hand_started_pass "$srv" "$p" "$hs"
     fi
     chosen=""
   done < <(servers)
@@ -2117,6 +2119,56 @@ codex_list_line() {
   word=$(codex_list_state "$1") || return 5
   printf '%s %s%s\n' "$1" "$word" "${2:+ $2}"
 }
+
+# hand_started_kind <session id>: claude or codex when one runs in any pane of the session (as the pane's own program or below its
+# shell), by claude_name and codex_alive. 1: neither. 2: the process list couldn't be read
+hand_started_kind() {
+  local owner snapshot pid stamp comm rc=0
+  if ! { owner=$(tm display-message -p -t "$1" '#{pid}/#{session_id}/#{session_created}' 2>/dev/null) && codex_valid_owner "$owner"; }; then
+    tm has-session -t "$1" 2>/dev/null || return 1; return 2
+  fi
+  snapshot=$(codex_snapshot "$owner") || { tm has-session -t "$1" 2>/dev/null || return 1; return 2; }
+  [ -n "$snapshot" ] || return 1   # a pane whose program ended (remain-on-exit) is in no process list: it runs neither
+  while IFS=$'\t' read -r pid stamp comm; do claude_name "$comm" && { echo claude; return 0; }; done <<<"$snapshot"
+  CODEX_CREATED=$owner codex_alive || rc=$?
+  case $rc in 0) echo codex ;; 1) return 1 ;; *) return 2 ;; esac
+}
+# hand_started_lines <socket note> <rows>: a line `<tmux name> hand-started claude|codex<note>` for each row ("<session id>", a tab,
+# the name) whose session runs one. The name's space, tab, | and control characters print as ?. Read only: it types nothing and
+# writes nothing. A session whose processes can't be read gets a warning on stderr and no line; the exit code stays as it was
+hand_started_lines() {
+  local id name kind rc
+  while IFS=$'\t' read -r id name; do
+    [ -n "$id" ] || continue
+    rc=0; kind=$(hand_started_kind "$id" </dev/null) || rc=$?
+    name=${name//[[:space:][:cntrl:]|]/?}
+    case $rc in
+      0) printf '%s hand-started %s%s\n' "$name" "$kind" "${1:+ $1}" ;;
+      2) echo "remote-session: $name: hand-started session's processes couldn't be read" >&2 ;;
+    esac
+  done <<<"$2"
+  return 0
+}
+# hand_started_local: with no tmux-socket-also, the chosen server's sessions that list shows no other line for
+hand_started_local() {
+  local dflt="" id n rows=""
+  while IFS=$'\t' read -r id n; do
+    case $n in rs-*|"") continue ;; esac
+    plain_ours "$n" || rows+="$id"$'\t'"$n"$'\n'
+  done < <(tm list-sessions -F '#{session_id}'$'\t''#{session_name}' 2>/dev/null)
+  hand_started_lines "" "$rows"
+}
+# hand_started_pass <server> <socket path> <rows>: one server of tmux-socket-also's scan. Those scanned: the
+# chosen one and each one the file names. tmux's default server, which list also looks at (-) for our own older sessions, only
+# when the file names it too (by any name with that socket path)
+hand_started_pass() {
+  local a named=""
+  if [ "$1" = - ]; then
+    for a in ${ALSO:-}; do [ "$(panes_of "$a" | awk -F'\t' 'NR == 1 { print $3 }')" != "$2" ] || named=1; done
+    [ -n "$named" ] || return 0
+  fi
+  ( use_server "$1"; hand_started_lines "(${2##*/} socket)" "$3" ) || :
+}
 # deny_prompt: Escape at a permission prompt. The dialog closing is the answer. What the turn does next is the model's
 # (in 2.1.296 it may go on), so this doesn't wait for it: Denied reads busy until a Stop, or a screen that shows the
 # turn over
@@ -2454,12 +2506,30 @@ rc_disconnect() {
   done
   rc_give_up "pressed Enter on 'Disconnect this session', but the screen never showed 'Remote Control disconnected.'"
 }
-# rc_close_menu: press Escape on the open menu and wait up to 5s for it to close
+# rc_close_menu [suffix]: press Escape on the open menu and wait up to 5s for it to close; the suffix ends the failure line
 rc_close_menu() {
   local i
   tm send-keys -t "=$S:" Escape
   for i in $(seq 1 20); do rc_menu_open || break; sleep 0.25; done
-  ! rc_menu_open || fail "the Remote Control menu is still open 5s after Escape; read it with screen"
+  ! rc_menu_open || fail "the Remote Control menu is still open 5s after Escape; read it with screen${1:-}"
+}
+# rc_seen: what the screen alone says about Remote Control, for a failure line: on, off, unknown or still connecting. Never
+# the record: a switch that wasn't confirmed must not be reported off unless the screen says so
+rc_seen() {
+  if rc_menu_open; then echo on
+  elif grep -q ' · /rc connecting' <<<"$(pane)"; then echo "still connecting"
+  else rc_state; fi
+}
+# rc_ready: take the typing lock back and wait up to 3s for an idle session with no dialog and an empty box; 1 when it isn't
+# so (the lock is then still held, if it was had; the exit releases it)
+rc_ready() {
+  local i
+  type_lock send || return 1
+  for i in $(seq 1 12); do
+    [ "$(state)" = idle ] && ! dialog_open && [ -z "$(draft_text)" ] && return 0
+    sleep 0.25
+  done
+  return 1
 }
 # rc_switch <on|off> <title>: switch the session's Remote Control the way an owner does by hand. It acts only on an idle session
 # with an empty prompt, and answers with idle's words and codes for any other state, sending nothing. Already in the asked
@@ -2469,7 +2539,10 @@ rc_close_menu() {
 # means it was off and is on now, so /remote-control again and Disconnect from the menu. Any other dialog: exit 9.
 # off sends /remote-control, moves the pointer to the "Disconnect this session" line by reading the screen between keys, presses
 # Enter and succeeds only when the screen shows the disconnected line.
-# on sends /remote-control <title>; a menu opening instead means it was on already: Escape, and exit 0.
+# on with a title sends /rename <title>, looks again (idle, no dialog, empty box, else exit 5 with nothing more typed), then sends
+# /remote-control under that same lock; with no title only /remote-control. Nothing ever follows /remote-control: Claude Code 2.1.347
+# and later send it to the session as a prompt. A menu opening means it was on already: Escape, and exit 0. Every failure after
+# /remote-control was typed says what the screen reads.
 rc_switch() {
   local want=$1 title=$2 st cur src i p
   type_lock send || busy_typing
@@ -2487,20 +2560,30 @@ rc_switch() {
   [ "$cur" != "$want" ] || { [ "$want" = off ] && [ "$src" = record ]; } || { say "Remote Control is already $want"; exit 0; }
   QUEUED="" COMMAND=""
   if [ "$want" = on ]; then
-    paste_prompt "/remote-control $title"
+    local named="" why
+    if [ -n "$title" ]; then
+      paste_prompt "/rename $title"
+      [ -z "$QUEUED" ] || fail "a turn started, so /rename is queued and the name isn't set yet; Remote Control was not switched on"
+      rc_ready || fail "the name is set, but Remote Control was not switched on: the session wasn't idle with an empty prompt and no dialog, or another remote-session is typing into it; read it with screen"
+      named="; the name is set"
+    fi
+    # in a subshell, so that a paste that fails still gets the screen's reading; it lets the lock go itself when it works
+    why=$(paste_prompt "/remote-control" 2>&1) || fail "${why#remote-session: }$named; the screen says Remote Control is $(rc_seen)"
+    type_unlock
     for i in $(seq 1 60); do
       if rc_menu_open; then
-        rc_close_menu
+        rc_close_menu "$named; the screen says Remote Control is on"
         rc_record_set on; say "Remote Control was already on; left it on"; exit 0
       fi
       p=$(pane)
       # " · /rc connecting…" reads on to rc_state, but a connection that is still starting can fail ("/rc failed"): wait it out
       [ "$(rc_state)" = on ] && ! grep -q ' · /rc connecting' <<<"$p" && { rc_record_set on; say "Remote Control is on"; exit 0; }
       # under token auth Remote Control can't start; the banner says "/rc failed" (as start reads it)
-      grep -q '/rc failed' <<<"$p" && fail "Remote Control didn't start: the screen shows '/rc failed' (it needs a full claude.ai login, not a token login); read it with screen"
+      grep -q '/rc failed' <<<"$p" && fail "Remote Control didn't start: the screen shows '/rc failed' (it needs a full claude.ai login, not a token login); read it with screen$named; the screen says Remote Control is $(rc_seen)"
       sleep 0.25
     done
-    rc_give_up "sent /remote-control, but the screen shows neither Remote Control on nor its menu after 15s"
+    # the screen is read before rc_give_up's Escape closes anything
+    rc_give_up "sent /remote-control, but the screen shows neither Remote Control on nor its menu after 15s$named; the screen says Remote Control is $(rc_seen)"
   fi
   paste_prompt "/remote-control"
   if [ "$src" != screen ]; then

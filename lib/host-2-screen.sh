@@ -335,12 +335,30 @@ rc_disconnect() {
   done
   rc_give_up "pressed Enter on 'Disconnect this session', but the screen never showed 'Remote Control disconnected.'"
 }
-# rc_close_menu: press Escape on the open menu and wait up to 5s for it to close
+# rc_close_menu [suffix]: press Escape on the open menu and wait up to 5s for it to close; the suffix ends the failure line
 rc_close_menu() {
   local i
   tm send-keys -t "=$S:" Escape
   for i in $(seq 1 20); do rc_menu_open || break; sleep 0.25; done
-  ! rc_menu_open || fail "the Remote Control menu is still open 5s after Escape; read it with screen"
+  ! rc_menu_open || fail "the Remote Control menu is still open 5s after Escape; read it with screen${1:-}"
+}
+# rc_seen: what the screen alone says about Remote Control, for a failure line: on, off, unknown or still connecting. Never
+# the record: a switch that wasn't confirmed must not be reported off unless the screen says so
+rc_seen() {
+  if rc_menu_open; then echo on
+  elif grep -q ' · /rc connecting' <<<"$(pane)"; then echo "still connecting"
+  else rc_state; fi
+}
+# rc_ready: take the typing lock back and wait up to 3s for an idle session with no dialog and an empty box; 1 when it isn't
+# so (the lock is then still held, if it was had; the exit releases it)
+rc_ready() {
+  local i
+  type_lock send || return 1
+  for i in $(seq 1 12); do
+    [ "$(state)" = idle ] && ! dialog_open && [ -z "$(draft_text)" ] && return 0
+    sleep 0.25
+  done
+  return 1
 }
 # rc_switch <on|off> <title>: switch the session's Remote Control the way an owner does by hand. It acts only on an idle session
 # with an empty prompt, and answers with idle's words and codes for any other state, sending nothing. Already in the asked
@@ -350,7 +368,10 @@ rc_close_menu() {
 # means it was off and is on now, so /remote-control again and Disconnect from the menu. Any other dialog: exit 9.
 # off sends /remote-control, moves the pointer to the "Disconnect this session" line by reading the screen between keys, presses
 # Enter and succeeds only when the screen shows the disconnected line.
-# on sends /remote-control <title>; a menu opening instead means it was on already: Escape, and exit 0.
+# on with a title sends /rename <title>, looks again (idle, no dialog, empty box, else exit 5 with nothing more typed), then sends
+# /remote-control under that same lock; with no title only /remote-control. Nothing ever follows /remote-control: Claude Code 2.1.347
+# and later send it to the session as a prompt. A menu opening means it was on already: Escape, and exit 0. Every failure after
+# /remote-control was typed says what the screen reads.
 rc_switch() {
   local want=$1 title=$2 st cur src i p
   type_lock send || busy_typing
@@ -368,20 +389,30 @@ rc_switch() {
   [ "$cur" != "$want" ] || { [ "$want" = off ] && [ "$src" = record ]; } || { say "Remote Control is already $want"; exit 0; }
   QUEUED="" COMMAND=""
   if [ "$want" = on ]; then
-    paste_prompt "/remote-control $title"
+    local named="" why
+    if [ -n "$title" ]; then
+      paste_prompt "/rename $title"
+      [ -z "$QUEUED" ] || fail "a turn started, so /rename is queued and the name isn't set yet; Remote Control was not switched on"
+      rc_ready || fail "the name is set, but Remote Control was not switched on: the session wasn't idle with an empty prompt and no dialog, or another remote-session is typing into it; read it with screen"
+      named="; the name is set"
+    fi
+    # in a subshell, so that a paste that fails still gets the screen's reading; it lets the lock go itself when it works
+    why=$(paste_prompt "/remote-control" 2>&1) || fail "${why#remote-session: }$named; the screen says Remote Control is $(rc_seen)"
+    type_unlock
     for i in $(seq 1 60); do
       if rc_menu_open; then
-        rc_close_menu
+        rc_close_menu "$named; the screen says Remote Control is on"
         rc_record_set on; say "Remote Control was already on; left it on"; exit 0
       fi
       p=$(pane)
       # " · /rc connecting…" reads on to rc_state, but a connection that is still starting can fail ("/rc failed"): wait it out
       [ "$(rc_state)" = on ] && ! grep -q ' · /rc connecting' <<<"$p" && { rc_record_set on; say "Remote Control is on"; exit 0; }
       # under token auth Remote Control can't start; the banner says "/rc failed" (as start reads it)
-      grep -q '/rc failed' <<<"$p" && fail "Remote Control didn't start: the screen shows '/rc failed' (it needs a full claude.ai login, not a token login); read it with screen"
+      grep -q '/rc failed' <<<"$p" && fail "Remote Control didn't start: the screen shows '/rc failed' (it needs a full claude.ai login, not a token login); read it with screen$named; the screen says Remote Control is $(rc_seen)"
       sleep 0.25
     done
-    rc_give_up "sent /remote-control, but the screen shows neither Remote Control on nor its menu after 15s"
+    # the screen is read before rc_give_up's Escape closes anything
+    rc_give_up "sent /remote-control, but the screen shows neither Remote Control on nor its menu after 15s$named; the screen says Remote Control is $(rc_seen)"
   fi
   paste_prompt "/remote-control"
   if [ "$src" != screen ]; then
