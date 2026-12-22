@@ -1,5 +1,16 @@
 # remote-session changelog
 
+## 0.5.45 (2026-12-22)
+
+### New
+
+- `list` also shows a tmux session started by hand that runs Claude Code or Codex, as `<name> hand-started claude` or `hand-started codex`. It only reads: `stop` and `send` still ignore such a session.
+
+### Fixes
+
+- `rc on --title` now names the session with `/rename` and no longer sends the title to it as a prompt. With no `--title`, the session keeps its name.
+- `preflight --model` now refuses a value that is neither an alias nor a model id, with exit 64 before any ssh, as `start` does.
+
 ## 0.5.44 (2026-12-18)
 
 ### New

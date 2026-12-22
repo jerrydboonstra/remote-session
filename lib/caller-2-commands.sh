@@ -10,7 +10,10 @@ case $cmd in
   preflight)
     model=$DEFAULT_MODEL home="" cli=claude model_given="" home_given=""
     while [ $# -gt 0 ]; do case $1 in
-      --model) [ $# -ge 2 ] || usage; model=$2 model_given=1; shift 2 ;;
+      # an alias or a model id, as start takes it; a value that is neither is refused here, before ssh (an empty one means none)
+      --model) [ $# -ge 2 ] || usage
+        [ -z "$2" ] || [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*(\[[A-Za-z0-9]+\])?$ ]] || die "--model takes an alias or a model id: '$2'"
+        model=$2 model_given=1; shift 2 ;;
       --home) [ $# -ge 2 ] || usage; home=$2 home_given=1; shift 2 ;;
       --cli) [ $# -ge 2 ] || usage; cli=$2; shift 2 ;; *) usage ;; esac; done
     case $cli in claude) ;; codex) [ -z "$model_given" ] || die "--model is not supported by preflight --cli codex"; model="" ;;
@@ -203,12 +206,13 @@ print(json.dumps(d))'
       case "${out%% *}:$rc" in on:0|off:1|unknown:2|missing:4) exit "$rc" ;; *) exit 5 ;; esac
     fi
     while [ $# -gt 0 ]; do
-      case $1 in --title) [ -z "$title" ] && [ $# -ge 2 ] && [ -n "$2" ] || usage; title=$2; shift 2 ;; *) usage ;; esac
+      case $1 in --title) [ -z "$title" ] && [ $# -ge 2 ] && [[ $2 == *[![:space:]]* ]] || usage; title=$2; shift 2 ;; *) usage ;; esac
     done
     [ -z "$title" ] || [ "$want" = on ] || usage
-    # a newline or an escape in the title would be pasted into the prompt box and could submit more than /remote-control
+    # a newline or an escape in the title would be pasted into the prompt box and could submit more than /rename <title>
     [[ $title != *[[:cntrl:]]* ]] || die "--title may not hold a control character (a newline, a tab, an escape)"
-    rc=0; out=$(remote rc "$name" "$want" "${title:-$HOST-$name}") || rc=$?
+    [ "$want" = on ] || title=$HOST-$name   # off's third word is unused; on with no title leaves the session's name alone
+    rc=0; out=$(remote rc "$name" "$want" "$title") || rc=$?
     [ -n "$out" ] && echo "$out"; exit "$rc" ;;
   idle)
     # only the eight state words carry a state code; anything else is a failure, never "busy"

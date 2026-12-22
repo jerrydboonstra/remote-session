@@ -8,8 +8,9 @@
 # Two more screens are real captures from Claude Code 2.1.328 (rc-on-2.1.328.screen, rc-disconnected-2.1.328.screen, taken from a live run on a Linux
 # host, the session link removed, the scratch folder and session names replaced by 'demo-dir-1' and 'demo-sess', every other byte kept): that Claude Code draws a no-break space after the '⎿' of the disconnected line.
 # The state word each run_rc case passes (idle, dialog) is typed by hand here. tests/integration-rc-real-path.sh proves it is what the real state() says on that screen, in a fake claude: the open menu reads dialog (its "menu open" cases), the idle screens read idle (its "banner scrolled away", "record" and "no record" cases), /help reads dialog (its "help open" case). A drift fails that test, not this one.
-# The caller's side (usage, the default title) is tests/integration-rc-caller.sh: it needs an ssh stand-in, which a unit test may not make.
+# The caller's side (usage, the title it sends) is tests/integration-rc-caller.sh: it needs an ssh stand-in, which a unit test may not make.
 # Usage: tests/unit-rc-switch.sh
+# shellcheck disable=SC2015  # "cond && ok || bad": ok only echoes and counts, so bad never runs after it
 set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,10 +20,13 @@ RS=${RS_BIN:-$ROOT/bin/remote-session}   # RS_BIN: an older script to run the sa
 if [ -n "${RS_BIN:-}" ]; then htext=$(sed -n "/^read -r -d '' REMOTE <<'EOF'/,/^EOF\$/p" "$RS" | sed '1d;$d'); else htext=$(rs_host_text "$ROOT"); fi
 FX=$(cd "$(dirname "$0")" && pwd)/fixtures-dialog
 rs_tmpdir
+lift() { awk -v f="$1" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
+    on { print; if ($0 ~ /^}/) on = 0 }' <<<"$htext"; }
 fns=$(for f in rc_state rc_record_set rc_record_get rc_resolve rc_read pane_footer rc_menu_open rc_disconnected_line rc_selected rc_give_up rc_disconnect rc_close_menu rc_switch code draft_text input_text nodim dialog_open idle_or_dialog say fail; do
-  awk -v f="$f" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
-    on { print; if ($0 ~ /^}/) on = 0 }' <<<"$htext"; done)
+  lift "$f"; done)
 [ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 21 ] || { echo "couldn't read the functions from ${RS_BIN:-$ROOT/lib}"; exit 2; }
+# rc on's own helpers, apart from the count: a script from before them has none
+fns+=$'\n'$(lift rc_seen; lift rc_ready)
 
 # the screens that are not captures: made from a capture, said so here
 sed 's/^   ❯ Disconnect this session/     Disconnect this session/; s/^     Show QR code/   ❯ Show QR code/' "$FX/rc-menu-disconnect.screen" > "$t/menu-qr.screen"
@@ -37,32 +41,42 @@ grep -vE 'Remote Control disconnected|remote-control is active' "$t/on-no-banner
 # text typed in the box: the line under the last but one border (Claude pads the empty prompt with a no-break space)
 awk '/^────────/ { a = b; b = NR } { l[NR] = $0 } END { for (i = 1; i <= NR; i++) print (i == a + 1 ? "❯ half a message" : l[i]) }' "$FX/rc-on-idle.screen" > "$t/typed.screen"
 
-# run_rc <name> <want> <title> <session state>: runs rc_switch on the screens in $d. Files in $d: screen (the first), sent (the screen
-# the paste leads to), up.1 up.2 (the screens the Up presses lead to), enter, escape. Prints the output, then "rc=<exit>", the text
-# sent as "sent: <text>", and the keys as "keys: <k> <k>"
+# run_rc <want> <title> <session state>: runs rc_switch on the screens in $d. Files in $d: screen (the first), sent (the screen
+# the paste leads to; after-rename for a /rename paste, which otherwise leaves the screen alone), up.1 up.2 (the screens the Up presses lead to), enter, escape. Prints the output, then "rc=<exit>", the text
+# sent one line per paste, the keys on one line. $d/trace is the order of
+# lock, look (state), paste and unlock. Files state.after (the state once /rename is in), queued (the /rename paste is queued), nolock
+# (the lock can't be had after /rename) and fail (the /remote-control paste fails with that reason) make the rare cases
 run_rc() { # <want> <title> <state>
-  rm -f "$d/sends"; : > "$d/keys"; : > "$d/sent"; cp "$d/screen" "$d/now"
+  rm -f "$d/sends" "$d/held" "$d/renamed"; : > "$d/keys"; : > "$d/sent"; : > "$d/trace"; cp "$d/screen" "$d/now"
   out=$(bash -s <<EOF 2>&1
 set -uo pipefail
 S=rs-x; d=$d; RCREC=$d/rec
 $fns
 pane() { cat "\$d/now"; }
-state() { echo "$3"; }
+state() { echo look >> "\$d/trace"; if [ -f "\$d/renamed" ] && [ -f "\$d/state.after" ]; then cat "\$d/state.after"; else echo "$3"; fi; }
 sess() { :; }
+start_left() { :; }
 sleep() { :; }
-type_lock() { :; }   # the typing lock is tests/integration-reload.sh's
+# the lock is a file, so a release inside a subshell shows to the caller, as the real one's folder does; released at exit, as the real trap does
+type_lock() { [ ! -e "\$d/held" ] || return 0; [ ! -e "\$d/renamed" ] || [ ! -e "\$d/nolock" ] || return 1; : > "\$d/held"; echo lock >> "\$d/trace"; trap type_unlock EXIT; }
+type_unlock() { [ -e "\$d/held" ] || return 0; rm -f "\$d/held"; echo unlock >> "\$d/trace"; trap - EXIT; }
 tm() { case \$1 in
   capture-pane) cat "\$d/now" ;;
   send-keys) k=\${@: -1}; echo "\$k" >> "\$d/keys"; n=\$(grep -c "^\$k\$" "\$d/keys"); f=\$d/\$(echo "\$k" | tr 'A-Z' 'a-z').\$n
     [ -f "\$f" ] || f=\$d/\$(echo "\$k" | tr 'A-Z' 'a-z'); [ -f "\$f" ] && cp "\$f" "\$d/now" ;;
   esac; }
-paste_prompt() { printf '%s' "\$1" > "\$d/sent"; echo x >> "\$d/sends"; n=\$(wc -l < "\$d/sends" | tr -d " ")
-  if [ -f "\$d/tstate" ]; then
-    # a fake /remote-control that toggles: off -> on prints the active line; on -> opens the menu
-    if [ "\$(cat "\$d/tstate")" = off ]; then echo on > "\$d/tstate"; cp "\$d/t-active" "\$d/now"; else cp "\$d/t-menu" "\$d/now"; fi
-  elif [ -f "\$d/send.\$n" ]; then cp "\$d/send.\$n" "\$d/now"
-  elif [ -f "\$d/after-send" ]; then cp "\$d/after-send" "\$d/now"; fi
-  COMMAND=1; }
+paste_prompt() { type_lock send; printf '%s\\n' "\$1" >> "\$d/sent"; echo "paste \$1" >> "\$d/trace"; COMMAND=1
+  case \$1 in
+  /rename*) [ ! -e "\$d/failrename" ] || fail "tmux couldn't paste the text"; : > "\$d/renamed"; [ ! -f "\$d/after-rename" ] || cp "\$d/after-rename" "\$d/now"; [ ! -e "\$d/queued" ] || QUEUED=1 ;;
+  *) echo x >> "\$d/sends"; n=\$(wc -l < "\$d/sends" | tr -d " ")
+    [ ! -e "\$d/fail" ] || fail "\$(cat "\$d/fail")"
+    if [ -f "\$d/tstate" ]; then
+      # a fake /remote-control that toggles: off -> on prints the active line; on -> opens the menu
+      if [ "\$(cat "\$d/tstate")" = off ]; then echo on > "\$d/tstate"; cp "\$d/t-active" "\$d/now"; else cp "\$d/t-menu" "\$d/now"; fi
+    elif [ -f "\$d/send.\$n" ]; then cp "\$d/send.\$n" "\$d/now"
+    elif [ -f "\$d/after-send" ]; then cp "\$d/after-send" "\$d/now"; fi ;;
+  esac
+  type_unlock; }
 rc_switch "$1" "$2"
 EOF
   ); rc=$?
@@ -80,6 +94,8 @@ check() { # <what> <want exit> <want sent> <want keys> [text the output has]
   [ -n "$ok" ] && ok "$1 (exit $rc, sent '$(cat "$d/sent")', keys '$keys')" || bad "$1:$why output: $(show)"
 }
 
+twice=$'/remote-control\n/remote-control'
+named=$'/rename my-title\n/remote-control'
 echo "== the screens say what state Remote Control is in"
 # the state word passed to rd_of (idle) is by hand: integration-rc-real-path.sh, "banner has scrolled away" and "no record", shows the real state() says idle on these screens
 rs_of() { bash -s <<EOF
@@ -190,27 +206,64 @@ scn 2; cp "$FX/rc-on-2.1.328.screen" "$d/screen"; cp "$t/menu-close-disc.screen"
 run_rc off T idle
 check "off ends on the real 2.1.328 disconnected screen" 0 "/remote-control" "Enter" "Remote Control is off"
 
-echo "== 3: on sends /remote-control with the title, and a menu opening means it was already on"
+echo "== 3: on names the session with /rename, then sends /remote-control bare; a menu opening means it was already on"
 scn 3; cp "$FX/rc-off-idle.screen" "$d/screen"; cp "$FX/rc-connected.screen" "$d/after-send"
 run_rc on my-title idle
-check "on from off" 0 "/remote-control my-title" "" "Remote Control is on"
+check "on from off" 0 "$named" "" "Remote Control is on"
+[ "$(tr '\n' '|' < "$d/trace")" = "lock|look|paste /rename my-title|unlock|lock|look|paste /remote-control|unlock|" ] \
+  && ok "the second look and the /remote-control paste run under one hold of the lock" || bad "trace: $(tr '\n' '|' < "$d/trace")"
+scn 3; cp "$FX/rc-off-idle.screen" "$d/screen"; cp "$FX/rc-connected.screen" "$d/after-send"
+run_rc on "" idle
+check "on with no title: /remote-control only" 0 "/remote-control" "" "Remote Control is on"
 scn 3; cp "$FX/rc-off-idle.screen" "$d/screen"; cp "$FX/rc-menu-continue.screen" "$d/after-send"; cp "$FX/rc-on-idle.screen" "$d/escape"
 run_rc on my-title idle
-check "a menu opens instead: Escape only, 'already on'" 0 "/remote-control my-title" "Escape" "already on"
+check "a menu opens instead: Escape only, 'already on'" 0 "$named" "Escape" "already on"
 scn 3; cp "$t/no-state.screen" "$d/screen"
 cp "$FX/rc-menu-continue.screen" "$d/after-send"; cp "$FX/rc-on-idle.screen" "$d/escape"
 run_rc on my-title idle
-check "on with the state unreadable still goes ahead; a menu means already on" 0 "/remote-control my-title" "Escape" "already on"
+check "on with the state unreadable still goes ahead; a menu means already on" 0 "$named" "Escape" "already on"
+scn 3; cp "$t/no-state.screen" "$d/screen"; cp "$FX/rc-menu-continue.screen" "$d/after-send"
+run_rc on my-title idle
+check "that menu stays open after Escape: exit 5, and it says on" 5 "$named" "Escape" "Remote Control is on"
 scn 3; cp "$FX/rc-off-idle.screen" "$d/screen"; sed 's/^\( ▝▝   ▝▝   .*\) · \/rc$/\1 · \/rc connecting…/; s/^\(.*▝▝   ▝▝   [^ ]*\)$/\1 · \/rc connecting…/' "$FX/rc-connected.screen" > "$d/after-send"
 run_rc on my-title idle
-check "the banner still says connecting: not reported on" 5 "/remote-control my-title" "" "neither Remote Control on nor its menu"
+check "the banner still says connecting: not reported on" 5 "$named" "" "neither Remote Control on nor its menu"
+grep -qF 'Remote Control is still connecting' <<<"$out" && ok "and it says still connecting" || bad "connecting: $(show)"
 scn 3; cp "$FX/rc-off-idle.screen" "$d/screen"; { cat "$FX/rc-off-idle.screen"; echo '  /rc failed'; } > "$d/after-send"
 run_rc on my-title idle
-check "token auth: the screen says '/rc failed'" 5 "/remote-control my-title" "" "/rc failed"
-
+check "token auth: the screen says '/rc failed'" 5 "$named" "" "/rc failed"
+grep -qF 'Remote Control is off' <<<"$out" && ok "and it says what the screen reads: off" || bad "/rc failed: $(show)"
 scn 3; cp "$FX/rc-off-idle.screen" "$d/screen"; cp "$FX/help.screen" "$d/after-send"; cp "$FX/rc-off-idle.screen" "$d/escape"
 run_rc on my-title idle
-check "on gives up with a dialog open: Escape once, said so" 5 "/remote-control my-title" "Escape" "pressed Escape"
+check "on gives up with a dialog open: Escape once, said so" 5 "$named" "Escape" "pressed Escape"
+scn 3; cp "$FX/rc-off-idle.screen" "$d/screen"; echo "sent, but the Enter was lost" > "$d/fail"
+run_rc on my-title idle
+check "the /remote-control paste fails: exit 5 with its reason" 5 "$named" "" "the Enter was lost"
+grep -qF 'Remote Control is off' <<<"$out" && grep -qF 'the name is set' <<<"$out" && ok "and it says the name is set and the screen reads off" || bad "paste failed: $(show)"
+[ ! -e "$d/held" ] && ok "no lock is left" || bad "the lock is still held"
+
+scn 3; cp "$FX/rc-off-idle.screen" "$d/screen"; : > "$d/failrename"
+run_rc on my-title idle
+check "/rename can't be typed: no /remote-control" 5 "/rename my-title" "" "couldn't paste"
+[ ! -e "$d/held" ] && ok "no lock is left" || bad "the lock is still held"
+scn 3; cp "$t/no-state.screen" "$d/screen"; echo off > "$d/rec"; echo "sent, but the Enter was lost" > "$d/fail"
+run_rc on my-title idle
+check "a failure with a record saying off and no screen line: unknown, never off" 5 "$named" "" "Remote Control is unknown"
+
+echo "== 3: after /rename it looks again, and types nothing more unless the session is idle with an empty box"
+for c in draft turn dialog nolock queued; do
+  scn 3; cp "$FX/rc-off-idle.screen" "$d/screen"
+  case $c in
+    draft) cp "$t/typed.screen" "$d/after-rename" ;;
+    turn) echo busy > "$d/state.after" ;;
+    dialog) cp "$FX/help.screen" "$d/after-rename" ;;
+    *) : > "$d/$c" ;;
+  esac
+  run_rc on my-title idle
+  check "$c after /rename: only /rename was sent" 5 "/rename my-title" "" "Remote Control was not switched on"
+  [ ! -e "$d/held" ] && ok "$c: no lock is left" || bad "$c: the lock is still held"
+done
+grep -qF 'queued' <<<"$out" && ok "a queued /rename is called queued, not set" || bad "queued: $(show)"
 
 echo "== 5: an already-open menu proves on: off disconnects from it, on closes it"
 # state "dialog" below is by hand: integration-rc-real-path.sh, "the menu is open", shows the real state() gives dialog on this menu (both footers); "help open" shows it for /help
@@ -244,10 +297,10 @@ check "record on, no state line: off disconnects" 0 "/remote-control" "Up Up Ent
 scn 6; cp "$t/no-state.screen" "$d/screen"; echo off > "$d/rec"; echo off > "$d/tstate"; cp "$FX/rc-connected.screen" "$d/t-active"; cp "$FX/rc-menu-continue.screen" "$d/t-menu"
 cp "$t/menu-qr2.screen" "$d/up.1"; cp "$FX/rc-menu-disconnect.screen" "$d/up.2"; cp "$FX/rc-disconnected.screen" "$d/enter"
 run_rc off T idle
-check "record off, no state line: off never trusts it; asks /remote-control, ends off (it was off)" 0 "/remote-control" "Up Up Enter" "was off"
+check "record off, no state line: off never trusts it; asks /remote-control, ends off (it was off)" 0 "$twice" "Up Up Enter" "was off"
 scn 6; cp "$t/no-state.screen" "$d/screen"; echo off > "$d/rec"; cp "$FX/rc-connected.screen" "$d/after-send"
 run_rc on T idle
-check "record off, no state line: on switches it on and records on" 0 "/remote-control T" "" "Remote Control is on"
+check "record off, no state line: on switches it on and records on" 0 $'/rename T\n/remote-control' "" "Remote Control is on"
 [ "$recd" = on ] && ok "the record says on after it" || bad "record after on: '$recd'"
 scn 6; cp "$FX/rc-off-idle.screen" "$d/screen"; echo on > "$d/rec"
 run_rc off T idle
@@ -261,7 +314,7 @@ check "the menu opens: it was on, Disconnect from it" 0 "/remote-control" "Up Up
 scn 7; cp "$t/no-state.screen" "$d/screen"; cp "$FX/rc-connected.screen" "$d/after-send"; cp "$FX/rc-menu-continue.screen" "$d/send.2"
 cp "$t/menu-qr2.screen" "$d/up.1"; cp "$FX/rc-menu-disconnect.screen" "$d/up.2"; cp "$FX/rc-disconnected.screen" "$d/enter"
 run_rc off T idle
-check "the screen says active: it was off; /remote-control again, then Disconnect" 0 "/remote-control" "Up Up Enter" "was off: switched on for a moment and back off"
+check "the screen says active: it was off; /remote-control again, then Disconnect" 0 "$twice" "Up Up Enter" "was off: switched on for a moment and back off"
 [ "$recd" = off ] && ok "the record says off after it" || bad "record after was-off: '$recd'"
 scn 7; cp "$t/no-state.screen" "$d/screen"
 run_rc off T idle
@@ -271,7 +324,7 @@ echo "== 7: the same with a fake /remote-control that toggles, as the real one d
 scn 7; cp "$t/no-state.screen" "$d/screen"; echo off > "$d/tstate"; cp "$FX/rc-connected.screen" "$d/t-active"; cp "$FX/rc-menu-continue.screen" "$d/t-menu"
 cp "$t/menu-qr2.screen" "$d/up.1"; cp "$FX/rc-menu-disconnect.screen" "$d/up.2"; cp "$FX/rc-disconnected.screen" "$d/enter"
 run_rc off T idle
-check "a session that is off ends off after two /remote-control, and says was off" 0 "/remote-control" "Up Up Enter" "was off"
+check "a session that is off ends off after two /remote-control, and says was off" 0 "$twice" "Up Up Enter" "was off"
 [ "$(wc -l < "$d/sends" | tr -d " ")" = 2 ] && ok "exactly two /remote-control were sent" || bad "sends: $(wc -l < "$d/sends")"
 scn 7; cp "$t/no-state.screen" "$d/screen"; echo on > "$d/tstate"; cp "$FX/rc-connected.screen" "$d/t-active"; cp "$FX/rc-menu-continue.screen" "$d/t-menu"
 cp "$t/menu-qr2.screen" "$d/up.1"; cp "$FX/rc-menu-disconnect.screen" "$d/up.2"; cp "$FX/rc-disconnected.screen" "$d/enter"
@@ -283,7 +336,7 @@ echo "== 7: a stale record that says on while it is off (switched off by hand): 
 scn 7; cp "$t/no-state.screen" "$d/screen"; echo on > "$d/rec"; echo off > "$d/tstate"; cp "$FX/rc-connected.screen" "$d/t-active"; cp "$FX/rc-menu-continue.screen" "$d/t-menu"
 cp "$t/menu-qr2.screen" "$d/up.1"; cp "$FX/rc-menu-disconnect.screen" "$d/up.2"; cp "$FX/rc-disconnected.screen" "$d/enter"
 run_rc off T idle
-check "record on but it is off: switched on for a moment and back off" 0 "/remote-control" "Up Up Enter" "was off: switched on for a moment and back off"
+check "record on but it is off: switched on for a moment and back off" 0 "$twice" "Up Up Enter" "was off: switched on for a moment and back off"
 [ "$recd" = off ] && [ "$(cat "$d/tstate")" = on ] && ok "the record is corrected to off" || bad "record '$recd'"
 scn 7; cp "$t/no-state.screen" "$d/screen"; echo on > "$d/rec"; echo on > "$d/tstate"; cp "$FX/rc-connected.screen" "$d/t-active"; cp "$FX/rc-menu-continue.screen" "$d/t-menu"
 cp "$t/menu-qr2.screen" "$d/up.1"; cp "$FX/rc-menu-disconnect.screen" "$d/up.2"; cp "$FX/rc-disconnected.screen" "$d/enter"

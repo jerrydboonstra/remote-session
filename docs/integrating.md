@@ -16,7 +16,7 @@ Every command acts on a session by its name, a lowercase slug such as `review-1`
 | `approve <name>` and `deny <name>` | Answer a permission prompt. `approve` says yes, so use it only for a prompt a person has read and agreed to. |
 | `stop <name>` | Ends the session. |
 | `reload <name>` or `reload --all` | Sends `/reload-plugins` to a session that is idle with an empty prompt. |
-| `list` | Lists the sessions running on the host. |
+| `list` | Lists the sessions running on the host. A tmux session with no other `list` line that runs Claude Code or Codex in any pane shows as `<tmux name> hand-started claude` (or `codex`), then the socket note any line carries. A space, `\|` or control character in the name shows as `?`. It scans the chosen server and each `tmux-socket-also` server (tmux's default server only when that file names it), and only reads. |
 
 `remote-session help` lists the rest (`preflight`, `clear`, `rc`, `cloud`, `workspace`, `clean`, `capabilities`).
 
@@ -175,7 +175,7 @@ Check for `cli-codex` in `capabilities` before passing `--cli codex`. Start take
 - **Preflight:** `remote-session preflight --cli codex` checks tmux, python3, standard tools, the Codex version and login without a model call. Its status row uses only the login command's exit code and prints no account details or end date.
 - **Options:** it skips Claude onboarding, folder trust and model checks; `--model` is refused and the configured model is ignored. `--home DIR` changes HOME and clears inherited CODEX_HOME for the Codex probes.
 
-Start every Codex session a caller will order with `start --cli codex`. When the launcher finds Codex and no Claude process in an unmarked window, `idle` and `send` exit 5 with a restart instruction, `list` shows `codex?`, and `screen` reads the pane.
+Start every Codex session a caller will order with `start --cli codex`. When the launcher finds Codex and no Claude process in an unmarked window, `idle` and `send` exit 5 with a restart instruction, `list` shows `codex?`, and `screen` reads the pane. A session that runs Claude Code or Codex, and that `list` shows no other line for, shows as `<tmux name> hand-started claude` or `hand-started codex`, then the socket note (a server `tmux-socket-also` names also shows an `rs-` session with no records of ours). A space, `|` or control character in the name shows as `?`. `stop` and `send` ignore it.
 
 **Check for `codex-send` in `capabilities` before sending to Codex.** `remote-session send NAME TEXT` (or `-` for stdin) supports Claude Code and Codex. Claude can queue while busy; this launcher refuses busy Codex sessions by choice.
 

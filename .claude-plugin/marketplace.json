@@ -9,7 +9,7 @@
       "description": "Let one agent run other sessions: start, watch and stop Claude Code or Codex sessions in tmux on your own machines, message them, and start Claude Code cloud sessions.",
       "source": "./",
       "category": "development",
-      "version": "0.5.44"
+      "version": "0.5.45"
     }
   ]
 }

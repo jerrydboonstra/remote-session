@@ -56,6 +56,26 @@ for v in "-x" "a b" ""; do
   rs start badadv run --mode default --no-remote-control --advisor "$v"
   [ "$rc" = 64 ] && grep -q -- "--advisor takes an alias or a model id: '$v'" <<<"$out" && ok "--advisor '$v' is refused by the parser (64), before any host" || bad "--advisor '$v': exit $rc: $out"
 done
+echo "== preflight --model is checked like start's, before any host"
+# shellcheck disable=SC2016  # '$(id)' must stay literal: a command substitution the parser has to refuse
+for v in "-x" "a b" "opus;x" '$(id)'; do
+  rs preflight --model "$v"
+  if [ "$rc" = 64 ] && grep -q -- "--model takes an alias or a model id: '$v'" <<<"$out"; then
+    ok "preflight --model '$v' is refused by the parser (64), before any host"
+  else
+    bad "preflight --model '$v': exit $rc: $out"
+  fi
+done
+# a valid value would reach ssh, which a unit test must not run: check instead that preflight uses start's own pattern
+# (one that takes an alias, a full id and an id with a [1m] suffix) rather than a copy of its own
+# shellcheck disable=SC2016  # the pattern is copied from the code and must stay literal
+pat='[[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*(\[[A-Za-z0-9]+\])?$ ]]'
+n=$(grep -cF -- "$pat" <<<"$all")
+if [ "$n" -ge 4 ]; then
+  ok "preflight --model uses the same pattern as start's --model, --advisor and cloud's --model ($n uses)"
+else
+  bad "the model pattern is used $n times, want at least 4 (start, --advisor, cloud, preflight)"
+fi
 rs cloud cl run --model opus --advisor opus "hi"
 [ "$rc" = 64 ] && grep -q "a cloud session cannot take an advisor" <<<"$out" && ok "cloud refuses --advisor (64), saying why" || bad "cloud --advisor: exit $rc: $out"
 

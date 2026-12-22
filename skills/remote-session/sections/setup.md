@@ -27,7 +27,7 @@ Three things that surprise people:
 - **What it holds:** socket names, one a line (`#` starts a comment). None by default.
 - **Looking:** a command about a session looks on the chosen server, tmux's default and these, and acts where the session runs. Only sessions remote-session started count.
 - **Two of a name:** a name running on more than one of these servers is refused (5), and the error names them. `clean` only asks whether it runs.
-- **Other commands:** `list` shows each session's socket, and `start` and `cloud` refuse a name already running there. `reload --all` does not read the file: give it `--socket`.
+- **Other commands:** `list` shows each session's socket. It also prints a `<tmux name> hand-started claude` or `hand-started codex` line for a session on the chosen server or one of these that runs Claude Code or Codex and has no other line (tmux's default server only when the file names it). `start` and `cloud` refuse a name already running there. `reload --all` does not read the file: give it `--socket`.
 
 Optional settings, both in `~/.config/remote-session/` (or `$XDG_CONFIG_HOME/remote-session/`):
 

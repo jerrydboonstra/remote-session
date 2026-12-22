@@ -2,9 +2,10 @@
 # integration-rc-real-path.sh: `rc <name> state|on|off` through the real path, with no paid session. The REAL client runs in local mode
 # (REMOTE_SESSION_HOST=local), so client, host and the real state() all run, against a FAKE claude in a throwaway tmux server on its own
 # socket. The fake draws the real captured screens (tests/fixtures-dialog/rc-*.screen, help.screen) and changes its screen on the keys rc
-# sends: /remote-control (a menu while Remote Control is on, "active" and on while it is off), Up (pointer), Enter (Disconnect), Escape
+# sends: /rename <title> (takes it, shows the name, writes no event), /remote-control (a menu while Remote Control is on, "active" and on while it is off), Up (pointer), Enter (Disconnect), Escape
 # (closes the menu). It reads keys with `read -rsn1`, tells Up (ESC [ A) from a lone Escape by a short wait after the ESC, and drops the
-# bracketed-paste markers remote-session pastes with. It writes SessionStart to the events file at launch and the test adds Stop once start has returned (start waits for SessionStart to be the last event), as the hooks would, so
+# bracketed-paste markers remote-session pastes with. It draws typed text in the prompt box. $t/onrename (draft, turn or dialog) is
+# what happens right after a /rename, $t/drop a command whose Enter is lost once, $t/mute a /remote-control that leaves no state on screen. It writes SessionStart to the events file at launch and the test adds Stop once start has returned (start waits for SessionStart to be the last event), as the hooks would, so
 # state() reads idle; a slash command fires no hook, so it writes none for those.
 # Each case is its own check and reports on its own: a failure never stops the cases after it.
 # The record (<name>.rc) comes from the real writers (a successful `rc on`, `rc off`, `stop`) wherever a case can; the one hand-written
@@ -14,6 +15,7 @@
 # bin/remote-session (and its plugin.json) at that commit into a temp tree. What the paid live run still has to
 # check is only what no fake can: the real menu's bytes.
 # Usage: tests/integration-rc-real-path.sh   (RS_BIN=<path> or RS_OLD_SHA=<sha> to run an older script)
+# shellcheck disable=SC2015  # "cond && ok || bad": ok only echoes and counts, so bad never runs after it
 set -uo pipefail
 unset TMUX
 . "$(dirname "$0")/lib/common.sh"
@@ -61,18 +63,19 @@ cat > "$t/fake-claude.sh" <<'EOS'
 case "${1:-}" in --version) echo "9.9.9 (fake)"; exit ;; auth) echo '{"loggedIn": true, "authMethod": "fake"}'; exit ;; -p) echo OK; exit ;; esac
 # bash 3.2 (a Mac's /bin/bash) takes read -t in whole seconds only, and refuses 0.1 or 0.2 outright
 T1=0.1 T2=0.2; [ "${BASH_VERSINFO[0]}" -ge 4 ] || T1=1 T2=1
-D=$FAKE_DIR; on=0 view=plain idx=2
+D=$FAKE_DIR; on=0 view=plain idx=2 buf="" name="" drawn=""
 draw() {
   local f footer=continue; [ -e "$D/footer" ] && read -r footer < "$D/footer"
   case $view in
     menu) f=menu-$footer-$idx ;;
     *) f=$view ;;
   esac
-  printf '\033[2J\033[H'; cat "$D/screens/$f.screen"
+  printf '\033[2J\033[H'; [ -z "$name" ] || echo "renamed to $name"
+  if [ -z "$buf" ]; then cat "$D/screens/$f.screen"
+  else BUF=$buf awk '/^────────/ { a = b; b = NR } { l[NR] = $0 } END { for (i = 1; i <= NR; i++) print (i == a + 1 ? "❯ " ENVIRON["BUF"] : l[i]) }' "$D/screens/$f.screen"; fi
 }
 echo "$(date +%s) SessionStart" >> "$RS_EVENTS"
 draw
-buf=""
 while :; do
   if IFS= read -rsn1 -t "$T1" k; then
     case $k in
@@ -83,22 +86,37 @@ while :; do
           case $seq in A) if [ "$view" = menu ] && [ "$idx" -gt 0 ]; then idx=$((idx - 1)); draw; fi ;; esac   # 200~ and 201~: dropped
         elif [ "$view" = menu ]; then view=banner; draw; fi ;;
       ''|$'\r')
-        cmd=$buf; buf=""
+        if [ -s "$D/drop" ]; then
+          read -r d < "$D/drop"
+          case $buf in "$d"*) : > "$D/drop"; continue ;; esac
+        fi
+        cmd=$buf; buf="" drawn=""
         if [ "$view" = menu ]; then
           case $idx in 0) on=0; view=disc; draw ;; 2) view=banner; draw ;; esac
         else
           case $cmd in
-            /remote-control*)
-              echo x >> "$D/seen"
-              if [ "$on" = 1 ]; then view=menu idx=2; else on=1; view=banner; fi
+            "/rename "*)
+              name=${cmd#/rename }; after=""; [ ! -s "$D/onrename" ] || read -r after < "$D/onrename"
+              case $after in
+                draft) buf="half a message" drawn=1 ;;
+                turn) echo "$(date +%s) UserPromptSubmit" >> "$RS_EVENTS" ;;
+                dialog) view=help ;;
+              esac
               draw ;;
+            /remote-control*)
+              echo "$cmd" >> "$D/seen"
+              if [ -e "$D/mute" ]; then view=plain
+              elif [ "$on" = 1 ]; then view=menu idx=2; else on=1; view=banner; fi
+              draw ;;
+            *) draw ;;
           esac
         fi ;;
-      *) buf+=$k ;;
+      *) buf+=$k drawn="" ;;
     esac
+  elif [ -n "$buf" ] && [ -z "$drawn" ]; then drawn=1; draw
   elif [ -s "$D/ctl" ]; then
     # the test's own way to put the fake in a state: "<on|off> <plain|banner|menu|help|disc>"
-    read -r on view < "$D/ctl"; [ "$on" = on ] && on=1 || on=0; idx=2; buf=""
+    read -r on view < "$D/ctl"; [ "$on" = on ] && on=1 || on=0; idx=2; buf="" name="" drawn=""
     : > "$D/ctl"; draw
   fi
 done
@@ -179,6 +197,42 @@ rm -f "$st/s.rc"; setfake "on help"; : > "$t/seen"
 want "help open: rc off" "dialog" 9 rc s off
 want "help open: rc on" "dialog" 9 rc s on
 [ "$(seen)" = 0 ] && ok "help open: no /remote-control was sent" || bad "help open: $(seen) /remote-control sent"
+
+echo "== rc on --title: /rename, then /remote-control with nothing after it"
+locks() { find "$st/typing" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' '; }
+submits() { grep -c ' UserPromptSubmit$' "$st/s.events" || true; }
+rm -f "$st/s.rc"; setfake "off plain"; : > "$t/seen"; before=$(submits)
+want "rc on --title" "Remote Control is on" 0 rc s on --title my-title
+[ "$(cat "$t/seen")" = /remote-control ] && ok "/remote-control was sent bare, once" || bad "sent: $(cat "$t/seen")"
+rs screen s
+grep -q 'renamed to my-title' <<<"$out" && ok "the session has the name" || bad "no name on the screen"
+[ "$(submits)" = "$before" ] && ok "no prompt event was added" || bad "prompt events: $before, now $(submits)"
+[ "$(locks)" = 0 ] && ok "no typing lock is left" || bad "lock left: $(ls "$st/typing")"
+
+echo "== something happens between the two commands: nothing more is typed"
+for c in draft turn dialog; do
+  rm -f "$st/s.rc"; setfake "off plain"; : > "$t/seen"; echo "$c" > "$t/onrename"
+  rs rc s on --title my-title
+  [ "$rc" = 5 ] && grep -q 'the name is set.*Remote Control was not switched on' <<<"$out" && ok "$c after /rename: 5, name set, not switched on" || bad "$c after /rename: exit $rc: $out"
+  [ "$(seen)" = 0 ] && ok "$c: no /remote-control was sent" || bad "$c: $(seen) /remote-control sent"
+  [ "$(locks)" = 0 ] && ok "$c: no typing lock is left" || bad "$c: lock left"
+  : > "$t/onrename"; echo "$(date +%s) Stop" >> "$st/s.events"
+done
+
+echo "== a lost Enter, and a screen that never shows a state"
+rm -f "$st/s.rc"; setfake "off plain"; : > "$t/seen"; echo "/rename" > "$t/drop"
+rs rc s on --title my-title
+[ "$rc" = 5 ] && grep -q 'Enter was lost' <<<"$out" && [ "$(seen)" = 0 ] && ok "/rename's Enter lost: 5, no /remote-control" || bad "/rename lost: exit $rc, $(seen) sent: $out"
+[ "$(locks)" = 0 ] && ok "no typing lock is left" || bad "lock left"
+setfake "off disc"; : > "$t/seen"; echo "/remote-control" > "$t/drop"
+rs rc s on --title my-title
+[ "$rc" = 5 ] && grep -q 'Enter was lost.*Remote Control is off' <<<"$out" && ok "/remote-control's Enter lost: 5, the screen reads off" || bad "/remote-control lost: exit $rc: $out"
+[ "$(locks)" = 0 ] && ok "no typing lock is left" || bad "lock left"
+rm -f "$st/s.rc"; setfake "off plain"; : > "$t/mute"
+rs rc s on --title my-title
+[ "$rc" = 5 ] && grep -q 'Remote Control is unknown' <<<"$out" && ! grep -q 'Remote Control is off' <<<"$out" && ok "no state on the screen: 5, unknown, never off" || bad "no state: exit $rc: $out"
+[ "$(locks)" = 0 ] && ok "no typing lock is left" || bad "lock left"
+rm -f "$t/mute"
 
 echo "== stop removes the record (a record from a real rc on)"
 setfake "on plain"

@@ -146,6 +146,7 @@ list_all() {
       [ -f "$f" ] || continue; n=$(basename "$f" .plain)
       if plain_ours "$n"; then sess "$n"; codex_list_line "$n" || failed=5; fi
     done
+    hand_started_local
   fi
   for f in "$STATE"/*.cloud; do [ -f "$f" ] && echo "$(basename "$f" .cloud) cloud $(cut -d' ' -f2 "$f")"; done
   return "$failed"
@@ -153,19 +154,20 @@ list_all() {
 # list_servers: each server's sessions with its socket's name. The chosen server shows every rs- session, as before; the others
 # only those remote-session started. A server reached by two names is read once
 list_servers() {
-  local srv panes p s idc start n want seen=" " chosen=1 failed=0
+  local srv panes p s idc start n want hs seen=" " chosen=1 failed=0
   while IFS= read -r srv; do
     panes=$(panes_of "$srv" | awk -F'\t' '!x[$1]++') || panes=""
     p=$(awk -F'\t' 'NR == 1 { print $3 }' <<<"$panes")
     if [ -n "$p" ] && [[ $seen != *" $p "* ]]; then
-      seen+="$p "
+      seen+="$p "; hs=""
       while IFS=$'\t' read -r s idc _ start; do
         want=""; [ ! -f "$STATE/$s.plain" ] || IFS= read -r want < "$STATE/$s.plain" || true
         if [ -n "$want" ] && [ "$want" = "$idc" ]; then n=$s
         elif [[ $s == rs-* ]] && { [ -n "$chosen" ] || { [ -f "$STATE/${s#rs-}.events" ] && [[ $start == *'unset $(env | awk'* ]]; }; }; then n=${s#rs-}
-        else continue; fi
+        else hs+="${idc%% *}"$'\t'"$s"$'\n'; continue; fi
         ( use_server "$srv"; S=$s; EV=$STATE/$n.events; codex_list_line "$n" "(${p##*/} socket)" ) </dev/null || failed=5
       done <<<"$panes"
+      hand_started_pass "$srv" "$p" "$hs"
     fi
     chosen=""
   done < <(servers)
