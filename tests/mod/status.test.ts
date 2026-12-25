@@ -34,7 +34,11 @@ function world(on, files = {}, env = { RS_STATUS: FILE }) {
   // the kit refuses a stub whose answer is not the event's own result shape
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
+  let hold = Promise.resolve() // holdStep(): the next turn.step stays in flight until its release is called
+  let entered = () => {} // ... and `entered` says the step has reached the model, past every hook above it
   on('turn.step', async function* (_, e) {
+    entered()
+    await hold
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] }
   })
   on('classic.SessionStart', () => ({}))
@@ -49,7 +53,13 @@ function world(on, files = {}, env = { RS_STATUS: FILE }) {
     }
     return out
   }
-  return { files, writes, limits, read }
+  const holdStep = () => {
+    let release
+    hold = new Promise(r => (release = r))
+    const reached = new Promise(r => (entered = r))
+    return { release, reached }
+  }
+  return { files, writes, limits, read, holdStep }
 }
 
 async function begin($) {
@@ -86,7 +96,7 @@ test('a new session is idle, and every snapshot is whole and published by rename
   expect(s.end).toBe(s.seq)
   expect(w.files[FILE].endsWith(`end=${s.seq}\n`)).toBe(true)
   expect(Object.keys(s).join(' ')).toBe(
-    'state turn since progress tool open_tools aborted session_id pid version model gen started written prompts reason permission_source seq end',
+    'state turn since progress tool open_tools aborted session_id pid version model gen started written prompts reason permission_source usage_5h usage_5h_reset usage_7d usage_7d_reset usage_at seq end',
   )
   expect(w.writes.every(p => p === `${FILE}.tmp`)).toBe(true)
 })
@@ -240,8 +250,10 @@ test('a reload of the mod carries the prompt count over from this process file',
 })
 
 test('another process file lends only its generation', async ($, on) => {
-  const w = world(on, { [FILE]: snapshot('111') })
+  const other = `${snapshot('111').replace('seq=9\nend=9\n', '')}usage_5h=77\nusage_5h_reset=1782338400\nusage_7d=88\nusage_7d_reset=1782752400\nusage_at=1782330000\nseq=9\nend=9\n`
+  const w = world(on, { [FILE]: other })
   await begin($)
+  for (const k of USAGE_KEYS) expect(w.read()[k]).toBe('') // another process's reading is not ours
   expect(w.read().prompts).toBe('0')
   expect(w.read().pid).toBe('4242')
   expect(Number(w.read().gen)).toBeGreaterThan(4)
@@ -256,4 +268,199 @@ test('a permission notification publishes the snapshot again', async ($, on) => 
   await $.classic.Notification({ notification_type: 'permission_prompt', message: 'm' })
   expect(Number(w.read().seq)).toBeGreaterThan(seq)
   expect(w.read().state).toBe('permission')
+})
+
+// ---- usage: the plan's limits, recorded from session.measure (rs-usage-command) ----
+// A reading counts only after a model response (a turn.step that returned): the flag starts false, so a first measure after a
+// start or a reload changes nothing. A window is { kind, percentUsed, resetsAt? }; five_hour and seven_day are the two we keep.
+const USAGE_KEYS = ['usage_5h', 'usage_5h_reset', 'usage_7d', 'usage_7d_reset', 'usage_at']
+const five = (percentUsed, resetsAt) => ({ kind: 'five_hour', percentUsed, ...(resetsAt ? { resetsAt } : {}) })
+const seven = (percentUsed, resetsAt) => ({ kind: 'seven_day', percentUsed, ...(resetsAt ? { resetsAt } : {}) })
+const R5 = '2026-12-24T22:00:00.000Z'
+const R7 = '2026-12-28T17:00:00.000Z'
+const epoch = iso => String(Math.floor(Date.parse(iso) / 1000))
+const measure = ($, rateLimits) => $.session.measure({ turnId: 't1', changed: [], rateLimits })
+function withMeasure(on) {
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+}
+// a model response that has returned: the flag the measure hook acts on
+const responded = async $ => {
+  await step($)
+}
+
+test('usage: the five keys sit before seq and end, empty until a reading', async ($, on) => {
+  const w = world(on)
+  withMeasure(on)
+  await begin($)
+  const keys = Object.keys(w.read())
+  expect(keys.join(' ')).toBe(
+    'state turn since progress tool open_tools aborted session_id pid version model gen started written prompts reason permission_source usage_5h usage_5h_reset usage_7d usage_7d_reset usage_at seq end',
+  )
+  for (const k of USAGE_KEYS) expect(w.read()[k]).toBe('')
+})
+
+test('usage: both windows after a response are copied with their reset in epoch seconds and the time', async ($, on) => {
+  const w = world(on)
+  withMeasure(on)
+  await begin($)
+  await prompt($)
+  await responded($)
+  const before = w.read()
+  await measure($, [five(23.5, R5), seven(41, R7), { kind: 'spend_limit', percentUsed: 9 }])
+  const s = w.read()
+  expect(s.usage_5h).toBe('23.5')
+  expect(s.usage_5h_reset).toBe(epoch(R5))
+  expect(s.usage_7d).toBe('41')
+  expect(s.usage_7d_reset).toBe(epoch(R7))
+  expect(Number(s.usage_at)).toBeGreaterThan(0)
+  // nothing else's meaning changes: the state, the turn and the counts stay as they were
+  for (const k of ['state', 'turn', 'since', 'progress', 'tool', 'open_tools', 'aborted', 'session_id', 'pid', 'gen', 'started', 'prompts', 'reason'])
+    expect(s[k]).toBe(before[k])
+  expect(s.end).toBe(s.seq)
+})
+
+test('usage: one window reported leaves the other empty; a reset that does not parse gives an empty key, never NaN', async ($, on) => {
+  const w = world(on)
+  withMeasure(on)
+  await begin($)
+  await responded($)
+  await measure($, [seven(7, 'not a date')])
+  const s = w.read()
+  expect(s.usage_5h).toBe('')
+  expect(s.usage_5h_reset).toBe('')
+  expect(s.usage_7d).toBe('7')
+  expect(s.usage_7d_reset).toBe('')
+  expect(Object.values(s).some(v => v.includes('NaN'))).toBe(false)
+  expect(Number(s.usage_at)).toBeGreaterThan(0)
+})
+
+test('usage: no window reported keeps the last reading and its time, and publishes nothing', async ($, on) => {
+  const w = world(on)
+  withMeasure(on)
+  await begin($)
+  await responded($)
+  await measure($, [five(10, R5), seven(20, R7)])
+  expect(w.read().usage_5h).toBe('10')
+  expect(w.read().usage_7d).toBe('20')
+  const kept = w.read()
+  for (const none of [[], [{ kind: 'spend_limit', percentUsed: 5 }]]) {
+    await responded($)
+    const n = w.writes.length // taken right before the measure
+    await measure($, none)
+    expect(w.writes.length).toBe(n)
+  }
+  const s = w.read()
+  expect(s.usage_5h).toBe('10')
+  expect(s.usage_5h_reset).toBe(epoch(R5))
+  expect(s.usage_7d).toBe('20')
+  expect(s.usage_7d_reset).toBe(epoch(R7))
+  expect(s.usage_at).toBe(kept.usage_at)
+})
+
+test('usage: a measure fired while the model response is still in flight changes nothing', async ($, on) => {
+  const w = world(on)
+  withMeasure(on)
+  await begin($)
+  const { release, reached } = w.holdStep()
+  const inflight = step($) // the response has not returned
+  await reached // the step is at the model, so the mod's own hook has run
+  await measure($, [five(50, R5)])
+  expect(w.read().usage_5h).toBe('')
+  release()
+  await inflight
+  await measure($, [five(51, R5)])
+  expect(w.read().usage_5h).toBe('51')
+})
+
+test('usage: a window whose percentUsed is not a number is not a reading, and the last reading stands', async ($, on) => {
+  const w = world(on)
+  withMeasure(on)
+  await begin($)
+  await responded($)
+  await measure($, [five(10, R5), seven(20, R7)])
+  const kept = w.read()
+  expect(kept.usage_5h).toBe('10')
+  for (const bad of [null, 'x', -1, undefined]) {
+    await responded($)
+    const n = w.writes.length // right before the measure
+    await measure($, [{ kind: 'five_hour', percentUsed: bad, resetsAt: R5 }, { kind: 'seven_day', percentUsed: bad }])
+    expect(w.writes.length).toBe(n)
+    for (const k of USAGE_KEYS) expect(w.read()[k]).toBe(kept[k])
+  }
+  await responded($)
+  await measure($, [{ kind: 'five_hour', percentUsed: null }, seven(25, R7)]) // one good window is a reading; the other is empty
+  expect(w.read().usage_5h).toBe('')
+  expect(w.read().usage_7d).toBe('25')
+})
+
+test('usage: a measure with no response since the last one changes nothing and writes nothing', async ($, on) => {
+  const w = world(on)
+  withMeasure(on)
+  await begin($)
+  await measure($, [five(1, R5)]) // no response yet: the flag starts false
+  const n = w.writes.length
+  expect(w.read().usage_5h).toBe('')
+  await responded($)
+  await measure($, [five(2, R5)])
+  expect(w.read().usage_5h).toBe('2')
+  const m = w.writes.length
+  await measure($, [five(3, R5)]) // the flag was cleared by the stamp above
+  expect(w.writes.length).toBe(m)
+  expect(w.read().usage_5h).toBe('2')
+  expect(n).toBeGreaterThan(0)
+})
+
+test('usage: unchanged figures after a new response are a fresh reading with a newer time', async ($, on) => {
+  const old = `${snapshot('4242').replace('seq=9\nend=9\n', '')}usage_5h=10\nusage_5h_reset=${epoch(R5)}\nusage_7d=20\nusage_7d_reset=${epoch(R7)}\nusage_at=1782330000\nseq=9\nend=9\n`
+  const w = world(on, { [FILE]: old })
+  withMeasure(on)
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  expect(w.read().usage_at).toBe('1782330000')
+  await responded($)
+  await measure($, [five(10, R5), seven(20, R7)]) // the same figures, and e.changed holds no rateLimits: still a reading
+  expect(w.read().usage_5h).toBe('10')
+  expect(Number(w.read().usage_at)).toBeGreaterThan(1782330000)
+})
+
+test('usage: a subagent step counts as a response', async ($, on) => {
+  const w = world(on)
+  withMeasure(on)
+  await begin($)
+  await step($, { agentId: 'a1' })
+  await measure($, [five(4, R5)])
+  expect(w.read().usage_5h).toBe('4')
+})
+
+test('usage: a reload in the same process and conversation keeps the reading and its time; the flag starts false', async ($, on) => {
+  const old = `${snapshot('4242').replace('seq=9\nend=9\n', '')}usage_5h=30\nusage_5h_reset=1782338400\nusage_7d=50\nusage_7d_reset=1782752400\nusage_at=1782330000\nseq=9\nend=9\n`
+  const w = world(on, { [FILE]: old })
+  withMeasure(on)
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  const s = w.read()
+  expect(s.usage_5h).toBe('30')
+  expect(s.usage_5h_reset).toBe('1782338400')
+  expect(s.usage_7d).toBe('50')
+  expect(s.usage_7d_reset).toBe('1782752400')
+  expect(s.usage_at).toBe('1782330000')
+  await measure($, [five(99, R5)]) // no response since the reload: not stamped as new
+  expect(w.read().usage_5h).toBe('30')
+  expect(w.read().usage_at).toBe('1782330000')
+})
+
+test('usage: the reading survives /clear, under the new id', async ($, on) => {
+  const w = world(on)
+  withMeasure(on)
+  await begin($)
+  await responded($)
+  await measure($, [five(30, R5), seven(50, R7)])
+  const at = w.read().usage_at
+  await $.session.end({ reason: 'clear', sessionId: 'sid-1', resume: { id: 'sid-1' } })
+  await $.classic.SessionStart({ source: 'clear', session_id: 'sid-2' })
+  const s = w.read()
+  expect(s.session_id).toBe('sid-2')
+  expect(s.usage_5h).toBe('30')
+  expect(s.usage_5h_reset).toBe(epoch(R5))
+  expect(s.usage_7d).toBe('50')
+  expect(s.usage_7d_reset).toBe(epoch(R7))
+  expect(s.usage_at).toBe(at)
 })

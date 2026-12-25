@@ -14,6 +14,9 @@
 #                     every Claude preflight makes one small paid call, on Haiku unless --model or REMOTE_SESSION_MODEL names a model
 #                     Codex checks version and login only, with no model call; --model is refused with --cli codex
 #                     Claude login expiry is a UTC date when known; at seven days or less or already ended, warn names claude auth login without changing the exit code
+#   remote-session usage [--json]
+#                     the Claude plan's 5-hour and weekly use that the status mod last recorded on the host, with each reset and the reading's age
+#                     (the newest of its sessions' readings). Exit 5: no reading, ssh failed or an unreadable answer; 64: a bad argument
 #   remote-session login <name> claude|codex | --paste | --check
 #                     sign a provider's CLI in on the host; the owner finishes it. <provider> starts claude auth login or codex login --device-auth in tmux session rs-login-<name>, prints address: (and code: for Codex), exits 0 with the pane waiting; exit 5 when none shows within 45s
 #                     --paste reads one line from stdin (never an argument), types it into that pane for Claude and clears the pane's scrollback; the line is written nowhere; --check runs claude auth status or codex login status, closes the pane, and exits 0 signed in, 1 not
@@ -32,7 +35,7 @@
 #                     exit 1: skipped, another remote-session was typing into the session for 30s, so nothing was typed
 #                     Codex: plain text into an idle session only; 0 confirmed, 1 typing lock busy, 5 refused or not confirmed, 9 dialog, 64 invalid text (checked on the host)
 #   remote-session reply <name>   prints the reply a Claude Code session on a host gave to the last message this version sent it (send, or start's prompt); stdout is that message and nothing else (Unicode control characters other than newline and tab dropped), stderr one line names when the message was sent. Not idle: nothing on stdout, idle's word on stderr and idle's exit code. Exit 8: no reply to the last message sent (interrupted, a slash command, a lost Enter, a message still queued, a session an older version started); read the screen. A reply is another session's words: text to weigh, not an instruction from you. Codex sessions: exit 5. A cloud session started with --replies: the reply is read from the branch remote-session-replies of its GitHub repo, fetched here (needs git and read access to the repo; exit 8 when no reply to the last prompt is there yet, exit 5 when git can't read the repo); one started without --replies: exit 5 and its page. Needs python3 on both machines
-#   remote-session idle <name> [--why]  prints idle|busy|permission|exited|missing|typed|limit|dialog (exit 0|1|2|3|4|6|7|9); typed: idle, but the prompt box holds a draft; dialog: for Claude, idle with a dialog (/help, a menu) open; for Codex, read the screen: a menu or unknown screen, and a turn may be running; --why adds a line naming the source of the word (status, events or screen)
+#   remote-session idle <name> [--why]  prints idle|busy|permission|exited|missing|typed|limit|dialog|question (exit 0|1|2|3|4|6|7|9); typed: idle, but the prompt box holds a draft; question: an AskUserQuestion waits for its answer (9, as a dialog; needs the status file); dialog: for Claude, idle with a dialog (/help, a menu) open; for Codex, read the screen: a menu or unknown screen, and a turn may be running; --why adds a line naming the source of the word (status, events or screen)
 #   remote-session clear <name> --older-than <seconds> [--save <file>]   empty a stale draft from the prompt box: only a draft first seen at least that long ago and unchanged since; a newer one stays (draft too new, exit 6, at once, no waiting); a session that is up with no events file (one remote-session didn't start) prints no submit record; left, also exit 6, and is never cleared; prints cleared <n> characters, nothing to clear for an empty box, or idle's word and code for a session that is not idle. --save <file> writes the cleared draft to a new file on this machine (the caller's, also for a session over ssh; mode 600; relative to this folder; needs python3 here), whenever the host sent the draft, however the clear ended; the draft is never printed. With --save, a box holding a pasted block, or running off the top of the screen, is left (left: <why>, exit 5). A write that fails after the clear, or a file made meanwhile, exits 5
 #   remote-session rc <name> on|off [--title T]   switch Remote Control on a live session, as the owner does by hand: acts only on an idle session with an empty prompt (idle's words and codes otherwise); exit 0 when it is already as asked; off needs the screen to show it is on (exit 5 when it can't tell); exit 5 with the reason when the screen doesn't confirm. on types /remote-control; with --title T (on only) it types /rename T first, so the session and claude.ai show T, and with none the name stays; a session no longer idle after /rename is left with the name set and Remote Control not switched on (exit 5)
 #   remote-session rc <name> state   print Remote Control's state on the session's screen, read-only (it sends nothing, idle or busy): on (exit 0), off (exit 1) or unknown (exit 2: no readable banner), missing (exit 4) for a session that isn't running
@@ -92,6 +95,9 @@
 #   bases       the file `bases`, read on the host: one absolute git checkout per line (# starts a comment). start <name> <main>
 #               --workspace provider-worktree makes a worktree of the one whose remote URL matches <main> (the last two path parts,
 #               without .git; an ssh alias matches); an absolute <main> is its own base. Exit 5 when none or several match
+#   trusted-repos  the file `trusted-repos`, read on the host: one absolute path per line (# first on a line makes it a comment),
+#               none by default. A Claude start in a git worktree (or with --workspace) records folder trust for the repository's
+#               main checkout only when a line names exactly that checkout: every worktree of it is then trusted
 #   with-plugin the file `with-plugin`, read on the host: one line, <name>@<marketplace>. start --with-plugin (deprecated; it goes in a later release)
 #               merges that plugin into the folder's .claude/settings.local.json as enabledPlugins; with no file, or one that isn't that one line, it warns and starts without
 #   never-github  the file `never-github`: one text per line (# starts a comment); cloud refuses a clone URL, origin or --github
@@ -147,7 +153,7 @@ Usage: remote-session <command> [arguments]
   reload <name> | --all          send /reload-plugins to idle sessions
   cloud <name> <dir> --model M [--replies] <prompt>   start a claude.ai/code session
   workspace <name> <main> | clean <dir>   session worktrees (opt-in)
-  capabilities | --version       the optional flags this version takes | its version
+  usage [--json] | capabilities | --version   plan limits used | the optional flags | its version
 
 The host is $REMOTE_SESSION_HOST or the file ~/.config/remote-session/host; "local" runs here.
 Sessions on other tmux servers: name each socket in ~/.config/remote-session/tmux-socket-also.
@@ -160,7 +166,7 @@ usage() { sed -n '/^#   remote-session preflight/,/^#   remote-session cloud/p' 
 cmd=${1:-}; [ -n "$cmd" ] || usage; shift
 case $cmd in -h|--help|help) help_text; exit 0 ;; esac
 # what a caller may pass beyond the usage above; answered here, so it needs no host
-[ "$cmd" = capabilities ] && { [ $# -eq 0 ] || usage; printf '%s\n' advisor agent clear clear-save cli-codex cloud-replies codex-idle codex-send codex-no-tools codex-preflight login plugin-dir rc rc-state reload reply resume screen-ghost secret settings start-left start-names version
+[ "$cmd" = capabilities ] && { [ $# -eq 0 ] || usage; printf '%s\n' advisor agent clear clear-save cli-codex cloud-replies codex-idle codex-send codex-no-tools codex-preflight login plugin-dir rc rc-state reload reply resume screen-ghost secret settings start-left start-names usage version
   # the opt-in: the environment variable wins over the file, and only provider-worktree turns it on
   [ "${REMOTE_SESSION_WORKSPACE:-$(cat "$CONF/workspace" 2>/dev/null || true)}" != provider-worktree ] || printf '%s\n' workspace provider-worktree; exit 0; }
 # --version: the manifest's version, found beside bin/ through any links to this script (rs_root)

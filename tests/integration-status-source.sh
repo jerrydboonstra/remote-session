@@ -51,6 +51,24 @@ echo "== --why with no status file, and a missing session"
 rm -f "$S/src.status"; idle src --why
 [ "$rc" = 0 ] && [ "$(line 2)" = "source: events, no status file" ] && ok "$(line 2)" || bad "no file: exit $rc: $out"
 idle nosuch --why; [ "$rc" = 4 ] && [ "$(line 1)" = missing ] && [[ $(line 2) == "source: screen, "* ]] && ok "missing, 4: $(line 2)" || bad "missing: exit $rc: $out"
+echo "== a question waits (AskUserQuestion, its dialog up): idle says question, exit 9; --why, state's note and reply follow"
+cp "$ROOT/tests/fixtures-dialog/askuserquestion.screen" "$t/ask.screen"
+tmux new-session -d -s rs-q -x 200 -y 50 "$t/bin/claude $t/ask.screen"
+rs_wait_pane "=rs-q:" 'Which colour' 4
+qpid=$(tmux display -p -t rs-q '#{pane_pid}'); now=$(date +%s)
+printf '%s SessionStart\n%s UserPromptSubmit\n%s PreToolUse\n' $((now - 40)) $((now - 30)) $((now - 20)) > "$S/q.events"
+rs_status "$S/q.status" busy pid="$qpid" written=$((now - 2)) tool=AskUserQuestion open_tools=1
+idle q; if [ "$rc" = 9 ] && [ "$out" = question ]; then ok "idle: question, 9"; else bad "question: exit $rc: $out $(cat "$t/err")"; fi
+idle q --why
+if [ "$rc" = 9 ] && [ "$(line 1)" = question ] && [[ $(line 2) =~ ^source:\ status,\ status\ file\ age\ [0-9]+s$ ]]; then ok "--why: the word, then $(line 2)"; else bad "question --why: exit $rc: $out"; fi
+out=$("$ROOT/bin/remote-session" reply q 2>"$t/err"); rc=$?
+if [ "$rc" = 9 ] && [ -z "$out" ] && grep -qx question "$t/err"; then ok "reply: nothing on stdout, question on stderr, 9"; else bad "reply: exit $rc: out='$out' err='$(cat "$t/err")'"; fi
+out=$("$ROOT/bin/remote-session" send q hello-q 2>"$t/err"); rc=$?
+if [ "$rc" = 9 ] && ! tmux capture-pane -p -t =rs-q: | grep -q hello-q; then ok "send into the waiting question: exit 9, nothing typed"; else bad "send into the question: exit $rc: $out $(cat "$t/err")"; fi
+rs_status "$S/q.status" busy pid="$qpid" written=$((now - 2)) tool=Bash open_tools=1
+idle q; if [ "$rc" = 1 ] && [ "$out" = busy ]; then ok "another tool open: busy, 1, as today"; else bad "another tool: exit $rc: $out"; fi
+tmux kill-session -t =rs-q
+
 echo "== usage"
 for a in "src --how" "src --why --why" "--why"; do
   idle $a; [ "$rc" = 64 ] && ok "idle $a is a usage error" || bad "idle $a: exit $rc: $out"

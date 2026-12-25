@@ -32,7 +32,7 @@ for index, value in enumerate(args[:-1]):
             sys.stderr.write(error.replace('mcp_servers."alpha"', "mcp_servers." + parts[1]))
             sys.exit(1)
 if "list" not in args:
-    os.execv(str(base / "bin/codex-tui"), ["codex-tui"] + args)
+    os.execv(str(base / "bin/codex-tui"), ["codex-tui"] + args)  # nosec B606 - a test fake that starts its own fixture script
 with (base / "tool-calls.jsonl").open("a") as stream:
     stream.write(json.dumps(args) + "\n")
 if "features" in args:

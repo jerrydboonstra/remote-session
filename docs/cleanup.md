@@ -49,7 +49,7 @@ If the session was already gone when you ran `stop`, `<name>.settings.json` stay
 | start folder | the `<dir>` you gave, made if missing (a bare name goes under the runs folder) | stays, with the session's work |
 | worktree | `<repo>/.claude/worktrees/<name>`, with `--workspace` (when it makes the worktree, `start` may also run `git fetch` and `git worktree prune` in that clone) | stays until `clean` |
 | clone | `<dir>`, with `cloud --clone` | stays |
-| folder trust | an entry for the folder in `~/.claude.json`, from `start` and `cloud` | stays, a worktree's too after `clean` |
+| folder trust | an entry for the folder in `~/.claude.json`, from `start` and `cloud`; a repository's own hooks can then run there without a question; for a git worktree whose main checkout the host's `trusted-repos` file lists, `start` also writes one for that checkout, and the repository's allow rules then apply in every worktree of it (off by default; only the exact path counts, and never your home folder, a folder outside it and the runs folder, or one that holds or sits in the state folder) | stays, a worktree's too after `clean` |
 | plugin setting | `<folder>/.claude/settings.local.json`, only with the deprecated `--with-plugin` | stays |
 
 Codex trust is passed for one launch only; remote-session does not write `~/.codex/config.toml`. Codex may keep its own bookkeeping there and session records under `~/.codex`, which remote-session leaves alone.
@@ -72,7 +72,8 @@ rm -rf ~/.local/state/remote-session
 git -C ~/runs/review-1 status --porcelain --ignored; git -C ~/runs/review-1 stash list
 git -C ~/runs/review-1 log --oneline HEAD --branches --not --remotes
 rm -rf ~/runs/review-1
-# one folder's trust entry, a cleaned worktree's included (close Claude Code on that machine first)
+# one folder's trust entry, a cleaned worktree's included (close Claude Code on that machine first). For a worktree, run it
+# for the worktree's folder and again for the main checkout, the first line of `git worktree list` in that repository
 cp -p ~/.claude.json ~/.claude.json.bak
 python3 - /full/path/to/folder <<'PY'
 import json, os, sys
@@ -86,4 +87,4 @@ os.replace(path + ".tmp", path)
 PY
 ```
 
-Removing the entry may not make Claude Code ask again: a folder that is not in a git repository is also covered by a trusted folder above it, such as the runs folder. The backup `~/.claude.json.bak` can hold private values, so delete it when you are done.
+Taking a line out of `trusted-repos` does not remove a trust entry `start` already wrote: take the line out, then remove the main checkout's entry as above. Removing the entry may not make Claude Code ask again: a folder that is not in a git repository is also covered by a trusted folder above it, such as the runs folder. The backup `~/.claude.json.bak` can hold private values, so delete it when you are done.

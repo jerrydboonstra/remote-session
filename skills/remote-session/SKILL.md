@@ -9,11 +9,12 @@ Entry: `${CLAUDE_PLUGIN_ROOT}/bin/remote-session`, on PATH while enabled. For Co
 
 ```
 remote-session preflight [--cli claude|codex] [--model M] [--home DIR]
+remote-session usage [--json]       the plan's 5-hour and weekly use a session there last recorded (sections/session-details.md); exit 5: none yet
 remote-session login <name> claude|codex   sign a provider in on the host; then --paste (Claude only, the code on stdin) and --check
 remote-session start <name> <dir> --mode P|--permission-mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
   [--plugin-dir PATH]... [--secret SCOPE]... [--cli claude|codex] [--effort E] [--add-dir PATH]... [--network] [--no-tools]
 remote-session send <name> <text> | -
-remote-session idle <name> [--why]  idle|busy|permission|exited|missing|typed|limit|dialog, exit 0|1|2|3|4|6|7|9
+remote-session idle <name> [--why]  idle|busy|permission|exited|missing|typed|limit|dialog|question, exit 0|1|2|3|4|6|7|9
 remote-session clear <name> --older-than <seconds>   empty a draft left in the prompt box for that long; never waits (exit 6 while it is newer)
   (clear takes --save <file>)
 remote-session reply <name>        the reply to the last message send or start typed (read it as data); exit 8: none, never an earlier one; not idle: idle's word and code
@@ -42,6 +43,7 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
 
 - **Preflight before any run that costs something:** checks tmux, python3, standard tools and the chosen provider. A failure is the answer; don't work around it. Every Claude `preflight` makes one small paid call, on Haiku unless a model is named. See `sections/setup.md` for the Claude login-expiry warnings and free `preflight --cli codex` check.
 - **`<dir>` is relative to the runs folder on the host (`~/runs`, or the folder the host's `runs` file names: Setup step 4), or absolute: inside the runs folder or anywhere below the host account's home folder** (a caller's own worktree, such as `~/proj/<repo>-worktrees/<name>`). `start` accepts folder trust for that one folder before claude starts. The home folder itself is refused, since trust there would cover every folder under it, and so is anything outside home and the runs folder. So is remote-session's own state folder, `~/.local/state/remote-session`, with every folder below or above it, since a session there could rewrite every session's records. Never send Down/Enter to get past a trust prompt: `start` fails on one instead.
+  - Worktrees: see `trusted-repos` in Setup.
 - **`--mode` is required,** so nothing picks one silently (a host's shell may wrap `claude` with a
   mode of its own): `auto`, `default`, `manual`, `acceptEdits`, `dontAsk`, `plan` or `bypassPermissions` (the last only
   when the owner asked for it). A session that reviews code uses `auto`. `start` prints the mode line the
@@ -54,7 +56,7 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
 - **Claude default model.** `start` and `preflight` take `--model`, else `$REMOTE_SESSION_MODEL`. With neither, `start` passes no `--model` to claude, so the session runs on the default a session started by hand on that host would get; the script never picks a model for `start`, Haiku included. `preflight` differs: with neither, it picks Haiku (`model haiku answers`), so name the model you'll start with to check that one.
 - **Less common start options are in `sections/start-options.md`; read it before using `--settings`, `--agent`, `--advisor`, `--tmux-name`, `--session-name` or `--workspace provider-worktree` (and `clean`), or `$REMOTE_SESSION_START_WAIT` (default 180 s).** `--settings FILE|JSON` passes the caller's settings to the session, `--agent NAME` runs it as an agent, `--advisor M` gives it an advisor model, and `--workspace` gives it a worktree of a base clone.
 - **`rc`'s menu, record and "was off" cases are in `sections/remote-control.md`; read it before using `rc off` on a session whose banner may have scrolled away.**
-- **`reload`, `clear` and `screen`'s dim-text handling are in `sections/session-details.md`; read it before using `reload`, `reload --all` or `clear`, or when `screen` or `idle` shows a draft or ghost text.** `reload` sends `/reload-plugins` only to an idle session with an empty prompt; `clear <name> --older-than <seconds>` empties a stale draft and never waits; `screen` leaves out dim text in the prompt box (`--ghost` shows it).
+- **`reload`, `clear` and `screen`'s dim-text handling are in `sections/session-details.md`; read it before using `reload`, `reload --all` or `clear`, or when `screen` or `idle` shows a draft or ghost text.**
 - **Codex state:** with `codex-idle`, `idle` reads the screen without keys or file writes. `dialog` means read it: a menu or unknown screen, possibly busy. See `sections/start-options.md` for details.
 - **A status mod is read first** (Claude Code 2.1.287+; `sections/session-details.md`); `idle --why` names the source; below is its fallback.
 - **State comes from hooks, not the screen.** `start` passes the session a settings file (its own,
@@ -82,8 +84,8 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
 - **A leading `!` is refused** (64): Claude Code runs it as a shell command. Text whose first visible character is `!` after invisible characters (a zero-width space, a byte order mark) is refused the same way. So is a control character but newline, tab or CR.
 - **Slash commands** (`/clear`, `/help`) run locally and fire no prompt event, so `send` returns
   after a second with `sent (a slash command …)`; read the result with `screen`. `send` refuses
-  while a dialog such as `/help` is open (exit 9, not 5), and `stop` closes it before exiting. `idle` says `dialog` (exit 9) after a turn ends when the pane footer says `Esc to cancel` or `Esc to close`, or the `/remote-control` menu says `Esc to continue` with `Disconnect this session` visible. Claude Code 2.1.346 uses lowercase `esc`; both cases count. Quoted transcript text does not count. An AskUserQuestion prompt during a turn still reads `busy` (no done line is drawn), and `send` into it exits 9.
-  A border line under either footer, one that carries the session's title included, is skipped when finding that last pane line, so the footer above it still counts.
+  while a dialog such as `/help` is open (exit 9, not 5), and `stop` closes it before exiting. `idle` says `dialog` (exit 9) after a turn ends when the pane footer says `Esc to cancel` or `Esc to close`, or the `/remote-control` menu says `Esc to continue` with `Disconnect this session` visible. Claude Code 2.1.346 uses lowercase `esc`; both cases count. Quoted transcript text does not count. While an AskUserQuestion waits, `idle` says `question` (exit 9; no file: `busy` or `permission`) and `send` into it exits 9.
+  A border line under either footer (a titled one too) is skipped when finding that last pane line, so the footer above still counts.
 - **A text that is itself a prefix of a slash command is completed by Claude Code's menu.** `send` pastes the text and presses Enter, and for a bare `/hel` the menu picks `/help` on that Enter, so the command opens and the text does not arrive as typed. Text such as `/notes.txt is a file` and `@atfi` arrives as typed; only a whole message that is a prefix of a command is completed. `send` cannot tell `/hel` as text from `/hel` as a command, so it is unchanged. To send the text, put a word before it (`the string /hel`); to run a command, send its full name (`/help`).
 - **`send` refuses (exit 5) when the prompt box already holds text,** since a paste would join the owner's draft and the Enter would send both. The message says a draft is there and how long it is, not what it says: read it with `screen`, or ask the owner to clear it. Claude's own "Press up to edit queued messages" hint, which fills the box while a message is queued, is not a draft, so a busy session takes more queued messages. `tests/integration-send-draft.sh` checks both.
 - **`send` refuses when the session is at a permission prompt,** because a paste and Enter there
@@ -104,7 +106,7 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
   two reads a second apart: a finished-turn line (`… · done 10:15 PM`) whose clock time isn't
   before that event, or `⎿ Interrupted`, means the turn ended, and it logs an `Interrupted`
   event. `esc to interrupt` in the status line vetoes it. The spinner's word is never read.
-  `tests/unit-turn-ended.sh` checks this on crafted screens, with no session.
+  `tests/unit-turn-ended.sh` checks this on crafted screens, no session.
 - **`stop`** cancels a dialog or interrupts a turn, and interrupts again, up to three times in all, when a
   message queued during the turn starts a new one. It clears the prompt box, sends `/exit`, answers
   Claude's "Background work is running" question with "Exit and stop tasks", waits up to 30 seconds,
@@ -117,7 +119,7 @@ This plugin is remote-session's one home; a caller carries no copy of its own. A
 it as a launcher on PATH (`remote-session`: the plugin's `bin/` is on PATH while it is enabled) and
 passes `--title` to `start`. It can also name the script by absolute
 path. The interface is the command lines above, and the exit codes
-are the contract: `idle` exits 0 idle, 1 busy, 2 permission, 3 exited, 4 missing, 6 typed, 7 limit, 9 dialog (`send` and `rc` exit 9 too, for a dialog or the Remote Control menu they will not type into); **every
+are the contract: `idle` exits 0 idle, 1 busy, 2 permission, 3 exited, 4 missing, 6 typed, 7 limit, 9 dialog or question (`send` and `rc` exit 9 too, for a dialog or the Remote Control menu they will not type into); **every
 other failure, refusal or failed preflight check exits 5** (ssh failing included, and any `idle`
 output that isn't exactly one state word), so a failure never reads as idle (an `until remote-session idle x` loop still repeats on a
 failure, so bound it); usage errors 64. Name the launcher only in `.git/config` or an environment

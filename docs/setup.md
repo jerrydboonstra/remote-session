@@ -31,6 +31,13 @@ For `start --cli codex`, install and sign in to Codex on the host, with `codex` 
 ## The runs folder
 
 - **Host runs folder:** onboarding finished, and the folder's [trust check](https://code.claude.com/docs/en/security) accepted ahead of time. The folder is `~/runs`, or the folder named in the host's `~/.config/remote-session/runs` file (one absolute path); in local mode `$REMOTE_SESSION_RUNS` wins. As that account, run `mkdir -p ~/runs && cd ~/runs && claude` once (if you named a folder, put it in place of `~/runs` in both places), finish the first-run screens, answer Yes to trusting the folder, and type `/exit`.
+- **A start folder that is a git worktree:** Claude Code keeps folder trust by repository, so a session there (also with `start --workspace`) may stop at its trust question (seen when the repository's settings hold an allow rule) until the repository's main checkout is trusted. `start` leaves that checkout alone by default and says which folder needs trust.
+  - **To let `start` record the trust:** add the checkout's absolute path to the host's `~/.config/remote-session/trusted-repos` (under `$XDG_CONFIG_HOME` where that is set), one per line; a line starting `#` is a comment.
+  - **Only the exact path counts:** a parent folder or a worktree in the list covers nothing.
+  - **What listing adds:** the repository's allow rules apply in every worktree of it, and Claude Code doesn't stop to ask.
+  - **Hooks don't wait for the listing:** `start` trusts the folder it starts in, and that is enough for the repository's own hooks to run there. Start only in a repository you trust.
+  - **Which checkout:** the first line of `git worktree list`; a bare repository, a submodule and a separate git dir have none.
+  - **Never trusted, listed or not:** your home folder, a folder outside your home folder and the runs folder, and one that holds or sits in remote-session's state folder.
 
 ## Point it at a host and check it
 

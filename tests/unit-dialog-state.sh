@@ -330,10 +330,10 @@ unset NEXT
 echo "== codes"
 codes=$(bash -s <<EOF
 $fns
-for w in idle busy permission exited typed limit dialog nonsense; do echo "\$w=\$(code \$w)"; done | tr '\n' ' '
+for w in idle busy permission exited typed limit dialog question nonsense; do echo "\$w=\$(code \$w)"; done | tr '\n' ' '
 EOF
 )
-check "state codes" "$codes" "idle=0 busy=1 permission=2 exited=3 typed=6 limit=7 dialog=9 nonsense=4 "
+check "state codes" "$codes" "idle=0 busy=1 permission=2 exited=3 typed=6 limit=7 dialog=9 question=9 nonsense=4 "
 
 echo "== guard: the pane's footer is read in one place, pane_footer"
 # footer_copies <host text>: the lines outside pane_footer that rewrite ─ in a line (gsub), as the old footer awk and pane_footer's do to drop

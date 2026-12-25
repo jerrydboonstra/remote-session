@@ -55,7 +55,7 @@ modeline() {
 # turn_started: the session has begun a turn and is not to be stopped: the events file holds a prompt or tool event, or the
 # screen shows the interrupt hint Claude draws while a turn runs
 turn_started() { grep -qE ' (UserPromptSubmit|PreToolUse|PostToolUse)$' "$EV" 2>/dev/null || pane | grep -q 'esc to interrupt'; }
-code() { case $1 in idle) echo 0 ;; busy) echo 1 ;; permission) echo 2 ;; exited) echo 3 ;; typed) echo 6 ;; limit) echo 7 ;; dialog) echo 9 ;; *) echo 4 ;; esac; }
+code() { case $1 in idle) echo 0 ;; busy) echo 1 ;; permission) echo 2 ;; exited) echo 3 ;; typed) echo 6 ;; limit) echo 7 ;; dialog) echo 9 ;; question) echo 9 ;; *) echo 4 ;; esac; }
 # The typing lock. Two remote-sessions typing into one session at once leave one command twice, unsent, in its prompt box, so
 # every put runs under a lock: a folder under $STATE/typing, one per tmux server and session, held from the empty-box check
 # through the paste and its Enter, never through the wait for what comes of it. A lock older than 120s was left by a dead run.

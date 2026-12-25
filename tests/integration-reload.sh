@@ -172,7 +172,7 @@ out=$(rs send s-quoted hello-q); rc=$?; poll said s-quoted hello-q || bad "s-quo
 # the fake claude fires no prompt event, so send may end "no prompt event" (exit 5) after typing; what counts is that it typed and did not refuse for a dialog
 [ "$rc" = 5 ] && grep -q 'sent, but no prompt event' <<<"$out" && ! grep -q 'has a dialog open' <<<"$out" && [ "$(logged s-quoted hello-q)" = 1 ] && ok "and send delivers (typed, no dialog refusal)" || bad "send on quoted words: exit $rc: $out (typed $(logged s-quoted hello-q))"
 tmux kill-session -t =rs-s-quoted 2>/dev/null
-# AskUserQuestion up mid-turn: the last hook event is its PreToolUse, so idle reads busy (1), as the spec has it; send still refuses with 9
+# AskUserQuestion up mid-turn: the last hook event is its PreToolUse, so idle reads busy (1) because this session has no status file (with one, tests/integration-status-source.sh has it say question); send still refuses with 9
 own s-askq askq
 echo "$(( $(date +%s) - 30 )) PreToolUse" > "$HOME/.local/state/remote-session/s-askq.events"
 out=$(rs idle s-askq); rc=$?

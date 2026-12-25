@@ -1,6 +1,7 @@
 # The host half of two commands that reach a provider's own service: cloud, which starts a Claude Code cloud session from a checkout on the host,
 # and login (rs_login_cmd, after rs_cloud_cmd). Called by the cloud) and login) branches of host-3-commands.sh with the host body's arguments;
 # rs_cloud_cmd's variables are globals, which the EXIT trap it sets reads
+# The preflight helpers (pf_fix to pf_version, at the end of this file) are called by the preflight) branch of host-3-commands.sh
 # The replies half of cloud (cloud --replies): a session's reply comes back through one branch of its own repository, remote-session-replies,
 # which shares no history with the code and holds only reply files, <name>-<token>/<n>.md. The record <name>.cloud-replies holds three
 # lines: the token (made at the start, so a reused name never shows an old session's reply), n (the prompts sent so far; it goes up, under
@@ -239,4 +240,179 @@ rs_login_cmd() {
       if [ "$ok" = 0 ]; then say "$st: signed in${m:+ ($m)}"; return 0; fi
       say "$st: not signed in"; return 1 ;;
   esac
+}
+
+# Worktree trust (start): which folder's trust a Claude start needs besides its own. Claude Code keeps folder trust by repository, not by folder
+# (code.claude.com/docs/en/permissions, "Project allow rules and workspace trust"): in a linked worktree the key is the
+# main checkout's, which is the first entry of `git worktree list`. start records that one only for a checkout the host's
+# trusted-repos file lists; otherwise it says so and goes on.
+# start_dir_why <dir>: where start may run: under $RUNS, or in any folder below the account's home (a caller that picks its own
+# workspace, ~/proj/<repo>-worktrees/<name>), never the home folder itself, since trust on a folder counts for every folder
+# under it. trust then accepts that one folder. Anywhere else is refused, and so are $STATE, the folders under it and the
+# folders it is under: a session there, trusted, could rewrite every session's records. Prints why and returns 1 for a
+# refused folder, else nothing. It never calls fail, so main_trust can ask it of a folder the start does not run in
+start_dir_why() {
+  local h kept; h=$(canon "$HOME") kept=$(canon "$STATE")
+  if [ "$1" = "$h" ] || [ "$1" -ef "$h" ]; then
+    echo "$1 is the home folder; trust there would cover every folder under it, so start in a folder below it"
+  elif [[ $1 == "$kept" || $1 == "$kept"/* || $kept == "$1"/* ]] || codex_related "$1" "$kept"; then
+    echo "$1 holds remote-session's own records ($kept); a session there could rewrite them, so start in another folder"
+  elif [[ $1 == "$RUNS"/* || $1 == "$h"/* ]]; then
+    return 0
+  else
+    echo "$1 is outside $h and $RUNS; start in a folder under one of them, where start accepts folder trust for that one folder"
+  fi
+  return 1
+}
+# git_in <dir> <git args>: git there, without a caller's GIT_DIR and friends, which would answer for another repository
+git_in() { local d=$1; shift; env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$d" "$@"; }
+# dot_git_file <absolute dir>: the nearest .git at or above <dir> is a file, as a linked worktree's or a submodule's is
+dot_git_file() {
+  local p=$1
+  while [ -n "$p" ]; do
+    [ -e "$p/.git" ] && { [ -f "$p/.git" ]; return; }
+    p=${p%/*}
+  done
+  return 1
+}
+# main_checkout <dir> linked|always: sets MAIN to the canonical main checkout of <dir>'s repository, or leaves it empty.
+# linked answers only when <dir> is in a linked worktree, so a clone, a folder below one and a submodule get nothing;
+# always is for the base clone that --workspace makes a worktree of. Empty too wherever there is no checkout to name: git
+# can't read the repository or list its worktrees, a bare one, a path with a newline, or a first entry that is a git dir
+# (a submodule's, or a separate one), which holds no .git. No git, or no such folder yet: empty
+main_checkout() {
+  MAIN=""
+  local gd cm list first m
+  command -v git >/dev/null 2>&1 && [ -d "$1" ] || return 0
+  gd=$(git_in "$1" rev-parse --git-dir 2>/dev/null) || return 0
+  if [ "$2" = linked ]; then
+    # both made absolute and canonical first: below a clone's root git gives one absolute and the other as ../.git
+    cm=$(git_in "$1" rev-parse --git-common-dir 2>/dev/null) || return 0
+    [[ $gd == /* ]] || gd=$1/$gd
+    [[ $cm == /* ]] || cm=$1/$cm
+    [ "$(canon "$gd")" != "$(canon "$cm")" ] || return 0
+  fi
+  list=$(git_in "$1" worktree list --porcelain 2>/dev/null) || return 0
+  first=${list%%$'\n\n'*}
+  m=${first%%$'\n'*}; m=${m#worktree }
+  # the line after the path is HEAD or bare; anything else is the rest of a path with a newline, which m would cut short
+  [[ ${first#*$'\n'} == "HEAD "* && $first$'\n' != *$'\nbare\n'* && -e $m/.git ]] || return 0
+  MAIN=$(canon "$m")
+}
+# trusted_listed <main>: a whole line of $RCF/trusted-repos, made canonical, is <main>. A # is a comment only as a line's
+# first character, so a path may hold one; a line that isn't absolute is ignored; a list that can't be read is no list
+trusted_listed() {
+  local f=$RCF/trusted-repos l
+  [ -f "$f" ] && [ -r "$f" ] || return 1
+  while IFS= read -r l || [ -n "$l" ]; do
+    l=${l#"${l%%[![:space:]]*}"}; l=${l%"${l##*[![:space:]]}"}
+    [[ $l == /* ]] && [ "$(canon "$l")" = "$1" ] && return 0
+  done < "$f"
+  return 1
+}
+# trust_recorded <folder>: that folder's own record is true; one on a folder above doesn't count
+trust_recorded() {
+  python3 -I - "$1" 2>/dev/null <<'PY'
+import json, os, sys
+d = json.load(open(os.path.expanduser("~/.claude.json")))
+sys.exit(0 if d.get("projects", {}).get(sys.argv[1], {}).get("hasTrustDialogAccepted") is True else 1)
+PY
+}
+# start_main <start dir> <base clone or "">: sets MAIN to the main checkout this start runs in a worktree of, or empty
+start_main() {
+  if [ -n "$2" ]; then main_checkout "$2" always; else main_checkout "$1" linked; fi
+}
+# main_trust: records MAIN's trust when start may (start_dir_why) and the list
+# names it. Else, with no record of its own, says so in one line and sets TRUST_ADVICE, the end of a trust prompt's failure
+main_trust() {
+  TRUST_ADVICE=""
+  [ -n "$MAIN" ] || return 0
+  local allowed="" never
+  ! start_dir_why "$MAIN" >/dev/null || allowed=1
+  if [ -n "$allowed" ] && trusted_listed "$MAIN"; then trust "$MAIN"; return 0; fi
+  ! trust_recorded "$MAIN" || return 0
+  if [ -n "$allowed" ]; then
+    TRUST_ADVICE="To let start trust it, and with it every worktree of that repository, add the line $MAIN to $RCF/trusted-repos on this host; or run claude there once and answer Yes"
+  else
+    never="start never records trust there (it is the home folder, outside $HOME and $RUNS, or holds remote-session's records)"
+    # an answer given in the home folder isn't kept; -ef also knows it in another letter case
+    if [ "$MAIN" = "$(canon "$HOME")" ] || [ "$MAIN" -ef "$HOME" ]; then
+      TRUST_ADVICE="$never; start from a clone in a folder below $HOME or $RUNS"
+    else
+      TRUST_ADVICE="$never; run claude there once and answer Yes, or start from a clone in a folder below $HOME or $RUNS"
+    fi
+  fi
+  echo "remote-session: $MAIN has no folder trust, and this start runs in a worktree of it, so Claude Code may stop to ask. $TRUST_ADVICE" >&2
+  TRUST_ADVICE=": $MAIN has no folder trust. $TRUST_ADVICE"
+}
+# pf_fix onboarding|trust: the fix preflight adds to that FAIL line; it reads preflight's tr, own and home. --home changes
+# only HOME, so for another home a plain claude would write the caller's own config
+# shellcheck disable=SC2154 # home and tr are set by preflight, in host-3-commands.sh
+pf_fix() {
+  local how="as this account" then=" and finish the first-run screens"
+  [ -n "$own" ] || how="with HOME set to $home (as its owner, if that is another account)"
+  [ "$1" != trust ] || then=", answer Yes to trusting it, then type /exit"
+  echo "; fix: $how, run \`claude\` once in $tr in a plain terminal (make the folder if it is missing)$then"
+}
+# pf_login_expiry: read auth-status JSON on stdin; only an aware ISO timestamp produces a UTC date.
+pf_login_expiry() {
+  python3 -I -c '
+import datetime as dt, json, re, sys
+try:
+    raw = json.load(sys.stdin).get("loginExpiresAt")
+    if not isinstance(raw, str): sys.exit()
+    stamp = re.sub(r"\.(\d+)(?=[+-])", lambda m: "." + (m[1] + "000000")[:6], raw.replace("Z", "+00:00"))
+    end = dt.datetime.fromisoformat(stamp)
+    if end.tzinfo is None: sys.exit()
+    end = end.astimezone(dt.timezone.utc)
+    seconds = (end - dt.datetime.now(dt.timezone.utc)).total_seconds()
+    print("ended" if seconds <= 0 else "soon" if seconds <= 7 * 86400 else "ends",
+          end.strftime("%Y-%m-%d"))
+except (ValueError, TypeError, AttributeError, OverflowError):
+    pass
+' 2>/dev/null
+}
+# pf_claude_login <auth status>: add a known expiry date; warnings keep the existing login result.
+pf_claude_login() {
+  local as=$1 method expiry="" when day
+  case $as in
+    *'"loggedIn": true'*)
+      method=$(printf %s "$as" | sed -n 's/.*"authMethod": *"\([^"]*\)".*/\1/p')
+      command -v python3 >/dev/null 2>&1 && expiry=$(printf %s "$as" | pf_login_expiry)
+      read -r when day <<<"$expiry"
+      case $when in
+        soon) echo "  warn  logged in, $method; ends $day; run \`claude auth login\` as this account" ;;
+        ended) echo "  warn  logged in, $method; login ended $day; run \`claude auth login\` as this account" ;;
+        ends) ok "logged in, $method; ends $day" ;;
+        *) ok "logged in, $method" ;;
+      esac ;;
+    *) no "not logged in: run \`claude auth login\` as this account" ;;
+  esac
+}
+# pf_codex_probe <command>: bound probes where timeout exists, with the selected home and no inherited Codex home.
+pf_codex_probe() {
+  if [ -n "$home_given" ]; then bounded 30 env -u CODEX_HOME HOME="$home" bash -lc "$1" 2>&1
+  else bounded 30 env HOME="$home" bash -lc "$1" 2>&1; fi
+}
+# pf_codex: the provider's status text may contain private account details. Use only its exit code.
+pf_codex() {
+  local cb v
+  cb=$(bash -lc 'command -v codex' 2>/dev/null) || cb=""
+  if [ -z "$cb" ]; then no "codex not on a login shell's PATH"; return; fi
+  if v=$(pf_codex_probe "$(printf %q "$cb") --version"); then
+    v=$(grep -m1 -oE '^codex-cli [0-9]+\.[0-9]+\.[0-9]+' <<<"$v") || v=""
+    [ -n "$v" ] && ok "$v" || no "codex version unreadable"
+  else no "codex version unavailable"; fi
+  if pf_codex_probe "$(printf %q "$cb") login status" >/dev/null 2>&1; then ok "codex signed in"
+  else no "codex not signed in: run \`codex login\` as this account"; fi
+}
+# CLAUDE_MIN: the oldest Claude Code supported on a host; stop's interrupt handling was written against it
+CLAUDE_MIN=2.1.296
+# pf_version <what `claude --version` printed>: preflight's row for it; below CLAUDE_MIN fails, an unreadable one doesn't
+pf_version() {
+  local v a b c x y z
+  v=$(grep -m1 -oE '^[0-9]+\.[0-9]+\.[0-9]+' <<<"$1") || { echo "  ?     claude: version unknown, so $CLAUDE_MIN or later was not checked (--version said: $(head -c 120 <<<"$1" | tr '\n' ' '))"; return 0; }
+  IFS=. read -r a b c <<<"$v"; IFS=. read -r x y z <<<"$CLAUDE_MIN"
+  if (( 10#$a > x || (10#$a == x && (10#$b > y || (10#$b == y && 10#$c >= z))) )); then ok "claude $(grep -m1 "^$v" <<<"$1")"
+  else no "claude $v is older than $CLAUDE_MIN, the oldest supported: run \`claude update\` as this account"; fi
 }

@@ -414,7 +414,8 @@ codex_unmarked() {
 }
 codex_gate() {
   local n=${1:-} route rc=0 owner
-  case $cmd in start|cloud|list|login|preflight|workspace|clean) return 0 ;; reload) [ "$n" != --all ] || return 0 ;; esac
+  # shellcheck disable=SC2154  # cmd is the entry's command word, set before the host body runs
+  case $cmd in start|cloud|list|login|preflight|usage|workspace|clean) return 0 ;; reload) [ "$n" != --all ] || return 0 ;; esac
   [[ $n =~ $NAME_RE ]] || return 0
   route=$(codex_lookup "$n") || rc=$?
   if [ "$rc" = 1 ]; then
