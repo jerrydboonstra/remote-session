@@ -147,6 +147,53 @@ ago_text() {
   elif [ "$n" -lt 172800 ]; then echo "$((n / 3600))h"; else echo "$((n / 86400))d"; fi
 }
 
+# usage_cmd <host's answer> <json: 1 or empty>: prints `usage`'s answer from the host's one line "rs-usage: <session> <read_at> <age_s>
+# <5h percent> <5h reset> <7d percent> <7d reset>" (- for none; resets in epoch seconds). The host's clock gave age_s; this machine's
+# gives "in", the clock times, the zone and whether a reset has passed, the same comparison in both forms. Exit 5 when the line can't
+# be read. Works on bash 3.2 and with BSD and GNU date
+usage_cmd() {
+  local line=$1 json=$2 tag name at age p5 r5 p7 r7 extra now
+  read -r tag name at age p5 r5 p7 r7 extra <<<"$line"
+  [ "$tag" = rs-usage: ] && [ -z "$extra" ] && [[ $name =~ ^[A-Za-z0-9._-]+$ ]] && [[ $at =~ ^[0-9]+$ && $age =~ ^[0-9]+$ ]] &&
+    [[ $p5 =~ ^(-|[0-9]+(\.[0-9]+)?)$ && $p7 =~ ^(-|[0-9]+(\.[0-9]+)?)$ && $r5 =~ ^(-|[0-9]+)$ && $r7 =~ ^(-|[0-9]+)$ ]] ||
+    { echo "remote-session: the host's answer to usage couldn't be read" >&2; return 5; }
+  now=$(date +%s)
+  if [ -n "$json" ]; then
+    printf '{"five_hour":%s,"seven_day":%s,"read_at":%s,"age_s":%s,"session":"%s"}\n' \
+      "$(usage_window_json "$p5" "$r5" "$now")" "$(usage_window_json "$p7" "$r7" "$now")" "$at" "$age" "$name"
+    return 0
+  fi
+  echo "usage on $HOST"
+  usage_window_text 5-hour "$p5" "$r5" "$now" "%H:%M" 1
+  usage_window_text weekly "$p7" "$r7" "$now" "%a %H:%M" ""
+  echo "  read $(usage_span "$age") ago, from session $name"
+}
+# usage_span <seconds>: 45s, 4m, 2h 10m, 1d 3h
+usage_span() {
+  local n=$1
+  if [ "$n" -lt 60 ]; then echo "${n}s"; elif [ "$n" -lt 3600 ]; then echo "$((n / 60))m"
+  elif [ "$n" -lt 86400 ]; then echo "$((n / 3600))h $((n % 3600 / 60))m"; else echo "$((n / 86400))d $((n % 86400 / 3600))h"; fi
+}
+# usage_clock <epoch> <date format>: this machine's local time, GNU date first, then BSD's
+usage_clock() { date -d "@$1" +"$2" 2>/dev/null || date -r "$1" +"$2"; }
+# usage_window_text <label> <percent> <reset> <now> <date format> <with "in">: one line
+usage_window_text() {
+  local l=$1 p=$2 r=$3 now=$4 f=$5 inn=$6 s
+  if [ "$p" = - ]; then echo "  $l   not reported"; return; fi
+  if [ "$r" != - ] && [ "$r" -le "$now" ]; then echo "  $l   reset since this reading"; return; fi
+  s="  $l   $p%"
+  if [ "$r" != - ]; then s+="   resets $(usage_clock "$r" "$f")"; [ -z "$inn" ] || s+=" (in $(usage_span $((r - now))))"; fi
+  echo "$s"
+}
+# usage_window_json <percent> <reset> <now>: {"percent":23.5,"resets_at":1782338400,"reset_since":false}, percent null once reset
+usage_window_json() {
+  local p=$1 r=$2 now=$3 since=null
+  [ "$p" != - ] || { echo '{"percent":null,"resets_at":null,"reset_since":null}'; return; }
+  since=false; if [ "$r" != - ] && [ "$r" -le "$now" ]; then since=true p=null; fi
+  [ "$r" != - ] || r=null
+  echo "{\"percent\":$p,\"resets_at\":$r,\"reset_since\":$since}"
+}
+
 # cloud_reply <name> <token> <n> <address> <page>: the caller's half of reply for a cloud session started with --replies. The host has said where
 # the reply is; this fetches that one branch (remote-session-replies) into a temporary folder, reads <name>-<token>/<n>.md and prints it through
 # clean_reply. Only an address of the form https://github.com/<owner>/<repo> is used, and nothing else is run; git never asks for a password.

@@ -4,7 +4,7 @@ Planned, not promised. These are the next things we expect to build, in rough or
 
 ## Session state
 
-- **Two more idle states: `question` and `stuck`.** They build on the status file that `idle` already reads. `question` means the session asked you something and is waiting; `stuck` means it has been busy with no progress for a long time. The exit codes stay as they are today, so scripts that check them keep working.
+- **One more idle state: `stuck`.** It builds on the status file that `idle` already reads: it means the session has been busy with no progress for a long time. The exit codes stay as they are today, so scripts that check them keep working. (`question` has shipped: see the idle table in docs/integrating.md.)
 
 ## Hosts and accounts
 

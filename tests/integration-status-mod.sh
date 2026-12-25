@@ -15,7 +15,7 @@ rs_tmpdir
 [ -s "$t/mod/hooks/register.js" ] && ok "install_mod writes the mod" || bad "install_mod wrote no hooks/register.js"
 cp "$ROOT/tests/mod/status.test.ts" "$t/mod/hooks/" 2>/dev/null || bad "can't copy the mod's test"
 out=$(claude plugin validate "$t/mod" 2>&1); rc=$?
-[ "$rc" = 0 ] && ok "claude plugin validate passes" || bad "validate: exit $rc: $(sed -n '1,/Plugin directory checks/p' <<<"$out" | tail -n 12)"
+if [ "$rc" = 0 ]; then ok "claude plugin validate passes"; else bad "validate: exit $rc: $(tail -n 40 <<<"$out" | tr '\n' ' ')"; fi
 out=$(claude plugin test "$t/mod" 2>&1); rc=$?
-[ "$rc" = 0 ] && ok "claude plugin test passes: $(tail -n 3 <<<"$out" | tr '\n' ' ')" || bad "plugin test: exit $rc: $(tail -n 40 <<<"$out")"
+if [ "$rc" = 0 ]; then ok "claude plugin test passes: $(tail -n 3 <<<"$out" | tr '\n' ' ')"; else bad "plugin test: exit $rc: $(tail -n 40 <<<"$out" | tr '\n' ' ')"; fi
 rs_summary

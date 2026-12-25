@@ -7,6 +7,11 @@ case $cmd in
   reload) [ $# -ne 1 ] || [[ $1 == -* ]] || here_first "$1" ;;
 esac
 case $cmd in
+  usage)
+    json=""; [ $# -eq 0 ] || { [ $# -eq 1 ] && [ "$1" = --json ] || usage; json=1; }
+    urc=0; out=$(remote usage) || urc=$?
+    [ "$urc" = 0 ] || { [ -z "$out" ] || printf '%s\n' "$out" >&2; exit "$urc"; }
+    usage_cmd "$out" "$json"; exit $? ;;
   preflight)
     model=$DEFAULT_MODEL home="" cli=claude model_given="" home_given=""
     while [ $# -gt 0 ]; do case $1 in
@@ -215,14 +220,14 @@ print(json.dumps(d))'
     rc=0; out=$(remote rc "$name" "$want" "$title") || rc=$?
     [ -n "$out" ] && echo "$out"; exit "$rc" ;;
   idle)
-    # only the eight state words carry a state code; anything else is a failure, never "busy"
+    # only the nine state words carry a state code; anything else is a failure, never "busy"
     # idle prints bare words only; a note after a word (as rc state has) would need the first-word match used there
     # --why adds one line after the word: where it came from
     why=""; [ $# -ne 2 ] || [ "$2" != --why ] || { why=why; set -- "$1"; }
     [ $# -eq 1 ] && [ "$1" != --why ] || usage; rc=0; out=$(remote idle "$1" $why) || rc=$?
     [ -n "$out" ] && echo "$out"
     [ -z "$why" ] || [[ $out != *$'\n'"source: "* ]] || out=${out%%$'\n'*}
-    case "$out:$rc" in idle:0|busy:1|permission:2|exited:3|missing:4|typed:6|limit:7|dialog:9) exit "$rc" ;; *) exit 5 ;; esac ;;
+    case "$out:$rc" in idle:0|busy:1|permission:2|exited:3|missing:4|typed:6|limit:7|dialog:9|question:9) exit "$rc" ;; *) exit 5 ;; esac ;;
   screen)
     [ $# -ge 1 ] || usage; name=$1; shift; lines=0 ghost="" seenl=""
     while [ $# -gt 0 ]; do

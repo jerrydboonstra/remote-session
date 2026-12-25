@@ -1,5 +1,25 @@
 # remote-session changelog
 
+## 0.7.0 (2026-12-27)
+
+### New
+
+- `usage` shows your Claude plan's 5-hour and weekly use, when each resets and how old the reading is. The status mod records it after each reply.
+- `idle` now prints `question` and exits 9 while a Claude session waits for you to answer a question it asked with AskUserQuestion. Before, it printed `busy` and exited 1, so a script that waits on exit 1 should now expect 9 too.
+- **A `trusted-repos` file on the host lists the repositories whose main checkout `start` may trust.** Claude Code keeps folder trust by repository, so a session in a git worktree can stop at its trust question (seen with an allow rule in its settings) until the main checkout is trusted.
+  - List the checkout's absolute path in `~/.config/remote-session/trusted-repos`, one per line, and `start` records that trust for you. The repository's allow rules then apply in every worktree of it, without a question.
+  - Listing isn't what lets a repository's hooks run: `start` trusts the folder it starts in, and its hooks can run there, listed or not.
+  - With no file, `start` records nothing new, and says which folder needs trust.
+
+### Fixes
+
+- On a Mac, `start` now refuses remote-session's own state folder however its letters are cased.
+
+### Contributing
+
+- `CONTRIBUTING.md` now says how a contributor's change gets into a release.
+- A pull request into a release branch now runs the tests.
+
 ## 0.5.45 (2026-12-22)
 
 ### New

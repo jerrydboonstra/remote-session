@@ -71,8 +71,17 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 on=$(awk '/^on:/ {on=1; next} /^[^ ]/ {on=0} on' "$root/.github/workflows/tests.yml")
 ! grep -qx 'on:' "$root/.github/workflows/tests.yml" || grep -qE '^  push:' <<<"$on" && bad "tests.yml still runs on a push (or its on: is not the block form this check reads)" || ok "tests.yml has no push trigger"
 grep -qE '^  pull_request:' <<<"$on" && ok "and it runs on a pull request" || bad "tests.yml has no pull_request trigger"
+# a release branch takes pull requests too; the whole on: block is compared, so a push trigger or another filter fails it
+want=$'  pull_request:\n    branches: [main, \'release/**\']'
+if [ "$on" = "$want" ]; then ok "it runs on a pull request into main or a release branch, and on nothing else"; else bad "tests.yml's on: block is not pull_request into main and release/**: $on"; fi
 grep -q 'for t in' "$root/.github/workflows/tests.yml" && bad "tests.yml still has the inline loop" || ok "and the inline loop is gone"
 grep -q 'bash run-tests.sh' "$root/CONTRIBUTING.md" && ok "CONTRIBUTING.md tells a contributor to run it" || bad "CONTRIBUTING.md does not name run-tests.sh"
+# how a change gets in: the section is read from its heading to the next level-two heading or the end of the file
+section=$(awk '/^## / {s = ($0 == "## How a change gets in"); next} s' "$root/CONTRIBUTING.md")
+# shellcheck disable=SC2016  # the backticks are Markdown and must stay literal
+for phrase in 'in your fork' 'into `main`' '`release/X.Y.Z`'; do
+  if grep -qF -- "$phrase" <<<"$section"; then ok "CONTRIBUTING.md's way in names $phrase"; else bad "CONTRIBUTING.md has no 'How a change gets in' section naming $phrase"; fi
+done
 grep -q 'bash run-tests.sh' "$root/tests/README.md" && ok "tests/README.md has the Run them command" || bad "tests/README.md does not name run-tests.sh"
 echo "== shards cover the plain run, with units first and live names never counted"
 if python3 - "$runner" "$t" <<'PY'

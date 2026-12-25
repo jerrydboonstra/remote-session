@@ -197,18 +197,8 @@ canon() { realpath -m "$1" 2>/dev/null || python3 -I -c 'import os, sys; print(o
 # the trust root is compared, and recorded, as claude sees it: canonical, with no trailing slash. Before, a $RUNS
 # reached through a link (a Mac's /tmp and /var, a linked home) or written with a trailing slash refused every start
 RUNS=$(canon "$RUNS")
-# where start may run: under $RUNS, or in any folder below the account's home (a caller that picks its own workspace, ~/proj/<repo>-worktrees/<name>), never the home folder itself, since trust on a folder
-# counts for every folder under it. trust then accepts that one folder. Anywhere else is refused, and so are $STATE,
-# the folders under it and the folders it is under: a session there, trusted, could rewrite every session's records.
-start_dir_ok() {
-  local home state; home=$(canon "$HOME") state=$(canon "$STATE")
-  [ "$1" = "$home" ] && fail "$1 is the home folder; trust there would cover every folder under it, so start in a folder below it"
-  [[ $1 == "$state" || $1 == "$state"/* || $state == "$1"/* ]] &&
-    fail "$1 holds remote-session's own records ($state); a session there could rewrite them, so start in another folder"
-  [[ $1 == "$RUNS"/* ]] && return 0
-  [[ $1 == "$home"/* ]] && return 0
-  fail "$1 is outside $home and $RUNS; start in a folder under one of them, where start accepts folder trust for that one folder"
-}
+# where start may run: start_dir_why (host-2-cloud.sh) holds the rules; start_dir_ok refuses with its reason
+start_dir_ok() { local why; why=$(start_dir_why "$1") || fail "$why"; }
 # the host's own config folder: remote() passes no $CONF, so the host works it out the way the client does (the same folder in local mode)
 RCF=${XDG_CONFIG_HOME:-$HOME/.config}/remote-session
 # runs_folder: sets RUNS from $RCF/runs when REMOTE_SESSION_RUNS is unset and the file is there. Only preflight, start and
@@ -414,76 +404,6 @@ dialog_open() { pane | pane_footer | grep -qE '[Ee]sc to (cancel|close)' || rc_m
 idle_or_dialog() { if dialog_open; then echo dialog; else echo idle; fi; }
 # at_prompt: a Yes option plus a cancel hint in the pane's footer; quoted hints above the prompt box do not count.
 at_prompt() { local p; p=$(pane); grep -qE '1\. Yes' <<<"$p" && pane_footer <<<"$p" | grep -q '[Ee]sc to cancel'; }
-# pf_fix onboarding|trust: the fix preflight adds to that FAIL line; it reads preflight's tr, own and home. --home changes
-# only HOME, so for another home a plain claude would write the caller's own config
-pf_fix() {
-  local how="as this account" then=" and finish the first-run screens"
-  [ -n "$own" ] || how="with HOME set to $home (as its owner, if that is another account)"
-  [ "$1" != trust ] || then=", answer Yes to trusting it, then type /exit"
-  echo "; fix: $how, run \`claude\` once in $tr in a plain terminal (make the folder if it is missing)$then"
-}
-# pf_login_expiry: read auth-status JSON on stdin; only an aware ISO timestamp produces a UTC date.
-pf_login_expiry() {
-  python3 -I -c '
-import datetime as dt, json, re, sys
-try:
-    raw = json.load(sys.stdin).get("loginExpiresAt")
-    if not isinstance(raw, str): sys.exit()
-    stamp = re.sub(r"\.(\d+)(?=[+-])", lambda m: "." + (m[1] + "000000")[:6], raw.replace("Z", "+00:00"))
-    end = dt.datetime.fromisoformat(stamp)
-    if end.tzinfo is None: sys.exit()
-    end = end.astimezone(dt.timezone.utc)
-    seconds = (end - dt.datetime.now(dt.timezone.utc)).total_seconds()
-    print("ended" if seconds <= 0 else "soon" if seconds <= 7 * 86400 else "ends",
-          end.strftime("%Y-%m-%d"))
-except (ValueError, TypeError, AttributeError, OverflowError):
-    pass
-' 2>/dev/null
-}
-# pf_claude_login <auth status>: add a known expiry date; warnings keep the existing login result.
-pf_claude_login() {
-  local as=$1 method expiry="" when day
-  case $as in
-    *'"loggedIn": true'*)
-      method=$(printf %s "$as" | sed -n 's/.*"authMethod": *"\([^"]*\)".*/\1/p')
-      command -v python3 >/dev/null 2>&1 && expiry=$(printf %s "$as" | pf_login_expiry)
-      read -r when day <<<"$expiry"
-      case $when in
-        soon) echo "  warn  logged in, $method; ends $day; run \`claude auth login\` as this account" ;;
-        ended) echo "  warn  logged in, $method; login ended $day; run \`claude auth login\` as this account" ;;
-        ends) ok "logged in, $method; ends $day" ;;
-        *) ok "logged in, $method" ;;
-      esac ;;
-    *) no "not logged in: run \`claude auth login\` as this account" ;;
-  esac
-}
-# pf_codex_probe <command>: bound probes where timeout exists, with the selected home and no inherited Codex home.
-pf_codex_probe() {
-  if [ -n "$home_given" ]; then bounded 30 env -u CODEX_HOME HOME="$home" bash -lc "$1" 2>&1
-  else bounded 30 env HOME="$home" bash -lc "$1" 2>&1; fi
-}
-# pf_codex: the provider's status text may contain private account details. Use only its exit code.
-pf_codex() {
-  local cb v
-  cb=$(bash -lc 'command -v codex' 2>/dev/null) || cb=""
-  if [ -z "$cb" ]; then no "codex not on a login shell's PATH"; return; fi
-  if v=$(pf_codex_probe "$(printf %q "$cb") --version"); then
-    v=$(grep -m1 -oE '^codex-cli [0-9]+\.[0-9]+\.[0-9]+' <<<"$v") || v=""
-    [ -n "$v" ] && ok "$v" || no "codex version unreadable"
-  else no "codex version unavailable"; fi
-  if pf_codex_probe "$(printf %q "$cb") login status" >/dev/null 2>&1; then ok "codex signed in"
-  else no "codex not signed in: run \`codex login\` as this account"; fi
-}
-# CLAUDE_MIN: the oldest Claude Code supported on a host; stop's interrupt handling was written against it
-CLAUDE_MIN=2.1.296
-# pf_version <what `claude --version` printed>: preflight's row for it; below CLAUDE_MIN fails, an unreadable one doesn't
-pf_version() {
-  local v a b c x y z
-  v=$(grep -m1 -oE '^[0-9]+\.[0-9]+\.[0-9]+' <<<"$1") || { echo "  ?     claude: version unknown, so $CLAUDE_MIN or later was not checked (--version said: $(head -c 120 <<<"$1" | tr '\n' ' '))"; return 0; }
-  IFS=. read -r a b c <<<"$v"; IFS=. read -r x y z <<<"$CLAUDE_MIN"
-  if (( 10#$a > x || (10#$a == x && (10#$b > y || (10#$b == y && 10#$c >= z))) )); then ok "claude $(grep -m1 "^$v" <<<"$1")"
-  else no "claude $v is older than $CLAUDE_MIN, the oldest supported: run \`claude update\` as this account"; fi
-}
 # limit_shown: the last line above the prompt box is Claude's notice that a usage limit stopped it ("Usage limit
 # reached · limit resets 5pm", "Claude usage limit reached. Your limit will reset at 5pm", "5-hour limit reached ·
 # resets 3pm", "You've hit your limit · resets 3pm"). A turn cut off by a limit fires no Stop hook and draws no done
@@ -543,14 +463,17 @@ pane_has_claude() {
   done
   return 1
 }
-# status_state: the one reader of the status file the mod writes (host-0-mod.sh). Sets SW to its idle, busy or permission
+# status_state: the one reader of a session's state from the status file the mod writes (host-0-mod.sh; usage_read there reads the plan
+# limits). Sets SW to its idle, busy or permission
 # when the file is whole, from the claude in this pane and no older than the events journal, else to nothing; SPS to its
-# permission_source; SNOTE to what idle --why says about the file. It keeps nothing between calls
+# permission_source; SNOTE to what idle --why says about the file; SQ to "question" when the file says an AskUserQuestion is
+# waiting for its answer (idle_check adds the dialog on the screen), else nothing. It keeps nothing between calls
+# shellcheck disable=SC2034 # SQ is read by idle_check, in host-0-mod.sh
 status_state() {
-  SW="" SPS="" SNOTE="no status file"
+  SW="" SPS="" SQ="" SNOTE="no status file"
   [ "${REMOTE_SESSION_STATE_SOURCE:-auto}" != screen ] || { SNOTE="status file off"; return 0; }
   [[ ${EV:-} == *.events && -f $EV ]] || return 0
-  local f=${EV%.events}.status a b k v st="" written="" prompts="" pid="" aborted="" seq="" count last endt lt lk now
+  local f=${EV%.events}.status a b k v st="" written="" prompts="" pid="" aborted="" seq="" tq="" ot="" count last endt lt lk now
   [ -f "$f" ] || return 0
   SNOTE="status file not usable"
   # two reads that agree, and end= equal to seq= on the last line: one whole snapshot
@@ -558,7 +481,7 @@ status_state() {
   [ "$a" = "$b" ] || return 0
   while IFS='=' read -r k v; do
     case $k in state) st=$v ;; written) written=$v ;; prompts) prompts=$v ;; pid) pid=$v ;; aborted) aborted=$v ;;
-      permission_source) SPS=$v ;; seq) seq=$v ;; esac
+      permission_source) SPS=$v ;; seq) seq=$v ;; tool) tq=$v ;; open_tools) ot=$v ;; esac
   done <<<"$a"
   [[ $seq =~ ^[0-9]+$ && ${a##*$'\n'} == "end=$seq" && $written =~ ^[0-9]+$ ]] || return 0
   now=$(date +%s); SNOTE="status file age $(( now - written ))s"
@@ -568,7 +491,16 @@ status_state() {
   read -r count endt lt lk <<<"$(awk '$2 == "SessionStart" || $2 == "SessionEnd" { n = 0 } $2 == "UserPromptSubmit" { n++ }
     $2 == "SessionEnd" { e = $1 } NF { t = $1; k = $2 } END { print n + 0, e + 0, t + 0, k }' "$EV")"
   # written after the last /clear (its SessionEnd), with every prompt counted, and no line from a later second
-  [ "$written" -gt "$endt" ] && [ "$prompts" = "$count" ] && [ "$lt" -le "$written" ] || return 0
+  [ "$written" -gt "$endt" ] && [ "$prompts" = "$count" ] || return 0
+  # a question: busy, with AskUserQuestion the open tool; the file can't be ordered against a PreToolUse or Permission line
+  # of the same or a later second. A later publish (a Notification, a background subagent's tool.call or turn.step) rewrites
+  # the file whole and it still names the open tool, so that line doesn't refuse it; a line that ends the question
+  # (PostToolUse, Stop) is not PreToolUse or Permission, so it refuses it
+  # debt: tool isn't cleared when a subagent's tool or /help is open mid-turn, so that corner may read question too; the
+  # opposite corner reads busy: a background subagent's PostToolUse as the journal's last line hides a question that still
+  # waits until the next PreToolUse or Permission line (accepted)
+  [ "$st" = busy ] && [ "$tq" = AskUserQuestion ] && [[ $ot =~ ^[0-9]+$ ]] && [ "$ot" -gt 0 ] && { [ "$lk" = PreToolUse ] || [ "$lk" = Permission ]; } && SQ=question
+  [ "$lt" -le "$written" ] || return 0
   if [ "$lt" = "$written" ] && ! { [ "$st" = idle ] && [ "$aborted" = true ]; }; then
     # whole seconds can't order the two, so they must agree (an interrupt fires no hook: its idle file stands)
     case $lk in UserPromptSubmit|PreToolUse|PostToolUse|Approved) last=busy ;; Permission) last=permission ;;

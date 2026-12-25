@@ -37,7 +37,8 @@ done
 
 echo "== capabilities, answered with no host"
 out=$(env -u REMOTE_SESSION_HOST XDG_CONFIG_HOME=$t/noconf "$RS" capabilities 2>&1); rc=$?
-[ "$rc" = 0 ] && [ "$out" = "$(printf 'advisor\nagent\nclear\nclear-save\ncli-codex\ncloud-replies\ncodex-idle\ncodex-send\ncodex-no-tools\ncodex-preflight\nlogin\nplugin-dir\nrc\nrc-state\nreload\nreply\nresume\nscreen-ghost\nsecret\nsettings\nstart-left\nstart-names\nversion')" ] && ok "lists advisor, agent, clear, clear-save, plugin-dir, rc, rc-state, reload, resume, screen-ghost, secret, settings, start-left, start-names and version, one per line, with no host set" || bad "capabilities: exit $rc: $out"
+# shellcheck disable=SC2015  # `&& ok || bad`, as in this folder
+[ "$rc" = 0 ] && [ "$out" = "$(printf 'advisor\nagent\nclear\nclear-save\ncli-codex\ncloud-replies\ncodex-idle\ncodex-send\ncodex-no-tools\ncodex-preflight\nlogin\nplugin-dir\nrc\nrc-state\nreload\nreply\nresume\nscreen-ghost\nsecret\nsettings\nstart-left\nstart-names\nusage\nversion')" ] && ok "lists advisor, agent, clear, clear-save, plugin-dir, rc, rc-state, reload, resume, screen-ghost, secret, settings, start-left, start-names and version, one per line, with no host set" || bad "capabilities: exit $rc: $out"
 rs capabilities extra
 [ "$rc" = 64 ] && ok "takes no arguments (64)" || bad "capabilities extra: exit $rc: $out"
 

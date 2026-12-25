@@ -3,7 +3,8 @@
 # and a screen-and-events fixture of the same moment. Each row must give the row's word from both: with the status file (and
 # REMOTE_SESSION_STATE_SOURCE=auto) and from the screen and events alone. A word the status file can decide must come from it
 # (so a row can't pass on the fallback twice), every word must be one code() maps, and code() must have no word without a row
-# but typed (idle's draft read adds that one after state()). A later word (a question or a stuck turn) adds a row of its own,
+# but typed and question (idle's own reads add those two after state(): a draft in the box, a waiting AskUserQuestion; the
+# second has its cases in unit-idle-question.sh). A later word (a stuck turn) adds a row of its own,
 # with the word the screen side gives for it today. Reads functions only (lib/status-state.sh). Usage: tests/unit-state-parity.sh
 set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
@@ -58,6 +59,7 @@ echo "== every word has a row, and every row's word is one code() maps"
 codes=$( (set -- "" idle; . "$ROOT"/lib/host-2-screen.sh; declare -f code) | grep -oE '^ +[a-z]+\)' | tr -d ' )' | sort -u)
 # code() reaches missing through its default arm
 want=$(printf '%s\n' $codes missing | grep -vx typed | sort -u | tr '\n' ' ')
+want=${want//question /}
 have=$(cut -d'|' -f1 <<<"$rows" | sort -u | tr '\n' ' ')
 [ "$want" = "$have" ] && ok "rows and code() name the same words: $have" || bad "code() has '$want', the table has '$have'"
 
