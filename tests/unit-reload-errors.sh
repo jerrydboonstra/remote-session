@@ -17,7 +17,7 @@ for result in reloaded unconfirmed failed; do
     reload_pane() {
       printf 'warning without newline' >&2
       if [ "$result" = failed ] && [ "$S" = rs-first ]; then printf '\nlock failure\n' >&2; exit 5; fi
-      case $result in unconfirmed) RL='unconfirmed (read the screen)' ;; *) RL=reloaded ;; esac
+      case $result in (unconfirmed) RL='unconfirmed (read the screen)' ;; (*) RL=reloaded ;; esac
     }
     . "$root/lib/host-3-commands.sh"
   ) 2>"$t/stderr"); rc=$?
