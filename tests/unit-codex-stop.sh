@@ -38,8 +38,8 @@ cd_or_gone() { :; }; codex_snapshot() { :; }; sleep() { :; }
 codex_query() { [ ! -e "$STATE/ended" ] || return 1; echo 'rs-demo||700|$3|1700'; }
 tm() {
   case $1 in
-    new-*) echo '700/$3/1700'; [ "$kind" != mark ] ;;
-    if-shell) [ "$can_end" = 0 ] || touch "$STATE/ended" ;;
+    (new-*) echo '700/$3/1700'; [ "$kind" != mark ] ;;
+    (if-shell) [ "$can_end" = 0 ] || touch "$STATE/ended" ;;
   esac
 }
 fail() { echo "failure: $*" >&2; start_left; exit 5; }
@@ -167,16 +167,16 @@ query_shutdown() {
   rm -f "$t/queries" "$t/query-sleeps"
   sleep() { echo "$1" >> "$t/query-sleeps"; }
   tm() {
-    local calls=0; [ ! -e "$t/queries" ] || calls=$(wc -l < "$t/queries")
+    local calls=0; [ ! -e "$t/queries" ] || calls=$(wc -l < "$t/queries" | tr -d " ")
     echo query >> "$t/queries"
     if [ "$how" = forever ] || [ "$calls" = 0 ]; then echo "$message" >&2; return 1; fi
     echo 'no server running' >&2; return 1
   }
   out=$(codex_query '=rs-demo:' 2>&1); rc=$?
-  calls=$(wc -l < "$t/queries")
+  calls=$(wc -l < "$t/queries" | tr -d " ")
   case $how in
     once) [ "$rc" = 1 ] && [ "$calls" = 2 ] ;;
-    forever) [ "$rc" = 2 ] && [ "$calls" = 21 ] && [ "$(wc -l < "$t/query-sleeps")" = 20 ] ;;
+    forever) [ "$rc" = 2 ] && [ "$calls" = 21 ] && [ "$(wc -l < "$t/query-sleeps" | tr -d " ")" = 20 ] ;;
   esac || return 1
   if [ "$how" = forever ]; then
     sess() { S=rs-demo; }; cmd=idle NAME_RE='^[a-z0-9-]+$'
@@ -194,7 +194,7 @@ query_other_error() {
   rm -f "$t/queries"
   tm() { echo query >> "$t/queries"; echo 'permission denied' >&2; return 1; }
   out=$(codex_query '=rs-demo:' 2>&1); rc=$?
-  [ "$rc" = 2 ] && [ "$(wc -l < "$t/queries")" = 1 ]
+  [ "$rc" = 2 ] && [ "$(wc -l < "$t/queries" | tr -d " ")" = 1 ]
 }
 check 'a non-shutdown kind-read error is never retried' query_other_error
 list_continues() {

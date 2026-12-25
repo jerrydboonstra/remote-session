@@ -61,14 +61,14 @@ sleep() { :; }
 type_lock() { [ ! -e "\$d/held" ] || return 0; [ ! -e "\$d/renamed" ] || [ ! -e "\$d/nolock" ] || return 1; : > "\$d/held"; echo lock >> "\$d/trace"; trap type_unlock EXIT; }
 type_unlock() { [ -e "\$d/held" ] || return 0; rm -f "\$d/held"; echo unlock >> "\$d/trace"; trap - EXIT; }
 tm() { case \$1 in
-  capture-pane) cat "\$d/now" ;;
-  send-keys) k=\${@: -1}; echo "\$k" >> "\$d/keys"; n=\$(grep -c "^\$k\$" "\$d/keys"); f=\$d/\$(echo "\$k" | tr 'A-Z' 'a-z').\$n
+  (capture-pane) cat "\$d/now" ;;
+  (send-keys) k=\${@: -1}; echo "\$k" >> "\$d/keys"; n=\$(grep -c "^\$k\$" "\$d/keys"); f=\$d/\$(echo "\$k" | tr 'A-Z' 'a-z').\$n
     [ -f "\$f" ] || f=\$d/\$(echo "\$k" | tr 'A-Z' 'a-z'); [ -f "\$f" ] && cp "\$f" "\$d/now" ;;
   esac; }
 paste_prompt() { type_lock send; printf '%s\\n' "\$1" >> "\$d/sent"; echo "paste \$1" >> "\$d/trace"; COMMAND=1
   case \$1 in
-  /rename*) [ ! -e "\$d/failrename" ] || fail "tmux couldn't paste the text"; : > "\$d/renamed"; [ ! -f "\$d/after-rename" ] || cp "\$d/after-rename" "\$d/now"; [ ! -e "\$d/queued" ] || QUEUED=1 ;;
-  *) echo x >> "\$d/sends"; n=\$(wc -l < "\$d/sends" | tr -d " ")
+  (/rename*) [ ! -e "\$d/failrename" ] || fail "tmux couldn't paste the text"; : > "\$d/renamed"; [ ! -f "\$d/after-rename" ] || cp "\$d/after-rename" "\$d/now"; [ ! -e "\$d/queued" ] || QUEUED=1 ;;
+  (*) echo x >> "\$d/sends"; n=\$(wc -l < "\$d/sends" | tr -d " ")
     [ ! -e "\$d/fail" ] || fail "\$(cat "\$d/fail")"
     if [ -f "\$d/tstate" ]; then
       # a fake /remote-control that toggles: off -> on prints the active line; on -> opens the menu
