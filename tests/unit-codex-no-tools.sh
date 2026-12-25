@@ -28,27 +28,27 @@ for detail in failed empty; do
       codex_processes() {
         if [ ! -e "$t/process-read" ]; then printf '111\n222\n333\n'; return; fi
         case $table in
-          gone|reparented|tool) printf '111\n333\n' ;;
-          present) printf '111\n222\n333\n' ;;
-          unreadable) return 1 ;;
-          empty) return 0 ;;
-          malformed) echo unknown ;;
+          (gone|reparented|tool) printf '111\n333\n' ;;
+          (present) printf '111\n222\n333\n' ;;
+          (unreadable) return 1 ;;
+          (empty) return 0 ;;
+          (malformed) echo unknown ;;
         esac
       }
       ps() {
         if [ "$1" = -A ]; then
           case $table in
-            gone|tool) printf '  111\n 1222\n333 \n' ;;
-            present|reparented) printf ' 111\n 222 \n333\n' ;;
-            unreadable) return 1 ;;
-            empty) return 0 ;;
-            malformed) echo unknown ;;
+            (gone|tool) printf '  111\n 1222\n333 \n' ;;
+            (present|reparented) printf ' 111\n 222 \n333\n' ;;
+            (unreadable) return 1 ;;
+            (empty) return 0 ;;
+            (malformed) echo unknown ;;
           esac
           return
         fi
         case $2 in
-          222) : > "$t/process-read"; [ "$detail" != failed ]; return ;;
-          333) if [ "$table" = tool ]; then echo '/usr/bin/node /opt/tools/node_repl.js'; return; fi ;;
+          (222) : > "$t/process-read"; [ "$detail" != failed ]; return ;;
+          (333) if [ "$table" = tool ]; then echo '/usr/bin/node /opt/tools/node_repl.js'; return; fi ;;
         esac
         echo '/usr/bin/codex'
       }
@@ -66,8 +66,8 @@ done
 prepared=$(
   fail() { echo "FAIL: $*"; exit 5; }
   codex_tools_cli() {
-    case " $* " in *' --help '*) echo '--disable <FEATURE>'; return ;; *' features '*) cat "$fixture/features.txt"; return ;; esac
-    case " ${CODEX_ARGS[*]} " in *' plugins '*) echo '[]' ;; *) echo '[{"name":"plug","enabled":true,"transport":{"type":"stdio","command":"node","args":["/plugin/server.js"]}}]' ;; esac
+    case " $* " in (*' --help '*) echo '--disable <FEATURE>'; return ;; (*' features '*) cat "$fixture/features.txt"; return ;; esac
+    case " ${CODEX_ARGS[*]} " in (*' plugins '*) echo '[]' ;; (*) echo '[{"name":"plug","enabled":true,"transport":{"type":"stdio","command":"node","args":["/plugin/server.js"]}}]' ;; esac
   }
   CODEX_ARGS=(--no-daemon); codex_tools_prepare
   process='/usr/bin/node /plugin/server.js'; codex_tools_process_check
