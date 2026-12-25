@@ -42,6 +42,7 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
 
 - **Preflight before any run that costs something:** checks tmux, python3, standard tools and the chosen provider. A failure is the answer; don't work around it. Every Claude `preflight` makes one small paid call, on Haiku unless a model is named. See `sections/setup.md` for the Claude login-expiry warnings and free `preflight --cli codex` check.
 - **`<dir>` is relative to the runs folder on the host (`~/runs`, or the folder the host's `runs` file names: Setup step 4), or absolute: inside the runs folder or anywhere below the host account's home folder** (a caller's own worktree, such as `~/proj/<repo>-worktrees/<name>`). `start` accepts folder trust for that one folder before claude starts. The home folder itself is refused, since trust there would cover every folder under it, and so is anything outside home and the runs folder. So is remote-session's own state folder, `~/.local/state/remote-session`, with every folder below or above it, since a session there could rewrite every session's records. Never send Down/Enter to get past a trust prompt: `start` fails on one instead.
+  - Worktrees: see `trusted-repos` in Setup.
 - **`--mode` is required,** so nothing picks one silently (a host's shell may wrap `claude` with a
   mode of its own): `auto`, `default`, `manual`, `acceptEdits`, `dontAsk`, `plan` or `bypassPermissions` (the last only
   when the owner asked for it). A session that reviews code uses `auto`. `start` prints the mode line the

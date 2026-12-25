@@ -1,5 +1,13 @@
 # remote-session changelog
 
+## 0.6.0 (2026-12-25)
+
+### New
+
+- **A `trusted-repos` file on the host lists the repositories whose main checkout `start` may trust.** Claude Code keeps folder trust by repository, so a session in a git worktree can stop at its trust question until the main checkout is trusted.
+  - List the checkout's absolute path in `~/.config/remote-session/trusted-repos`, one per line, and `start` records that trust for you. It covers every worktree of the repository, so its settings and hooks run there without a question.
+  - With no file, `start` records nothing new, and says which folder needs trust.
+
 ## 0.5.45 (2026-12-22)
 
 ### New

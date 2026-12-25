@@ -13,6 +13,8 @@ The parts of `bin/remote-session`, which finds this folder by resolving its own 
 
 **Cloud command:** `host-2-cloud.sh` holds `rs_cloud_cmd`, the host half of `cloud`; the `cloud)` branch in `host-3-commands.sh` calls it. The replies half of `cloud --replies` is `rs_cr_footer`, `rs_cr_prompt` and `rs_cr_public` there (the `send` and `reply` branches call `rs_cr_prompt` and read the record). The caller's fetch is `cloud_reply` in `caller-1-helpers.sh`.
 
+**Worktree trust:** `host-2-cloud.sh` also holds the helpers that find the main checkout of a linked git worktree and record its folder trust for a Claude start only when the host's `trusted-repos` file lists it. `start_dir_why` there holds the rules for which folder `start` may use.
+
 **Login command:** `host-2-cloud.sh` also holds `rs_login_cmd`, the host half of `login`; the `login)` branch in `host-3-commands.sh` calls it.
 
 **Codex adapter:** `host-2-codex.sh` holds definitions for opt-in argument checks, launch-only trust, visible-screen matching, initial and follow-up prompt delivery, tmux session marking, checked session termination and survivor reporting. Start and send share the typing loop; send holds one lock through its state check, paste and confirmation. Claude's `launch_flags` stays in `host-0-mod.sh`.

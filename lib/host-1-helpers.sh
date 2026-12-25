@@ -197,18 +197,8 @@ canon() { realpath -m "$1" 2>/dev/null || python3 -I -c 'import os, sys; print(o
 # the trust root is compared, and recorded, as claude sees it: canonical, with no trailing slash. Before, a $RUNS
 # reached through a link (a Mac's /tmp and /var, a linked home) or written with a trailing slash refused every start
 RUNS=$(canon "$RUNS")
-# where start may run: under $RUNS, or in any folder below the account's home (a caller that picks its own workspace, ~/proj/<repo>-worktrees/<name>), never the home folder itself, since trust on a folder
-# counts for every folder under it. trust then accepts that one folder. Anywhere else is refused, and so are $STATE,
-# the folders under it and the folders it is under: a session there, trusted, could rewrite every session's records.
-start_dir_ok() {
-  local home state; home=$(canon "$HOME") state=$(canon "$STATE")
-  [ "$1" = "$home" ] && fail "$1 is the home folder; trust there would cover every folder under it, so start in a folder below it"
-  [[ $1 == "$state" || $1 == "$state"/* || $state == "$1"/* ]] &&
-    fail "$1 holds remote-session's own records ($state); a session there could rewrite them, so start in another folder"
-  [[ $1 == "$RUNS"/* ]] && return 0
-  [[ $1 == "$home"/* ]] && return 0
-  fail "$1 is outside $home and $RUNS; start in a folder under one of them, where start accepts folder trust for that one folder"
-}
+# where start may run: start_dir_why (host-2-cloud.sh) holds the rules; start_dir_ok refuses with its reason
+start_dir_ok() { local why; why=$(start_dir_why "$1") || fail "$why"; }
 # the host's own config folder: remote() passes no $CONF, so the host works it out the way the client does (the same folder in local mode)
 RCF=${XDG_CONFIG_HOME:-$HOME/.config}/remote-session
 # runs_folder: sets RUNS from $RCF/runs when REMOTE_SESSION_RUNS is unset and the file is there. Only preflight, start and
@@ -416,6 +406,7 @@ idle_or_dialog() { if dialog_open; then echo dialog; else echo idle; fi; }
 at_prompt() { local p; p=$(pane); grep -qE '1\. Yes' <<<"$p" && pane_footer <<<"$p" | grep -q '[Ee]sc to cancel'; }
 # pf_fix onboarding|trust: the fix preflight adds to that FAIL line; it reads preflight's tr, own and home. --home changes
 # only HOME, so for another home a plain claude would write the caller's own config
+# shellcheck disable=SC2154  # home is preflight's
 pf_fix() {
   local how="as this account" then=" and finish the first-run screens"
   [ -n "$own" ] || how="with HOME set to $home (as its owner, if that is another account)"

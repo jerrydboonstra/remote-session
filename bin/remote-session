@@ -92,6 +92,9 @@
 #   bases       the file `bases`, read on the host: one absolute git checkout per line (# starts a comment). start <name> <main>
 #               --workspace provider-worktree makes a worktree of the one whose remote URL matches <main> (the last two path parts,
 #               without .git; an ssh alias matches); an absolute <main> is its own base. Exit 5 when none or several match
+#   trusted-repos  the file `trusted-repos`, read on the host: one absolute path per line (# first on a line makes it a comment),
+#               none by default. A Claude start in a git worktree (or with --workspace) records folder trust for the repository's
+#               main checkout only when a line names exactly that checkout: every worktree of it is then trusted
 #   with-plugin the file `with-plugin`, read on the host: one line, <name>@<marketplace>. start --with-plugin (deprecated; it goes in a later release)
 #               merges that plugin into the folder's .claude/settings.local.json as enabledPlugins; with no file, or one that isn't that one line, it warns and starts without
 #   never-github  the file `never-github`: one text per line (# starts a comment); cloud refuses a clone URL, origin or --github

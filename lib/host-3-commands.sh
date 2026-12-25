@@ -64,13 +64,19 @@ start)
   [ -z "$csettings" ] || command -v python3 >/dev/null 2>&1 || fail "--settings needs python3 on this host to merge the caller's settings; nothing was started"
   if [ -n "$ws" ]; then
     # --workspace provider-worktree: $dir is <main>, a URL or a base clone's path, never a run folder; a URL must not reach $RUNS
-    base_for "$dir" || fail "no single base clone for $dir: list its checkout in $RCF/bases (one absolute path per line), or give the checkout's own path; nothing was started"
+    if ! base_for "$dir"; then
+      # base_for hides git's own error; a Claude start on a damaged .git file says it
+      why=""
+      [ "$cli" != codex ] && [[ $dir == /* ]] && dot_git_file "$dir" && ! why=$(git_in "$dir" rev-parse --git-dir 2>&1) &&
+        why=" (git: $(tail -1 <<<"$why"))" || why=""
+      fail "no single base clone for $dir: list its checkout in $RCF/bases (one absolute path per line), or give the checkout's own path$why; nothing was started"
+    fi
     d=$BASE/.claude/worktrees/$oname
   else
     case $dir in /*) d=$dir ;; *) d=$RUNS/$dir ;; esac
     [ "$cli" = codex ] || d=$(canon "$d")
   fi
-  if [ "$cli" = codex ]; then codex_start_dir; else start_dir_ok "$d"; fi
+  if [ "$cli" = codex ]; then codex_start_dir; else start_dir_ok "$d"; start_main "$d" "${ws:+$BASE}"; fi
   tm has-session -t "=$S" 2>/dev/null && fail "$S is already running; stop it first"
   [ -z "$tn" ] || ! tm has-session -t "=rs-$tn" 2>/dev/null || fail "rs-$tn is already running; $tn would share its records, so stop it first"
   # the other way round: a start without --tmux-name must not take over the records of a running --tmux-name session of that name
@@ -143,7 +149,7 @@ PY
     mkdir -p "$STATE"; printf '%s\t%s\n' "$d" "$BASE" > "$STATE/$1.workspace"
   fi
   mkdir -p "$d"
-  [ "$cli" = codex ] || trust "$d"
+  [ "$cli" = codex ] || { main_trust; trust "$d"; }
   # --with-plugin (deprecated alias), after the last refusal above and the worktree, just before the tmux start: a refused start leaves no file.
   # The id comes only from this host's with-plugin file, one <name>@<marketplace> line; a bad file or a settings file that isn't a JSON object warns and changes nothing.
   # The id, the folder and the file go to python3 as arguments, never into its text.
@@ -241,7 +247,7 @@ PY
     t0=$(date +%s)
     while :; do
       sleep 0.5; p=$(pane)
-      grep -qiE 'trust the files|Yes, I trust' <<<"$p" && { tm kill-session -t "=$S"; fail "stopped at a folder-trust prompt (run preflight)"; }
+      grep -qiE 'trust the files|Yes, I trust' <<<"$p" && { tm kill-session -t "=$S"; fail "stopped at a folder-trust prompt${TRUST_ADVICE:- (run preflight)}"; }
       grep -qiE 'Select login method|Choose the text style' <<<"$p" && { tm kill-session -t "=$S"; fail "stopped at onboarding (run preflight)"; }
       grep -qF "$GONE" <<<"$p" && { tm kill-session -t "=$S"; fail "the start folder $d is gone; nothing was started"; }
       # only below the line that started claude: a login shell that complained and then cd'd into the start folder
