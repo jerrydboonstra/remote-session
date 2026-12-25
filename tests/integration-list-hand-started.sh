@@ -3,8 +3,9 @@
 # integration-list-hand-started.sh: `list` also prints one line, `<tmux name> hand-started claude|codex`, for each tmux session on a
 # server it scans that it shows no other line for and that runs Claude Code or Codex in any pane (as the pane's own program, below
 # its shell, or in a second pane). The scanned servers are the chosen one and each one tmux-socket-also names (tmux's default only
-# when the file names it); a name's space and | print as ?; a session running neither prints nothing; stop, send and the lines
-# list printed before stay as they were. Fake claude and codex, throwaway tmux servers. Usage: tests/integration-list-hand-started.sh
+# when the file names it); a name's space and | print as ?; a session running neither prints nothing; a dead pane, alone or
+# beside a running one, adds no line and no warning; stop, send and the lines list printed before stay as they were. Fake claude
+# and codex, throwaway tmux servers. Usage: tests/integration-list-hand-started.sh
 set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
 . "$(dirname "$0")/lib/codex.sh"
@@ -70,6 +71,21 @@ rs list
 grep -q '^dead ' <<<"$out" && bad "dead got a line: $out" || ok "a dead pane prints nothing"
 grep -q "couldn't be read" <<<"$out" && bad "a dead pane got a warning: $out" || ok "a dead pane gets no warning"
 tmux -u kill-session -t '=dead'; tmux -u kill-session -t '=both'
+
+echo "== a dead pane beside a running claude: the session still gets its line, and no warning"
+# the dead pane comes first, so its empty pid (tmux 3.8a) would lead the list of roots
+tmux -u new-session -d -s mixed -x 200 -y 50 'sleep 600'
+tmux -u set-option -t '=mixed:' remain-on-exit on
+tmux -u split-window -t '=mixed:' "exec $claude 600"
+p0=$(tmux -u list-panes -t '=mixed:' -F '#{pane_id}' | head -n 1)
+tmux -u respawn-pane -k -t "$p0" true
+for _ in $(seq 100); do [ "$(tmux -u display-message -p -t "$p0" '#{pane_dead}')" = 1 ] && break; sleep 0.1; done # poll: the pane's program needs a moment to end
+# read in list-panes -s order, as codex_snapshot reads them: the first pane must be the dead one, or nothing here is tested
+[ "$(tmux -u list-panes -s -t '=mixed:' -F '#{pane_dead}' | head -n 1)" = 1 ] && ok "mixed: its first pane is dead" || bad "mixed: the first pane is not dead: $(tmux -u list-panes -s -t '=mixed:' -F '#{pane_dead} #{pane_pid}')"
+wait_list '^mixed hand-started claude$'
+grep -q '^mixed hand-started claude$' <<<"$out" && ok "mixed: one line, claude" || bad "mixed: no line for the running claude: $out"
+grep -q "couldn't be read" <<<"$out" && bad "mixed got a warning: $out" || ok "mixed gets no warning"
+tmux -u kill-session -t '=mixed'
 
 echo "== 4: a space and a | in a name print as ?, one field a line"
 tmux -u new-session -d -s 'sp ace' -x 200 -y 50 "exec $claude 600"
