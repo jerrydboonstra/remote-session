@@ -13,7 +13,7 @@ are tmux sessions named `rs-<name>`, each running `claude` in a login shell, lau
 remote-session preflight [--cli claude|codex] [--model M] [--home DIR]
 remote-session start <name> <dir> --mode P|--permission-mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
 remote-session send <name> <text> | -
-remote-session idle <name> [--why]  idle|busy|permission|exited|missing|typed|limit|dialog, exit 0|1|2|3|4|6|7|9
+remote-session idle <name> [--why]  idle|busy|permission|exited|missing|typed|limit|dialog|question, exit 0|1|2|3|4|6|7|9
 remote-session clear <name> --older-than <seconds>   empty a draft left in the prompt box for that long; never waits (exit 6 while it is newer)
 remote-session rc <name> on|off [--title T]   switch Remote Control on a live session (idle, empty prompt only); <name> is the short name (review-1), not the tmux name (rs-review-1); exit 0 when already so, idle's words and codes otherwise (9 for a dialog), 5 with the reason when the screen doesn't confirm; an open menu is acted on; the rest is in sections/remote-control.md; --title (on only) types /rename first; with none the name stays
 remote-session rc <name> state   print on, off or unknown for a live session's Remote Control (exit 0, 1 or 2), read-only; a note after the word says when it came from the open menu or the record; missing (exit 4) when it isn't running
@@ -110,7 +110,7 @@ Optional settings, both in `~/.config/remote-session/` (or `$XDG_CONFIG_HOME/rem
 - **`screen` leaves out dim text in the prompt box.** Claude draws a suggested next prompt (and its placeholder, `Try "fix typecheck errors"`) dim in an empty box, and a plain-text read can't tell it from words someone typed. `screen` reads the box with the dim text cut, so an empty-looking box is empty; dim text elsewhere (a hint line, say) stays. `tests/integration-dim-suggestion.sh` checks it. Sessions `start` makes have suggestions off; one it didn't start (a hand-run `claude`) may have them on. `screen --ghost` prints that cut text as a last `ghost: <text>` line.
 - **Slash commands** (`/clear`, `/help`) run locally and fire no prompt event, so `send` returns
   after a second with `sent (a slash command …)`; read the result with `screen`. `send` refuses
-  while a dialog such as `/help` is open (exit 9, not 5), and `stop` closes it before exiting. `idle` says `dialog` (exit 9) after a turn ends when the pane footer says `Esc to cancel` or `Esc to close`, or the `/remote-control` menu says `Esc to continue` with `Disconnect this session` visible. Claude Code 2.1.346 uses lowercase `esc`; both cases count. Quoted transcript text does not count. An AskUserQuestion prompt during a turn still reads `busy` (no done line is drawn), and `send` into it exits 9.
+  while a dialog such as `/help` is open (exit 9, not 5), and `stop` closes it before exiting. `idle` says `dialog` (exit 9) after a turn ends when the pane footer says `Esc to cancel` or `Esc to close`, or the `/remote-control` menu says `Esc to continue` with `Disconnect this session` visible. Claude Code 2.1.346 uses lowercase `esc`; both cases count. Quoted transcript text does not count. While an AskUserQuestion waits, `idle` says `question` (exit 9; no file: `busy` or `permission`) and `send` into it exits 9.
 - **A text that is itself a prefix of a slash command is completed by Claude Code's menu.** `send` pastes the text and presses Enter, and for a bare `/hel` the menu picks `/help` on that Enter, so the command opens and the text does not arrive as typed. Text such as `/notes.txt is a file` and `@atfi` arrives as typed; only a whole message that is a prefix of a command is completed. `send` cannot tell `/hel` as text from `/hel` as a command, so it is unchanged. To send the text, put a word before it (`the string /hel`); to run a command, send its full name (`/help`).
 - **`send` refuses (exit 5) when the prompt box already holds text,** since a paste would join the owner's draft and the Enter would send both. The message says a draft is there and how long it is, not what it says: read it with `screen`, or ask the owner to clear it. Claude's own "Press up to edit queued messages" hint, which fills the box while a message is queued, is not a draft, so a busy session takes more queued messages. `tests/integration-send-draft.sh` checks both.
 - **`send` refuses when the session is at a permission prompt,** because a paste and Enter there
@@ -129,7 +129,7 @@ Optional settings, both in `~/.config/remote-session/` (or `$XDG_CONFIG_HOME/rem
   two reads a second apart: a finished-turn line (`… · done 10:15 PM`) whose clock time isn't
   before that event, or `⎿ Interrupted`, means the turn ended, and it logs an `Interrupted`
   event. `esc to interrupt` in the status line vetoes it. The spinner's word is never read.
-  `tests/unit-turn-ended.sh` checks this on crafted screens, with no session.
+  `tests/unit-turn-ended.sh` checks this on crafted screens, no session.
 - **`stop`** cancels a dialog or interrupts a turn, and interrupts again, up to three times in all, when a
   message queued during the turn starts a new one. It clears the prompt box, sends `/exit`, answers
   Claude's "Background work is running" question with "Exit and stop tasks", waits up to 30 seconds,
@@ -142,7 +142,7 @@ This plugin is remote-session's one home; a caller carries no copy of its own. A
 it as a launcher on PATH (`remote-session`: the plugin's `bin/` is on PATH while it is enabled) and
 passes `--title` to `start`. It can also name the script by absolute
 path. The interface is the command lines above, and the exit codes
-are the contract: `idle` exits 0 idle, 1 busy, 2 permission, 3 exited, 4 missing, 6 typed, 7 limit, 9 dialog (`send` and `rc` exit 9 too, for a dialog or the Remote Control menu they will not type into); **every
+are the contract: `idle` exits 0 idle, 1 busy, 2 permission, 3 exited, 4 missing, 6 typed, 7 limit, 9 dialog or question (`send` and `rc` exit 9 too, for a dialog or the Remote Control menu they will not type into); **every
 other failure, refusal or failed preflight check exits 5** (ssh failing included, and any `idle`
 output that isn't exactly one state word), so a failure never reads as idle (an `until remote-session idle x` loop still repeats on a
 failure, so bound it); usage errors 64. Name the launcher only in `.git/config` or an environment

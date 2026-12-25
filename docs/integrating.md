@@ -50,6 +50,7 @@ A zero means the command did what you asked. The other codes are small and fixed
 | `typed` | 6 | The session is idle, but the prompt box holds a draft this tool did not send. Try again later. |
 | `limit` | 7 | The session stopped at its usage limit and stays there until the limit resets. |
 | `dialog` | 9 | The session is idle, but a dialog (a menu such as `/help`) is open. |
+| `question` | 9 | Claude asked a question with AskUserQuestion and waits for the answer, which only a person can give. Needs the status file; without it the session reads `busy` (or `permission`, when its first option is "1. Yes"), as before. |
 
 `send` and `rc` also exit 9 when they refuse to type into a dialog. `send`, `rc <name> on|off` and `start`'s prompt exit 1, with `skipped (another remote-session is typing into it)`, when another remote-session was still typing into the session after 30s; they have typed nothing (a `start` also stops the session it made). A failed `start` ends stderr with `remote-session: start-left: none`, `running` or `unknown`: the outcome contract in `skills/remote-session/sections/start-options.md`. `rc <name> state` exits 0 for on, 1 for off, 2 when it cannot tell, and 4 for a missing session. `reload <name>` exits 0 when it reloaded, 1 when it skipped, and 5 when it could not confirm.
 
@@ -67,7 +68,7 @@ A few commands answer with `idle`'s words and codes, or have codes of their own:
 
 - **Exit 0:** the reply was printed.
 - **Exit 8:** there is no reply to that message: the turn was interrupted or failed, the Enter was lost, the message was a slash command, a newer message is still queued, or the session was stopped and started again. It never prints an earlier message's reply.
-- **Not idle:** a running turn, a permission prompt, a draft in the box, a dialog or a missing session prints nothing on stdout, and gives `idle`'s word on stderr and its exit code.
+- **Not idle:** a running turn, a permission prompt, a waiting question, a draft in the box, a dialog or a missing session prints nothing on stdout, and gives `idle`'s word on stderr and its exit code.
 - **Exit 5:** a Codex session, which has no hook to save a reply, or a cloud session started without `--replies`, which prints the session's page instead.
 - **A `cloud --replies` session:** `reply` fetches the branch `remote-session-replies` of its repo on your machine and prints the file for your latest prompt (the first prompt is 1, and each `send` adds one). It needs `git` and read access to the repo, asks for no password, and makes a temporary folder it removes.
   - **Exit 8:** no reply to the latest prompt is there: the session is still working, or ended without pushing one (a session can forget to push, or its push can be refused), or the prompt started with `/`.
@@ -90,7 +91,7 @@ done
 echo "review-1 is $state (exit $code)"
 ```
 
-The loop has a time limit (120 polls of 45 seconds is 90 minutes), so a stuck session cannot hold your agent forever. Read the answer with `screen`. Treat `permission`, `typed`, `limit` and `dialog` as "a person is needed", not as a failure to retry.
+The loop has a time limit (120 polls of 45 seconds is 90 minutes), so a stuck session cannot hold your agent forever. Read the answer with `screen`. Treat `permission`, `question`, `typed`, `limit` and `dialog` as "a person is needed", not as a failure to retry.
 
 ## The events file
 

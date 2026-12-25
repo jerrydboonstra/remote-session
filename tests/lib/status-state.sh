@@ -5,6 +5,7 @@
 #   rs_status <file> <state> [key=value]...   a whole snapshot, as the mod writes one; any key may be replaced
 #   rs_state <screen>                         prints "<word> <source> <age>" for $t/x.events (absent: no journal) and $t/x.status
 #     ($RS_SOURCE: REMOTE_SESSION_STATE_SOURCE for the call; RS_PANE=missing|exited: no session, or no claude under the pane)
+#   RS_IDLE=1 rs_state <screen>               prints what `idle` says (idle_check's word) instead
 #   rs_turn_reads                             how many times the last rs_state read the pane for a finished-turn line
 
 rs_status() {
@@ -39,7 +40,7 @@ DEFAULTS
 
 rs_state() {
   rm -f "$t/reads" "$t/sleeps"
-  RS_ROOT_DIR=$ROOT RS_T=$t RS_SCREEN=$1 REMOTE_SESSION_STATE_SOURCE=${RS_SOURCE:-auto} RS_PANE=${RS_PANE:-} TZ=UTC bash -s <<'EOF'
+  RS_ROOT_DIR=$ROOT RS_T=$t RS_SCREEN=$1 REMOTE_SESSION_STATE_SOURCE=${RS_SOURCE:-auto} RS_PANE=${RS_PANE:-} RS_IDLE=${RS_IDLE:-} TZ=UTC bash -s <<'EOF'
 set -- "" idle
 # a file, not . <(...): bash 3.2 sources nothing from a process substitution
 cat "$RS_ROOT_DIR"/lib/host-[012]-*.sh > "$RS_T/host-012.sh"; . "$RS_T/host-012.sh"
@@ -61,6 +62,7 @@ sleep() { echo "$1" >> "$RS_T/sleeps"; }
 eval "orig_$(declare -f turn_ended)"
 turn_ended() { echo read >> "$RS_T/reads"; orig_turn_ended "$@"; }
 # a plugin without the status reader (the base) answers with state() alone, so the rows that guard today's words still run there
+if [ -n "${RS_IDLE:-}" ]; then idle_check x; echo "$st"; exit; fi
 if declare -F state_why >/dev/null; then state_why; else echo "$(state) - -"; fi
 EOF
 }

@@ -84,6 +84,9 @@ const s = {
   base: 'idle', turn: '', since: 0, progress: 0, tool: '', open: 0, aborted: '', session_id: '', version: '', model: '',
   gen: 1, started: 0, prompts: 0, reason: '', seq: 0, shown: '', published: false,
 }
+// the plan's limits, the last reading and when it was taken; responded: a model response has returned since the last reading
+const usage = { u5: '', r5: '', u7: '', r7: '', at: '' }
+let responded = false
 const waiting = new Map() // loop -> the tool whose dialog is up
 const running = new Map() // "loop tool" -> open calls
 const now = () => Math.floor(Date.now() / 1000)
@@ -107,6 +110,7 @@ async function load($) {
     if (old.pid === pid && old.session_id === s.session_id) {
       s.prompts = Number(old.prompts) || 0
       s.seq = Number(old.seq) || 0
+      Object.assign(usage, { u5: old.usage_5h || '', r5: old.usage_5h_reset || '', u7: old.usage_7d || '', r7: old.usage_7d_reset || '', at: old.usage_at || '' })
       if (old.state === 'busy') s.base = 'busy'
     }
   }
@@ -126,7 +130,8 @@ async function write($) {
   const fields = {
     state, turn: s.turn, since: s.since, progress: s.progress, tool: s.tool, open_tools: s.open, aborted: s.aborted,
     session_id: s.session_id, pid, version: s.version, model: s.model, gen: s.gen, started: s.started, written: now(),
-    prompts: s.prompts, reason: s.reason, permission_source: state === 'permission' ? 'screen' : '', seq: s.seq, end: s.seq,
+    prompts: s.prompts, reason: s.reason, permission_source: state === 'permission' ? 'screen' : '',
+    usage_5h: usage.u5, usage_5h_reset: usage.r5, usage_7d: usage.u7, usage_7d_reset: usage.r7, usage_at: usage.at, seq: s.seq, end: s.seq,
   }
   const text = Object.entries(fields).map(([k, v]) => `${k}=${String(v).replace(/\s+/g, ' ')}\n`).join('')
   // $.fs.write is not atomic: written beside, then renamed over
@@ -206,7 +211,26 @@ export function register(on) {
       waiting.delete(loop(e.agentId))
       if (!e.agentId) s.progress = now()
     })
-    return yield* next(e)
+    const r = yield* next(e)
+    responded = true // subagent steps count: the limits are the account's
+    return r
+  })
+  on('session.measure', async ($, e, next) => {
+    try {
+      const w = Array.isArray(e.rateLimits) ? e.rateLimits : []
+      // a window counts only with a percentUsed that is itself a number of 0 or more: null, text or a negative is no reading
+      const ok = x => x && typeof x.percentUsed === 'number' && Number.isFinite(x.percentUsed) && x.percentUsed >= 0
+      const a = w.find(x => ok(x) && x.kind === 'five_hour'), b = w.find(x => ok(x) && x.kind === 'seven_day')
+      if (responded && (a || b)) {
+        const pct = x => (x ? String(x.percentUsed) : '')
+        const rst = x => { const m = x && x.resetsAt ? Date.parse(x.resetsAt) : NaN; return Number.isFinite(m) ? String(Math.floor(m / 1000)) : '' }
+        await publish($, () => {
+          Object.assign(usage, { u5: pct(a), r5: rst(a), u7: pct(b), r7: rst(b), at: String(now()) })
+          responded = false
+        })
+      }
+    } catch {}
+    return next(e)
   })
   on('tool.call', async ($, e, next) => {
     const key = `${loop(e.agentId)} ${e.tool}`
@@ -245,6 +269,32 @@ export function register(on) {
 }
 MOD
   mv -f "$d/hooks/register.js.$$" "$d/hooks/register.js"
+}
+
+# usage_read: the plan limits the status mod last recorded on this host. Walks every status file in the state folder, skips one that
+# is not whole (end= equal to seq= on the last line) or whose usage_at is not a number, and takes the newest usage_at. Sets
+# UR_NAME (the session), UR_AT, and UR_5 UR_5R UR_7 UR_7R (percent and reset in epoch seconds; empty when not reported); returns 1
+# with no reading. It reads only the five usage keys, seq and end. The one reader besides status_state (tests/unit-status-guards.sh)
+usage_read() {
+  local f k v lk at seq end b="" a5 r5 a7 r7 best=-1 now
+  now=$(date +%s)
+  UR_NAME="" UR_AT="" UR_5="" UR_5R="" UR_7="" UR_7R=""
+  # shellcheck disable=SC2034  # read by the usage command in host-3-commands.sh, which is joined to this file
+  for f in "$STATE"/*.status; do
+    [ -f "$f" ] || continue
+    at="" seq="" end="" lk="" a5="" r5="" a7="" r7=""
+    while IFS='=' read -r k v; do
+      lk=$k
+      case $k in usage_at) at=$v ;; seq) seq=$v ;; end) end=$v ;; usage_5h) a5=$v ;; usage_5h_reset) r5=$v ;; usage_7d) a7=$v ;; usage_7d_reset) r7=$v ;; esac
+    done < "$f"
+    [[ $lk = end && $seq =~ ^[0-9]+$ && $end = "$seq" && $at =~ ^[1-9][0-9]{0,11}$ && $at -le $((now + 300)) ]] || continue   # a usage_at more than 5 minutes ahead of this host is not believed
+    [[ -z $a5 || $a5 =~ ^[0-9]+(\.[0-9]+)?$ ]] && [[ -z $a7 || $a7 =~ ^[0-9]+(\.[0-9]+)?$ ]] || continue
+    [[ -z $r5 || $r5 =~ ^[1-9][0-9]{0,11}$ ]] && [[ -z $r7 || $r7 =~ ^[1-9][0-9]{0,11}$ ]] || continue
+    [ -n "$a5$a7" ] || continue
+    b=${f##*/}; b=${b%.status}
+    if [ "$at" -gt "$best" ]; then best=$at; UR_NAME=$b UR_AT=$at UR_5=$a5 UR_5R=$r5 UR_7=$a7 UR_7R=$r7; fi
+  done
+  [ "$best" -ge 0 ]
 }
 
 # RS_FP_PY: the one fingerprint: SHA-256 of a text with line endings made newlines, the white space at its two ends trimmed, and
@@ -351,8 +401,11 @@ HOOK
 # text this launcher didn't send (the owner's draft), so a paste would join it. An earlier send's own text, left by a lost Enter, is
 # not a draft: the next send clears it
 idle_check() {
-  local pend box
-  w=$(state_why); st=${w%% *}
+  local pend box SQ
+  # state_why runs in a subshell, so its SQ comes back on a last line of its own
+  w=$(state_why; echo "SQ=$SQ"); SQ=${w##*$'\n'SQ=}; w=${w%$'\n'SQ=*}; st=${w%% *}
+  # a question asked with AskUserQuestion, its dialog up: busy, or permission where the events read its first option as one
+  if [ "$SQ" = question ] && { [ "$st" = busy ] || [ "$st" = permission ]; } && dialog_open; then st=question; fi
   if [ "$st" = idle ] && [ -n "$(draft_text)" ]; then
     pend=$STATE/${S#rs-}.pending
     [ -f "$pend" ] && { box=$(draft_text | tr -d '[:space:]'); [ "$box" = "$(tr -d '[:space:]' < "$pend")" ] || [[ $box == "[Pastedtext"* ]]; } || st=typed
