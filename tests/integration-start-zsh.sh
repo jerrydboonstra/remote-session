@@ -73,7 +73,9 @@ old='unset $(env | awk -F= '"'"'/^(CLAUDECODE|CLAUDE_[A-Za-z0-9_]*|ANTHROPIC_[A-
 rs_tmux_end; tmux -f /dev/null new-session -d -s rs-oldform "$old"
 # the scrub text the script builds now, taken from the host files (it is the host's half) and run as a pane start command
 . "$(dirname "$0")/lib/host-body.sh"
-new=$(rs_host_text "$(dirname "$0")/.." | sed -n '/^scrub=/p' | bash -c 'RS_SOURCE_ONLY=1; . /dev/stdin; printf "%s" "$scrub"')
+# a file, not . /dev/stdin: bash 3.2 sources only what is already in the pipe, so a slow writer left $new empty
+rs_host_text "$(dirname "$0")/.." | sed -n '/^scrub=/p' > "$t/scrub.sh"
+new=$(bash -c 'RS_SOURCE_ONLY=1; . "$1"; printf "%s" "$scrub"' _ "$t/scrub.sh")
 tmux new-session -d -s rs-newform "${new}exec sleep 600"
 for s in rs-oldform rs-newform; do
   tmux list-panes -a -F '#{session_name} #{pane_start_command}' | awk -v s="$s" '$1 == s' | grep -qF 'unset $(env | awk' \
