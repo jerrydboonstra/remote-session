@@ -126,6 +126,33 @@ snapshot() {
   [ "$(cut -f1 <<<"$out" | sort -n | tr '\n' ' ')" = '200 201 300 301 ' ] && ! grep -q args "$t/ps-args"
 }
 check 'one reporting snapshot covers every pane and excludes siblings' snapshot
+# panes <pid|dead|?>...: list-panes on tmux 3.8a. A dead pane has no pid, nor has one whose program runs on without its terminal (?).
+panes() { local p; for p; do case $p in (dead|'?') [[ $asked == *'#{?pane_dead,dead,?}'* ]] || p='' ;; esac; printf '%s\n' "$p"; done; }
+roots_adapter() { adapter; rm -f "$t/ps-calls"; ps() { echo x >> "$t/ps-calls"; printf '%s\n' '1 0 Mon Jan  1 00:00:00 2024 /init' '300 1 Mon Jan  1 00:00:03 2024 /second' '301 300 Mon Jan  1 00:00:04 2024 /worker'; }; }
+dead_beside() {
+  local first; roots_adapter
+  for first in dead '?'; do
+    tm() { asked=$*; panes "$first" 300; }
+    out=$(codex_snapshot "$owner") && [ "$(cut -f1 <<<"$out" | sort -n | tr '\n' ' ')" = '300 301 ' ] || return 1
+  done
+}
+check 'a pane with no pid, listed first, is not a root; the running pane beside it is' dead_beside
+all_dead() { roots_adapter; tm() { asked=$*; panes dead dead; }; out=$(codex_snapshot "$owner") && [ -z "$out" ] && [ ! -e "$t/ps-calls" ]; }
+check 'a session whose panes are all dead has an empty snapshot' all_dead
+unreadable() {
+  roots_adapter
+  case $1 in
+    list-panes) tm() { echo 300; return 1; } ;;
+    nothing) tm() { :; } ;;
+    running) tm() { asked=$*; panes dead '?'; } ;;
+    ps) tm() { echo 300; }; ps() { return 1; } ;;
+  esac
+  ! codex_snapshot "$owner" >/dev/null
+}
+check 'a failing list-panes stays unreadable' unreadable list-panes
+check 'list-panes that prints nothing and exits 0 stays unreadable' unreadable nothing
+check 'a program running without its terminal, and no pane pid, stays unreadable' unreadable running
+check 'a failing ps stays unreadable' unreadable ps
 report_contract() {
   adapter
   tm() { echo 10000; }; ps() { cat "$root/tests/fixtures-codex/ps-macos.snapshot"; }

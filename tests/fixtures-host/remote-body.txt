@@ -1854,12 +1854,16 @@ codex_kill() {
   tm if-shell -F -t "$id" "#{==:$format,$expected}" "kill-session -t $id" '' >/dev/null 2>&1
 }
 
-# One process snapshot, for reporting only. Every pane is a root. The command field is comm, never arguments.
+# One process snapshot, for reporting only. Every pane with a pid is a root. tmux 3.8a gives no pid for a dead pane
+# (remain-on-exit), or for one whose program runs on without its terminal (?). With no pid at all, the snapshot is empty if
+# every pane is dead, else it can't be read. The command field is comm, never arguments.
 codex_snapshot() {
   local owner=$1 id roots snapshot
   id=${owner#*/}; id=${id%%/*}
-  roots=$(tm list-panes -s -t "$id" -F '#{pane_pid}' 2>/dev/null) || return 1
-  [ -n "$roots" ] || return 1
+  roots=$(tm list-panes -s -t "$id" -F '#{?pane_pid,#{pane_pid},#{?pane_dead,dead,?}}' 2>/dev/null) || return 1
+  [ -n "$roots" ] || return 1   # a server going away can answer nothing and exit 0
+  if [[ $roots != *[0-9]* ]]; then [[ $roots != *'?'* ]]; return; fi
+  roots=$(sed '/^[0-9]/!d' <<<"$roots") || return 1
   snapshot=$(LC_ALL=C TZ=UTC ps -A -o pid= -o ppid= -o lstart= -o comm= 2>/dev/null) || return 1
   # debt: repeated parent scans can be quadratic in a long chain; bounded by the host process table. Upgrade to a child queue.
   # roots on one line: macOS awk refuses a -v value that holds a newline, and a window with two panes gives two pids
