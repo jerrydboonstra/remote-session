@@ -1,6 +1,6 @@
 # remote-session changelog
 
-## 0.7.0 (2026-12-27)
+## 0.7.0 (2026-12-28)
 
 ### New
 

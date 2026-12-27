@@ -109,6 +109,28 @@ rs start dflt d --mode default --no-remote-control
 rs stop dflt
 
 
+echo "== a first start, before the state folder exists"
+# first_start <home name> <folder below it> <reason> <label>: a fresh account with nothing under ~/.local; refused with the
+# reason, and its .claude.json is left as it was (no trust recorded)
+first_start() {
+  local h=$t/$1
+  mkdir -p "$h/runs"; cp "$h.json" "$h/.claude.json"; cp "$HOME/.bash_profile" "$h/"
+  HOME=$h rs start first "$h/$2" --mode default --no-remote-control
+  if [ "$rc" = 5 ] && grep -qF -- "$3" <<<"$out" && cmp -s "$h.json" "$h/.claude.json"; then ok "$4"
+  else bad "$4: exit $rc: $out"; HOME=$h rs stop first; fi
+}
+echo '{"hasCompletedOnboarding": true}' > "$t/nomake.json"
+mkdir -p "$t/nomake"; : > "$t/nomake/.local"
+first_start nomake proj "couldn't make $t/nomake/.local/state/remote-session" "a state folder that can't be made fails the start and trusts nothing"
+mkdir "$t/CaseProbe"
+if [ -d "$t/caseprobe" ]; then   # a disk that ignores letter case, as a Mac's does by default
+  n=0
+  for d in .LOCAL/State/Remote-Session .LOCAL .Local/STATE/remote-session/x; do
+    n=$((n + 1)); cp "$t/nomake.json" "$t/first$n.json"
+    first_start "first$n" "$d" "holds remote-session's own records" "first use: $d is refused and trusts nothing"
+  done
+else echo "  skip  first use in another letter case: this disk tells cases apart"; fi
+
 export XDG_CONFIG_HOME=$t/xdg
 rf=$XDG_CONFIG_HOME/remote-session/runs
 mkdir -p "$XDG_CONFIG_HOME/remote-session"

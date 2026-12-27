@@ -649,8 +649,9 @@ canon() { realpath -m "$1" 2>/dev/null || python3 -I -c 'import os, sys; print(o
 # the trust root is compared, and recorded, as claude sees it: canonical, with no trailing slash. Before, a $RUNS
 # reached through a link (a Mac's /tmp and /var, a linked home) or written with a trailing slash refused every start
 RUNS=$(canon "$RUNS")
-# where start may run: start_dir_why (host-2-cloud.sh) holds the rules; start_dir_ok refuses with its reason
-start_dir_ok() { local why; why=$(start_dir_why "$1") || fail "$why"; }
+# where start may run: start_dir_why (host-2-cloud.sh) holds the rules; start_dir_ok refuses with its reason. It makes the
+# state folder first: -ef can't match a folder that isn't there, so a first start would let another letter case through
+start_dir_ok() { local why; mkdir -p "$STATE" || fail "couldn't make $STATE"; why=$(start_dir_why "$1") || fail "$why"; }
 # the host's own config folder: remote() passes no $CONF, so the host works it out the way the client does (the same folder in local mode)
 RCF=${XDG_CONFIG_HOME:-$HOME/.config}/remote-session
 # runs_folder: sets RUNS from $RCF/runs when REMOTE_SESSION_RUNS is unset and the file is there. Only preflight, start and
