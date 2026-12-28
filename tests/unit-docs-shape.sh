@@ -70,7 +70,59 @@ grep -qF "rc-*.screen\`, the newest from $rcnew" "$here/tests/README.md" && ok "
 
 echo "== the README logo follows GitHub's own theme"
 r=$here/README.md
-grep -q 'logo-light.png#gh-light-mode-only' "$r" && grep -q 'logo-dark.png#gh-dark-mode-only' "$r" && ok "the logo has a light and a dark image shown by GitHub's theme" || bad "README logo lacks the gh-light-mode-only and gh-dark-mode-only images"
+# Check every HTML picture address, including each srcset candidate. Only links to
+# picture files count here. A badge can still link to a local page or LICENSE.
+if python3 - "$r" <<'PY'
+from html.parser import HTMLParser
+import re
+import sys
+from urllib.parse import urlsplit
+
+def check(address, link=False):
+    url = urlsplit(address.strip())
+    if link and not url.path.lower().endswith((".png", ".svg", ".webp", ".jpg", ".jpeg", ".gif", ".avif", ".bmp", ".ico")):
+        return
+    if url.scheme not in ("http", "https") or not url.hostname or url.hostname == "raw.githubusercontent.com":
+        print("  picture:", address)
+        errors.append(address)
+
+class Pictures(HTMLParser):
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            value = value or ""
+            if (tag, name) == ("img", "src"):
+                check(value)
+            elif (tag, name) == ("source", "srcset"):
+                for candidate in value.split(","):
+                    check(candidate.split()[0] if candidate.strip() else "")
+            elif (tag, name) == ("a", "href"):
+                check(value, link=True)
+
+errors = []
+with open(sys.argv[1], encoding="utf-8") as readme:
+    text = readme.read()
+Pictures().feed(text)
+for address in re.findall(r"\]\(\s*<?([^\s)>]+)", text):
+    check(address, link=True)
+sys.exit(bool(errors))
+PY
+then
+  ok "no README picture is relative or on raw.githubusercontent.com"
+else
+  bad "a README picture is relative or on raw.githubusercontent.com"
+fi
+
+pictures=https://jerryboonstra.com/readme
+# The theme marker belongs on the link to the very same picture, not on the image.
+linked_picture() {
+  local url=$1 mode=$2
+  grep -oE '<a href="[^"]+"><img src="[^"]+" [^>]*></a>' |
+    grep -F "<a href=\"$url#gh-$mode-mode-only\"><img src=\"$url\" "
+}
+logo=$(sed -n 1p "$r")
+linked_picture "$pictures/remote-session/logo-light-v1.png" light <<<"$logo" >/dev/null &&
+  linked_picture "$pictures/remote-session/logo-dark-v1.png" dark <<<"$logo" >/dev/null \
+  && ok "the logo has a light and a dark image shown by GitHub's theme" || bad "README logo lacks the linked light and dark images"
 sed -n 1p "$r" | grep -q 'prefers-color-scheme' && bad "README logo still follows the device's colour scheme" || ok "and none follows the device's colour scheme"
 # the logo is cropped to the glasses and shown smaller than the 280 of the uncropped square picture
 widths=$(sed -n 1p "$r" | grep -o 'width="[0-9]*"' | tr -dc '0-9\n')
@@ -84,7 +136,7 @@ for f in logo-light.png logo-dark.png; do
 done
 # each logo's alt text names the glasses and nothing the crop removed (no surface, no reflection)
 alts() { grep -rhoE '<img [^>]*'"$1"'[^>]*>' "$here/README.md" "$here/docs"; }
-for f in logo-light.png logo-dark.png; do
+for f in logo-light-v1.png logo-dark-v1.png; do
   a=$(alts "$f")
   [[ $a == *'alt="A pair of white 3D glasses with see-through red and blue gel lenses."'* && $a != *reflection* && $a != *surface* ]] && ok "$f's alt describes the glasses alone" || bad "$f's alt is not the glasses alone"
 done
@@ -94,7 +146,7 @@ echo "== How it works is a drawn light and dark picture, and the logo credit is 
 grep -q '^```mermaid' "$r" && bad "README still has a mermaid block (GitHub's zoom buttons cover it)" || ok "no mermaid block"
 sec=$(awk '/^## How it works$/ {on=1; next} /^## / {on=0} on' "$r")
 for v in light dark; do
-  grep -qE "<img src=\"assets/how-it-works-$v\.svg#gh-$v-mode-only\" alt=\"[^\"]{60,}\"" <<<"$sec" && [ -f "$here/assets/how-it-works-$v.svg" ] \
+  linked_picture "$pictures/remote-session/how-it-works-$v-v1.svg" "$v" <<<"$sec" | grep -qE 'alt="[^"]{60,}"' && [ -f "$here/assets/how-it-works-$v.svg" ] \
     && ok "How it works shows the $v picture, with alt text" || bad "How it works lacks the $v picture, its alt text or its file"
 done
 [ -f "$here/assets/how-it-works.mmd" ] && ok "the diagram's mermaid source is kept" || bad "assets/how-it-works.mmd is missing"
@@ -105,9 +157,10 @@ gone=$(for f in "$here"/lib/*.sh; do
   [ "$(grep -cF -- "$l" <<<"$alts")" = 2 ] || printf 'README-alt:%s ' "$l"
 done)
 [ -z "$gone" ] && ok "the drawing, its source and both alt texts name every lib file" || bad "the drawing leaves out: $gone"
-tile=$(grep -o 'https://raw\.githubusercontent\.com/jerrydboonstra/imagegen/[^"]*' "$r")
-n=$(grep -c '/imagegen-v0\.3\.0/docs/assets/built-with-imagegen-' <<<"$tile")
-[ "$n" = 2 ] && ! grep -q '/main/' <<<"$tile" && ok "the tile's two pictures come from imagegen-v0.3.0" || bad "the tile's pictures: $n under imagegen-v0.3.0: $tile"
+tile=$(sed -n '/<picture>/,/<\/picture>/p' "$r" | grep -oE '(srcset|src)="[^"]+"')
+expected="srcset=\"$pictures/imagegen/built-with-imagegen-dark-v1.svg\"
+src=\"$pictures/imagegen/built-with-imagegen-light-v1.svg\""
+[ "$tile" = "$expected" ] && ok "the tile has both versioned imagegen pictures" || bad "the tile's pictures: $tile"
 
 # one badge row, in this order: release, license, CI, CodeQL, then the neckbeard report last
 order=$(grep -m1 '^\[!\[release\]' "$r" | grep -o '\[!\[[A-Za-z]*' | sed 's/^\[!\[//' | paste -sd'|' -)
