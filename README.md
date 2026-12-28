@@ -1,4 +1,4 @@
-<img src="assets/logo-light.png#gh-light-mode-only" alt="A pair of white 3D glasses with see-through red and blue gel lenses." width="240"><img src="assets/logo-dark.png#gh-dark-mode-only" alt="A pair of white 3D glasses with see-through red and blue gel lenses." width="240">
+<a href="https://jerryboonstra.com/readme/remote-session/logo-light-v1.png#gh-light-mode-only"><img src="https://jerryboonstra.com/readme/remote-session/logo-light-v1.png" alt="A pair of white 3D glasses with see-through red and blue gel lenses." width="240"></a><a href="https://jerryboonstra.com/readme/remote-session/logo-dark-v1.png#gh-dark-mode-only"><img src="https://jerryboonstra.com/readme/remote-session/logo-dark-v1.png" alt="A pair of white 3D glasses with see-through red and blue gel lenses." width="240"></a>
 
 # remote-session
 
@@ -69,7 +69,7 @@ The commands, in the order you use them:
 
 **remote-session is two programs in one plugin.** One runs on your machine and sends the host script to the host on every command, so you install nothing there ahead of time (`start` loads each Claude session's hooks and status mod). The host needs only what [the setup page](docs/setup.md#what-the-host-needs) lists. [lib/README.md](lib/README.md) describes each file.
 
-<img src="assets/how-it-works-light.svg#gh-light-mode-only" alt="How it works. On your machine, bin/remote-session loads lib/caller-1-helpers.sh and then lib/caller-2-commands.sh, and joins lib/host-0-mod.sh, lib/host-1-helpers.sh, lib/host-2-cloud.sh, lib/host-2-codex.sh, lib/host-2-screen.sh and lib/host-3-commands.sh into one script. It sends the script over ssh (or runs it on local), and bash drives tmux." width="400"><img src="assets/how-it-works-dark.svg#gh-dark-mode-only" alt="How it works. On your machine, bin/remote-session loads lib/caller-1-helpers.sh and then lib/caller-2-commands.sh, and joins lib/host-0-mod.sh, lib/host-1-helpers.sh, lib/host-2-cloud.sh, lib/host-2-codex.sh, lib/host-2-screen.sh and lib/host-3-commands.sh into one script. It sends the script over ssh (or runs it on local), and bash drives tmux." width="400">
+<a href="https://jerryboonstra.com/readme/remote-session/how-it-works-light-v1.svg#gh-light-mode-only"><img src="https://jerryboonstra.com/readme/remote-session/how-it-works-light-v1.svg" alt="How it works. On your machine, bin/remote-session loads lib/caller-1-helpers.sh and then lib/caller-2-commands.sh, and joins lib/host-0-mod.sh, lib/host-1-helpers.sh, lib/host-2-cloud.sh, lib/host-2-codex.sh, lib/host-2-screen.sh and lib/host-3-commands.sh into one script. It sends the script over ssh (or runs it on local), and bash drives tmux." width="400"></a><a href="https://jerryboonstra.com/readme/remote-session/how-it-works-dark-v1.svg#gh-dark-mode-only"><img src="https://jerryboonstra.com/readme/remote-session/how-it-works-dark-v1.svg" alt="How it works. On your machine, bin/remote-session loads lib/caller-1-helpers.sh and then lib/caller-2-commands.sh, and joins lib/host-0-mod.sh, lib/host-1-helpers.sh, lib/host-2-cloud.sh, lib/host-2-codex.sh, lib/host-2-screen.sh and lib/host-3-commands.sh into one script. It sends the script over ssh (or runs it on local), and bash drives tmux." width="400"></a>
 
 `start` loads a small mod into each Claude session to record its state, and `idle` reads it before the events file and screen. Set `REMOTE_SESSION_STATE_SOURCE=screen` on the host to skip it; `idle <name> --why` names which source answered.
 
@@ -117,8 +117,8 @@ neckbeard, by the same author, reports what a plugin adds to a session. [Its rep
 <p>
   <a href="https://github.com/jerrydboonstra/imagegen">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jerrydboonstra/imagegen/imagegen-v0.3.0/docs/assets/built-with-imagegen-dark.svg">
-      <img src="https://raw.githubusercontent.com/jerrydboonstra/imagegen/imagegen-v0.3.0/docs/assets/built-with-imagegen-light.svg" alt="Logo made with imagegen" width="148" height="48">
+      <source media="(prefers-color-scheme: dark)" srcset="https://jerryboonstra.com/readme/imagegen/built-with-imagegen-dark-v1.svg">
+      <img src="https://jerryboonstra.com/readme/imagegen/built-with-imagegen-light-v1.svg" alt="Logo made with imagegen" width="148" height="48">
     </picture>
   </a>
 </p>
