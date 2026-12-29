@@ -28,6 +28,21 @@ PY
 }
 number() { if [ -f "$t/log/send/$1" ]; then cat "$t/log/send/$1"; else echo 0; fi; }
 count_messages() { python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$t/log/send/messages.json"; }
+# queue <case>: the next send meets that scripted busy screen (tests/lib/codex-queue-screens.py).
+queue() {
+  local i
+  python3 -I "$root/tests/lib/codex-queue-screens.py" "$t/control/send.next" "$1" || bad "screens: $1"
+  python3 -I -c 'import json,sys,time; d=json.load(open(sys.argv[1])); d.update(kind="send-ready", nonce=time.monotonic_ns()); json.dump(d, open(sys.argv[1], "w"))' "$t/control/send.next"
+  mv "$t/control/send.next" "$t/control/send.json"
+  for i in $(seq 1 50); do
+    cmp -s "$t/control/send.json" "$t/log/send/control-applied" && return 0
+    sleep 0.1 # poll: at most five seconds for the offline peer's control acknowledgment.
+  done
+  bad "control not applied: $1"
+}
+tab_check() { # <label> <tabs before>
+  if [ "$(( $(number tabs)-$2 ))" = 1 ]; then ok "$1: one Tab"; else bad "$1: wrong Tab count"; fi
+}
 send_check() {
   local label=$1 text=$2 want=$3 pasted=$4 entered=$5 received=$6 pattern=${7:-} p e m
   p=$(number paste-count); e=$(number enters); m=$(count_messages)
@@ -64,22 +79,53 @@ send_check 'busy while our draft remains' hello 5 1 0 0 'not confirmed: the text
 control send-busy-after-enter
 send_check 'busy after Enter while draft remains' hello 5 1 1 0 'not confirmed: the text is still in the box'
 control send-hint-delay
-send_check 'queue hint disappears before first Enter' hello 0 1 1 1
-python3 - "$t/log/send" <<'PY'
-import json, sys
-from pathlib import Path
-p = Path(sys.argv[1])
-assert json.loads((p/'enter_times').read_text())[-1] - float((p/'paste-time').read_text()) >= 3
-PY
-[ "$?" = 0 ] && ok 'no Enter while queue hint was present' || bad 'Enter arrived before queue hint disappeared'
+tabs=$(number tabs)
+send_check 'a queue hint gets Tab, never Enter' hello 5 1 0 0 'not confirmed: the text is still in the box'
+tab_check 'a queue hint' "$tabs"
 control send-hint-forever
-send_check 'queue hint never disappears' hello 5 1 0 0 'not confirmed: the text is still in the box'
+tabs=$(number tabs)
+send_check 'a lasting queue hint gets one Tab' hello 5 1 0 0 'not confirmed: the text is still in the box'
+tab_check 'a lasting queue hint' "$tabs"
 control send-approval-before-enter
 send_check 'approval before first Enter' hello 5 1 0 0 'not confirmed: the screen shows something else'
 
-for state in busy approval typed dialog; do
+for case_ in queue queue-one queue-same queue-and-line; do
+  queue "$case_"
+  tabs=$(number tabs); message='say again'
+  send_check "busy session, $case_" "$message" 0 1 0 0 'queued (it was busy)'
+  if [ "$out" = 'queued (it was busy)' ]; then ok "busy session, $case_: says only queued"; else bad "busy session, $case_: $out"; fi
+  tab_check "busy session, $case_" "$tabs"
+done
+# shellcheck disable=SC2016  # the words are typed as written
+for word in '@rea' '$sk'; do
+  queue queue
+  tabs=$(number tabs)
+  send_check "busy, last word $word" "say hi $word" 0 1 0 0 'queued (it was busy)'
+  if [ "$(cat "$t/log/send/paste")" = "say hi $word " ]; then ok "busy, $word: one space typed after it"; else bad "busy, $word: pasted '$(cat "$t/log/send/paste")'"; fi
+  tab_check "busy, $word" "$tabs"
+  control send-ready
+  send_check "idle, last word $word" "say hi $word" 0 1 1 1
+  if [ "$(cat "$t/log/send/paste")" = "say hi $word " ]; then ok "idle, $word: one space typed after it"; else bad "idle, $word: pasted '$(cat "$t/log/send/paste")'"; fi
+done
+# shellcheck disable=SC2016  # the words are typed as written
+for text in 'say @rea ' 'a$b costs' 'mail me@example.org'; do
+  control send-ready
+  send_check "no added space: $text" "$text" 0 1 1 1
+  if [ "$(cat "$t/log/send/paste")" = "$text" ]; then ok "typed as given: $text"; else bad "pasted '$(cat "$t/log/send/paste")', wanted '$text'"; fi
+done
+python3 -I - "$fixtures/../0.179.0" "$t" <<'PY'
+import sys
+from pathlib import Path
+src, out = Path(sys.argv[1]), Path(sys.argv[2])
+draft = (src / 'draft-queued-200.screen').read_text()
+menu = (src / 'menu-200.screen').read_text()
+(out / 'busy-draft').write_text(draft)
+(out / 'busy-menu').write_text(menu)
+PY
+for state in busy-draft busy-menu approval typed dialog; do
   case $state in
-    busy) path=$fixtures/busy-200.screen; want=5; words='is busy; wait for idle, then send' ;;
+    busy-draft) path=$t/busy-draft; want=5; words='has a draft in its prompt box (13 characters); nothing was sent' ;;
+    busy-menu) path=$t/busy-menu; want=5; words='has a draft in its prompt box (14 characters)' ;;
     approval) path=$fixtures/approval-52.screen; want=5; words=permission ;;
     typed) path=$fixtures/unsent-200.screen; want=5; words=draft ;;
     dialog) path=$fixtures/hooks-52.screen; want=9; words=dialog ;;
@@ -87,6 +133,10 @@ for state in busy approval typed dialog; do
   control send-ready "$path"
   send_check "$state refuses before typing" hello "$want" 0 0 0 "$words"
 done
+control send-ready "$root/tests/fixtures-codex/update-0.160.0.screen"
+tabs=$(number tabs)
+send_check 'update screen gets no key' hello 9 0 0 0 dialog
+if [ "$(number tabs)" = "$tabs" ]; then ok 'update screen: no Tab'; else bad 'update screen got a Tab'; fi
 printf '%s\n' '› café ✓' '  GPT-6-Luna low · ~/demo' > "$t/private-screen"
 control send-ready "$t/private-screen"
 send_check 'typed draft reports characters' hello 5 0 0 0 '6 characters'

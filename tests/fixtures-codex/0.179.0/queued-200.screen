@@ -1,0 +1,50 @@
+
+  >_ OpenAI Codex (v0.179.0)
+     ~/demo/project
+
+
+› run the shell command: sleep 60; then say first-done
+
+
+• Starting the 60-second wait.
+
+    ▸ Running sleep 60
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+• Working (29s • esc to interrupt) · 1 background terminal running · /ps to view · /stop to close
+
+• Queued follow-up inputs
+  ↳ say tab-one
+    shift+← edit last queued message
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  GPT-6.2-Sol low · ~/demo/project · Run sleep command then report
+  ← for agents · ? for shortcuts                                                                                                                                              ⚠ 2 warnings · f2 to view

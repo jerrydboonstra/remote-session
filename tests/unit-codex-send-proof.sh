@@ -82,4 +82,40 @@ for width in 52 200; do
 done
 proof 'returning old sent line cannot increase count' 'hello' "$(frame $'top one\ntop two\n› hello\n• answer')" "$(frame $'› hello\ntop one\ntop two\n› hello\n• answer')" 1
 proof 'a quote alone is not a new sent line' "$tail" "$ready" "$(frame "• $tail")" 1
+# The queued proof: a new, whole block whose last entry is like ours, read against the screen before Tab.
+new=$root/tests/fixtures-codex/0.179.0
+facts() { codex_screen --queue <<<"$1"; }
+queued() { # <label> <message> <before screen> <after screen> <want> [before size] [after size]
+  local rc=0
+  codex_queued "$2" "$(facts "$3")" "$(facts "$4")" "${6-200x50}" "${7-200x50}" || rc=$?
+  if [ "$rc" = "$5" ]; then ok "$1: $5"; else bad "$1: wanted $5, got $rc"; fi
+}
+hint=$(cat "$new/hint-200.screen")
+one=$(cat "$new/queued-200.screen")
+queued 'a new entry' 'say tab-one' "$hint" "$one" 0
+queued 'an entry that was already there' 'say tab-one' "$one" "$one" 1
+queued 'another last entry' 'say something else' "$hint" "$one" 1
+queued 'pane size changed' 'say tab-one' "$hint" "$one" 1 200x50 190x50
+queued 'pane size unreadable' 'say tab-one' "$hint" "$one" 1 '' ''
+queued 'block cut after Tab' 'say tab-one' "$hint" "$(grep -v 'Queued follow-up inputs' <<<"$one")" 1
+queued 'block cut before Tab' 'say tab-one' "$(grep -v 'Queued follow-up inputs' <<<"$one")" "$one" 1
+queued 'something else inside the block' 'say tab-one' "$hint" "${one/  ↳ say tab-one/$'  ↳ say tab-one\n• an answer\n  ↳ say tab-one'}" 1
+rule='────────────────────────────────────────'
+blank=$(printf '%s\n' '' "$rule" '› say tab-one' "$rule" '  GPT-6-Luna low · ~/demo' '  tab to queue message')
+queued 'only a blank row above the box before Tab' 'say tab-one' "$blank" "$one" 1
+queued 'no rule in view' 'say tab-one' "$hint" "$(grep -v '^──' <<<"$one")" 1
+later=$(printf '%s\n' '• Queued follow-up inputs' '  ↳ first' '    ↳ x' '    shift+← edit last queued message' '' "$rule" '› Ask Codex to do anything' "$rule" '  GPT-6-Luna low · ~/demo')
+queued 'a later line that looks like an entry is not one' $'first\n↳ x' "$hint" "$later" 0
+long="LONGPASTE $(printf 'w%s ' {0..1499})END"
+for name in long-queued-200 draft-queued-200; do
+  frame_=$(cat "$new/$name.screen")
+  # multi-queued shows the same block without the long entry.
+  got=$(facts "$frame_" | tail -n 1)
+  if [[ $got == LONGPASTE* ]]; then ok "the long entry is read ($name)"; else bad "no long entry in $name"; fi
+    queued "real long entry is like ours ($name)" "$long" "$hint" "$frame_" 0
+    row=$(grep '^  ↳ LONGPASTE' <<<"$frame_")
+    short=${frame_/"$row"/"  ↳ ${long:0:150}"}
+    short=${short%%$'\n    w'*}$'\n    shift+← edit last queued message'$'\n\n'"$(tail -n 5 <<<"$frame_")"
+    queued "a shorter entry that only starts like ours ($name)" "$long" "$hint" "$short" 1
+done
 rs_summary

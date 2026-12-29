@@ -16,7 +16,7 @@ fail() { echo "remote-session: $*" >&2; exit 5; }
 start_left() { :; }
 type_lock() { :; }; type_unlock() { :; }; busy_typing() { exit 1; }
 state() { echo idle; }; events() { echo 0; }; put() { :; }; tm() { :; }; sleep() { :; }
-input_text() { printf '%s\n' "$msg"; }
+input_text() { printf '%s\n' "$msg"; }; claude_suspended() { return 1; }
 
 for case in new older; do
   rm -f "$STATE/demo.pending"

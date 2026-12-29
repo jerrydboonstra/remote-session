@@ -5,6 +5,7 @@ from pathlib import Path
 import select
 import shutil
 import signal
+import subprocess  # nosec B404 - the test fake resizes its own tmux window without a shell
 import sys
 import termios
 import textwrap
@@ -89,6 +90,14 @@ finish_at = None
 hint_at = None
 last_drawing = ready
 (log / "messages.json").write_text("[]")
+script = {}  # a control may script the screens after the paste, Tab and Enter; {text} is the pasted text
+tabs = 0
+
+
+def scripted(key):
+    text = pasted.decode().replace("\n", "\n  ")
+    draw(script[key].replace("{text}", text))
+
 terminal_open = True
 if kind in ("hooks", "trust", "login"):
     draw(capture(kind))
@@ -113,6 +122,7 @@ try:
                 settings = json.loads(text)
                 control_seen = text
                 kind = settings.get("kind", kind)
+                script = settings.get("script", {})
                 finish_at = None
                 hint_at = None
                 draw_at = None
@@ -127,7 +137,9 @@ try:
             draw("────────────────────────────────────────────────────\n" + wrapped(pasted.decode()) + "\n────────────────────────────────────────────────────\n")
         if draw_at and time.monotonic() >= draw_at:
             draw_at = None
-            if kind == "send-too-tall":
+            if "paste" in script:
+                scripted("paste")
+            elif kind == "send-too-tall":
                 draw("› older sent message\n• Older answer\n" + "  clipped draft line\n" * 40)
             elif kind == "send-approval-before-enter":
                 draw(capture("approval"))
@@ -185,6 +197,16 @@ try:
                 draw_at = None
             if kind == "send-exit":
                 sys.exit(0)
+        while b"\t" in pending and pasted is not None and not draw_at:
+            before, pending = pending.split(b"\t", 1)
+            tabs += 1
+            (log / "tabs").write_text(str(tabs))
+            if script.get("exit") == "tab":
+                sys.exit(0)
+            if "resize" in script:
+                subprocess.run(["tmux", "resize-window", "-x", str(script["resize"]), "-y", "50"], check=True)  # nosec B603, B607 - fixed argument list, no shell, in a test fake that resizes its own tmux window
+            if "tab" in script:
+                scripted("tab")
         while b"\r" in pending:
             before, pending = pending.split(b"\r", 1)
             enters += 1
@@ -193,6 +215,12 @@ try:
             (log / "enter_times").write_text(json.dumps(enter_times))
             (log / "enters").write_text(str(enters))
             if pasted is None or draw_at or kind in ("never-send", "never-draw", "send-never", "send-busy-draft"):
+                continue
+            if script:
+                if "enter" in script:
+                    messages.append(pasted.decode())
+                    (log / "messages.json").write_text(json.dumps(messages))
+                    scripted("enter")
                 continue
             if kind in ("lost", "busy-draft-lost") and enters == 1:
                 continue

@@ -11,11 +11,11 @@ RS=$ROOT/bin/remote-session
 . "$ROOT/tests/lib/host-body.sh"
 htext=$(rs_host_text "$ROOT")
 # each function whole: a one-line one, or from its opening line to the closing } at the start of a line
-fns=$(for f in last_event last_time at_prompt pane_footer dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog screen_state claude_name claude_alive status_state state_why events_state state \
+fns=$(for f in last_event last_time at_prompt pane_footer dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog screen_state claude_name claude_walk claude_alive claude_suspended status_state state_why events_state state \
     end_claude deny_prompt exit_claude put; do
   awk -v f="$f" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
     on { print; if ($0 ~ /^}/) on = 0 }' <<<"$htext"; done)
-[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 23 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
+[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 25 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 
 # run <script of shell lines>: the functions, the fake, then the lines, in a fresh bash; prints what they print
@@ -134,6 +134,15 @@ scenario permission 0 0 Permission
 out=$(run <<<"$deaf_tm
 deny_prompt; echo \"rc \$?\"")
 grep -q 'dialog is still up' <<<"$out" && grep -q 'rc 5\|^fail' <<<"$out" && ok "a dialog that stays up: refused, 5" || bad "a stuck dialog: $out"
+
+echo "== claude_walk"
+out=$(run <<'EOT'
+tm() { echo 10; }
+ps() { if [ "$1" = -A ]; then printf '30 20 T claude\n20 10 S wrapper\n'; else echo bash; fi; }
+claude_walk =rs-x
+EOT
+)
+if [ "$out" = cT ]; then ok "a claude listed before its parent is found"; else bad "a child listed before its parent: $out"; fi
 
 echo "== $pass passed, $fail failed"
 [ "$fail" = 0 ]

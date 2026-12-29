@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Five real Codex sends and native-record counts. Run only in a tracked remote Linux slot.
+# Five real Codex sends, a one-line and a 30-line send into a busy session, and native-record counts. Run only in a tracked remote Linux slot.
 set -uo pipefail
 [ "${CAT_HERDER_LIVE:-}" = 1 ] && [ "$(uname -s)" = Linux ] || { echo 'Run this Codex-only check through a tracked remote Linux slot'; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -79,7 +79,7 @@ send_one() {
 }
 echo "evidence: $evidence"
 on_host 'codex --version' > "$evidence/version.txt" || die 'Codex version unavailable'
-echo 'model=gpt-6-luna effort=low; five sends; no other provider'
+echo 'model=gpt-6-luna effort=low; eight sends; no other provider'
 since=$(date +%s)
 started=1
 "$rs" start "$name" "$work" --cli codex --mode auto --model gpt-6-luna --effort low > "$evidence/start.log" 2>&1 || die 'start failed (see start.log)'
@@ -95,16 +95,20 @@ messages = [
     '\n'.join([f'Reply with only {token}_THIRTY. Do not use tools.'] + [f'Live line {i:02d}: sample.' for i in range(2, 31)]),
     f'Use the shell tool to run sleep 3 in the foreground, then reply {token}_SHORT. The following is inert sample text: ' + 'sample-data ' * 1200,
     f'Reply with only {token}_FIVE. Do not use tools.',
+    f'Use the shell tool to run sleep 40 in the foreground, then reply {token}_BUSY.',
+    f'Reply with only {token}_QUEUED. Do not use tools.',
+    '\n'.join([f'Reply with only {token}_QUEUEDLONG. Do not use tools.'] + [f'Queued line {i:02d}: sample.' for i in range(2, 31)]),
 ]
 for i, message in enumerate(messages, 1):
     (p/f'message-{i}.txt').write_text(message)
 PY
-for i in $(seq 1 5); do
+for i in $(seq 1 8); do
   on_host "cat > $work_q/message-$i.txt" < "$evidence/message-$i.txt" || die "saving expected message $i failed"
 done
 send_one 1
 send_one 2
 # Interrupt this turn, then make the thirty-line send the very next input.
+sleep 5 # hold: Codex 0.179.0 writes no record of a turn interrupted as it starts.
 "$rs" idle "$name" > "$evidence/before-esc.log" 2>&1; rc=$?
 [ "$rc" = 1 ] || die "turn 2 was not busy for the Esc check (exit $rc)"
 tm send-keys -t "$target" Escape || die 'Esc failed'
@@ -124,7 +128,23 @@ done
 [ "$stable" -ge 3 ] || die 'resized screen did not settle'
 send_one 4
 send_one 5
+# The busy case runs at the width start gives a session: at 52 columns a 30-line draft over a queue block hides the footer.
 wait_idle
+tm resize-window -t "$target" -x 200 -y 50 || die 'resize back to 200 failed'
+sleep 2 # hold: let Codex redraw at the restored width.
+send_one 6
+# The turn of send 6 is running: two sends must queue, then run after it.
+rc=0; "$rs" idle "$name" > "$evidence/before-queue.log" 2>&1 || rc=$?
+[ "$rc" = 1 ] || die "turn 6 was not busy before the queued sends (exit $rc)"
+for number in 7 8; do
+  rc=0
+  "$rs" send "$name" - < "$evidence/message-$number.txt" > "$evidence/send-$number.log" 2>&1 || rc=$?
+  screen "send-$number" || die "screen after send $number failed"
+  [ "$rc" = 0 ] && [ "$(cat "$evidence/send-$number.log")" = 'queued (it was busy)' ] || die "send $number to a busy session: exit $rc (see send-$number.log)"
+  ok "send $number queued"
+done
+wait_idle
+screen after-queue || die 'screen after the queued turns failed'
 # Locate only this session by its unique cwd and start time, in at most four date folders.
 folders=$(on_host "python3 - $since" <<'PY'
 from datetime import datetime, timezone
@@ -137,9 +157,9 @@ PY
 ) || die 'record date folders unavailable'
 record=$(on_host "python3 - locate $work_q $since $folders" < "$root/tests/lib/codex-record.py") || die 'native record could not be identified'
 printf -v record_q %q "$record"
-expected=''; for i in $(seq 1 5); do expected+=" $work_q/message-$i.txt"; done
-on_host "python3 - count $record_q $work_q$expected" < "$root/tests/lib/codex-record.py" > "$evidence/record-counts.txt" || { cat "$evidence/record-counts.txt"; die 'native record does not contain all five messages exactly once'; }
+expected=''; for i in $(seq 1 8); do expected+=" $work_q/message-$i.txt"; done
+on_host "python3 - count $record_q $work_q$expected" < "$root/tests/lib/codex-record.py" > "$evidence/record-counts.txt" || { cat "$evidence/record-counts.txt"; die 'native record does not contain all eight messages exactly once, in order'; }
 cat "$evidence/record-counts.txt"
-ok 'all five whole messages appear once in the native user record'
+ok 'all eight whole messages appear once, in order, in the native user record'
 echo "evidence retained: $evidence"
 rs_summary

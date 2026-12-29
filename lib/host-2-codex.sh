@@ -563,7 +563,25 @@ codex_screen() {
           exit
         }
         if (mode == "--draft" && typed) { print "typed"; exit }
-        busy=0; count=0
+        above=0; hint=0
+        for (i=mark-1; i>0; i--) if (lines[i] !~ /^[[:space:]]*$/ && !(i==mark-1 && top)) { above=i; break }
+        # debt: a quote of this row indented 4 spaces reads busy too; the safe way round.
+        queued = above && lines[above] ~ /^    shift\+← edit last queued message[[:space:]]*$/
+        for (i=bottom+1; bottom && i<=NR; i++) if (lines[i] ~ /^[[:space:]]*tab to queue message[[:space:]]*$/) hint=1
+        if (mode == "--queue") {
+          block=0; n=0; row=""
+          if (queued) {
+            block=2
+            for (i=above-1; i>0; i--) {
+              if (lines[i] ~ /^• Queued follow-up inputs[[:space:]]*$/) { block=1; break }
+              if (lines[i] ~ /^  ↳ /) { if (!n++) row=substr(lines[i], index(lines[i], "↳ ") + length("↳ ")) }
+              else if (lines[i] !~ /^(    |[[:space:]]*$)/) break
+            }
+          }
+          printf "%d %d %d %d %d %d\n%s\n%s\n", hint, (status>0), (above>0), (above && lines[above] ~ /esc close/), block, n, top ? lines[mark-1] : "", row
+          exit
+        }
+        busy=queued || hint; count=0
         for (i=mark-1; i>0 && count<6; i--) {
           line=lines[i]
           if (line ~ /^[[:space:]-]*$/ || rule(line)) continue
@@ -575,7 +593,6 @@ codex_screen() {
         }
         # Only the last key-hint line can be the early-turn footer, never a model/folder/title line.
         if (last>mark && lines[last] ~ /^[[:space:]]*(← for agents ·[[:space:]]*)?esc to interrupt([[:space:]]*·|[[:space:]]*$)/) busy=1
-        for (i=bottom+1; bottom && i<=NR; i++) if (lines[i] ~ /^[[:space:]]*tab to queue message[[:space:]]*$/) busy=1
         print busy ? "busy" : (typed ? "typed" : "ready"); exit
       }
       if (mode == "--composer" || mode == "--conversation") exit
@@ -634,6 +651,18 @@ codex_frame() {
   if [ "$before" = "$after" ] && [[ $after =~ ^[0-9]+x[0-9]+$ ]]; then CODEX_SIZE=$after; fi
 }
 
+CODEX_LIKE='import re, sys, unicodedata
+def cells(text):
+    return sum(0 if unicodedata.combining(c) or unicodedata.category(c) == "Cf" else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+def like(text, first, lead, width):
+    if not text or not first.startswith(text):
+        return False
+    word = re.match(r"\s+(\S+)", first[len(text):])
+    return text == first or cells(lead + text) >= width or bool(word and cells(lead + text + " " + word[1]) > width)
+def firstline(message):
+    return next((line.strip() for line in message.splitlines() if line.strip()), "")
+'
+
 # No prompt or screen is saved. NUL separates fields after send has rejected control bytes.
 codex_sent() {
   local message=$1 before=$2 after=$3 before_size=$4 after_size=$5 old new
@@ -641,33 +670,20 @@ codex_sent() {
   [ -z "$(codex_screen --composer <<<"$after")" ] || return 1
   old=$(codex_screen --conversation <<<"$before")
   new=$(codex_screen --conversation <<<"$after")
-  printf '%s\0%s\0%s\0%s\0%s' "$message" "$old" "$new" "$before_size" "$after_size" | python3 -I -c '
-import re, sys, unicodedata
+  printf '%s\0%s\0%s\0%s\0%s' "$message" "$old" "$new" "$before_size" "$after_size" | python3 -I -c "$CODEX_LIKE"'
 message, old, new, old_size, new_size = sys.stdin.buffer.read().decode().split("\0")
 if old_size != new_size or not re.fullmatch(r"[0-9]+x[0-9]+", new_size):
     sys.exit(1)
 width = int(new_size.split("x")[0])
-first = next((line.strip() for line in message.splitlines() if line.strip()), "")
-def cells(text):
-    return sum(0 if unicodedata.combining(c) or unicodedata.category(c) == "Cf" else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+first = firstline(message)
 def matches(line):
     if not line.startswith("›"):
         return False
     text = line[1:].strip()
-    if not text:
-        return False
     short = re.fullmatch(r"\[Pasted Content ([0-9]+) chars\]", text)
     if short:
         return int(short[1]) == len(message)
-    if text == first:
-        return True
-    if not first.startswith(text):
-        return False
-    rest = first[len(text):]
-    if cells("› " + text) >= width:
-        return True
-    word = re.match(r"\s+(\S+)", rest)
-    return bool(word and cells("› " + text + " " + word[1]) > width)
+    return like(text, first, "› ", width)
 previous = old.splitlines()
 current = new.splitlines()
 sent = [line for line in current if line.startswith("›")]
@@ -678,6 +694,20 @@ compact = lambda text: "".join(text.split())
 if len(head) == 2 and compact(new).find(compact("".join(head)), 1) >= 0:
     sys.exit(1)
 sys.exit(0)
+'
+}
+
+# Queued: a whole block whose last entry is like ours, and that the reading before Tab did not already show.
+codex_queued() {
+  printf '%s\0' "$@" | python3 -I -c "$CODEX_LIKE"'
+message, old, new, old_size, new_size = sys.stdin.buffer.read().decode().split("\0")[:5]
+def read(facts):
+    head, rule, row = (facts.split("\n") + ["", ""])[:3]
+    hint, status, above, menu, block, count = map(int, head.split())
+    return above, block, count, bool(rule.strip()) and like(row.strip(), firstline(message), "  ↳ ", cells(rule.strip())), bool(rule.strip())
+before, now = read(old), read(new)
+ok = old_size == new_size and re.fullmatch(r"[0-9]+x[0-9]+", new_size) and now[1] == 1 and now[3]
+sys.exit(not (ok and before[0] and before[4] and before[1] != 2 and (before[2] < now[2] or not before[3])))
 '
 }
 
@@ -717,28 +747,32 @@ codex_send() {
   fi
   type_lock codex-send || busy_typing
   kind=$(codex_ready_read) || exit 5
-  if [ "$kind" = ready ] || [ "$kind" = typed ]; then
+  if [[ $kind = ready || $kind = typed || $kind = busy ]]; then
     codex_frame || fail "$n: Codex screen couldn't be read"
     kind=$(codex_screen <<<"$CODEX_FRAME")
   fi
   case $kind in
-    ready) ;;
-    busy) fail "$n is busy; wait for idle, then send" ;;
+    ready|busy|typed)
+      body=$(codex_screen --composer <<<"$CODEX_FRAME")
+      if [ "$kind" = typed ] || [ -n "$body" ]; then
+        count=$(printf %s "$body" | utf8_count)
+        if [[ $body =~ ^\[Pasted\ Content\ ([0-9]+)\ chars\]$ ]]; then count=${BASH_REMATCH[1]}; fi
+        fail "$n has a draft in its prompt box ($count characters); nothing was sent"
+      fi ;;
     approval) fail "$n is at a permission prompt; read the screen before sending" ;;
-    typed)
-      body=$(codex_screen --composer <<<"$CODEX_FRAME"); count=$(printf %s "$body" | utf8_count)
-      if [[ $body =~ ^\[Pasted\ Content\ ([0-9]+)\ chars\]$ ]]; then count=${BASH_REMATCH[1]}; fi
-      fail "$n has a draft in its prompt box ($count characters); nothing was sent" ;;
     exited) fail "$n has exited; nothing was sent" ;;
     *) echo "remote-session: $n has a dialog or unknown screen; read it before sending" >&2; exit 9 ;;
   esac
   baseline=$CODEX_FRAME; size=$CODEX_SIZE
-  codex_type "$n" send "$baseline" "$size" || rc=$?
+  # A last word opening with @ or $ opens a menu that a key would pick from; a space keeps it shut.
+  [[ ! $prompt =~ (^|[[:space:]])[@\$][^[:space:]]*$ ]] || prompt+=' '
+  codex_type "$n" send "$baseline" "$size" "$kind" || rc=$?
   exit "$rc"
 }
 
 codex_type() {
-  local n=$1 delivery=${2:-start} baseline=${3:-} size=${4:-} p kind start now entered="" retried="" sent_at=0 drawn="" body='' have_drawn='' alive
+  local n=$1 delivery=${2:-start} baseline=${3:-} size=${4:-} began=${5:-} p kind start now entered="" retried="" sent_at=0 drawn="" body='' have_drawn='' alive
+  local facts before='' before_size='' ended_at=''  # before: set once Tab is pressed
   if [ "$delivery" = start ]; then type_lock codex-start || busy_typing; fi
   put "$prompt"
   start=$(codex_millis)
@@ -755,9 +789,31 @@ codex_type() {
     now=$(codex_millis)
     if [ "$delivery" = send ]; then
       if [ -z "$entered" ]; then
-        if [ "$kind" = typed ] && codex_owned "$body" "$prompt"; then
-          drawn=$body; have_drawn=1
-          tm send-keys -t "${PT:-=$S:}" Enter; entered=1; sent_at=$now
+        if [[ $kind = typed || $kind = busy ]] && codex_owned "$body" "$prompt"; then
+          facts=$(codex_screen --queue <<<"$p")
+          if [[ $facts = 1* ]]; then
+            drawn=$body; have_drawn=1; before=$facts; before_size=$CODEX_SIZE
+            tm send-keys -t "${PT:-=$S:}" Tab; entered=1
+          elif [ "$kind" = typed ]; then
+            # Began busy: Enter once two readings 0.5 s apart show that the turn has ended.
+            if [ "$began" = busy ]; then
+              if [[ $facts != "0 1 1 0 0 "* ]]; then ended_at=''
+              elif [ -z "$ended_at" ]; then ended_at=$now
+              elif [ "$((now - ended_at))" -ge 500 ]; then began=ready; baseline=$p; size=$CODEX_SIZE
+              fi
+            fi
+            if [ "$began" != busy ]; then
+              drawn=$body; have_drawn=1
+              tm send-keys -t "${PT:-=$S:}" Enter; entered=1; sent_at=$now
+            fi
+          else ended_at=''
+          fi
+        else ended_at=''
+        fi
+      elif [ -n "$before" ]; then
+        # After Tab only a queued entry counts: any other proof can belong to the running turn.
+        if [ "$kind" = busy ] && [ -z "$body" ] && codex_queued "$prompt" "$before" "$(codex_screen --queue <<<"$p")" "$before_size" "$CODEX_SIZE"; then
+          say "queued (it was busy)"; return 0
         fi
       else
         if { [ "$kind" = approval ] && codex_approval_safe "$prompt"; } || { [ "$kind" = busy ] && [ -z "$body" ]; } || codex_sent "$prompt" "$baseline" "$p" "$size" "$CODEX_SIZE"; then
@@ -775,6 +831,7 @@ codex_type() {
         elif [ "$kind" = ready ] || { [ "$kind" = busy ] && [ -z "$body" ]; }; then
           echo 'remote-session: not confirmed: the box is empty; read the screen before sending again' >&2
         else echo 'remote-session: not confirmed: the screen shows something else; read it before sending again' >&2; fi
+        [ -z "$before" ] || [ "$kind" != approval ] || echo 'remote-session: a permission prompt is up, and Codex drops a draft when one opens: the text may be lost' >&2
         return 5
       fi
     elif [ -z "$drawn" ]; then

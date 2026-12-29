@@ -408,7 +408,9 @@ rc)
   if [ "$2" = state ]; then rc_read; exit $?; fi
   rc_switch "$2" "$3" ;;
 approve)
-  sess "$1"; no_cloud "$1" approve; expect=$2; [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
+  sess "$1"; no_cloud "$1" approve; expect=$2
+  ! claude_suspended || fail "$(suspended_why "$1")"
+  [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
   # dlg_read, dlg_asks, squeeze: lib/host-2-screen.sh
   dlg=$(dlg_read)
   on_yes=${dlg%%$'\n'*}; dlg=${dlg#"$on_yes"}; dlg=${dlg#$'\n'}
@@ -433,7 +435,9 @@ $dlg"; fi
   done
   fail "pressed Enter, but the dialog is still up after 10s; check with screen" ;;
 deny)
-  sess "$1"; no_cloud "$1" answer; [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
+  sess "$1"; no_cloud "$1" answer
+  ! claude_suspended || fail "$(suspended_why "$1")"
+  [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
   deny_prompt ;;
 screen)
   sess "$1"; no_cloud "$1" read; tm has-session -t "=$S" 2>/dev/null || fail "$1 is missing"

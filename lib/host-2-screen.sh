@@ -180,6 +180,19 @@ save_whole() {
 # file moved into place, so an older record's 644 goes too
 keep600() { ( umask 077; printf '%s' "$2" > "$1.$$" ) && mv -f "$1.$$" "$1"; }
 
+# suspended_abort <text>: claude was suspended between the paste and an Enter, so the shell is in front: no Enter, and one
+# Ctrl-C, which empties the shell's line and can't reach the stopped claude. <name>.pending stays, in case claude had the
+# paste already: the next send then clears it
+# debt: a Ctrl-Z between the last check and the Enter still reaches the shell; a shell without bracketed paste runs a
+# multi-line text's lines at the paste itself; and an fg typed between the check and this Ctrl-C hands it to claude, which
+# clears the text when idle and may interrupt a turn when busy. Upgrade: a paste claude itself acknowledges
+suspended_abort() {
+  local sent="nothing was sent"
+  [[ $1 != *$'\n'* ]] || sent="its lines may have reached the shell"
+  tm send-keys -t "=$S:" C-c
+  fail "${S#rs-} is suspended before the Enter; $sent; run fg there, then send again"
+}
+
 # paste_prompt <text> [retry]: put, then Enter on its own; a start passes retry, which sends the Enter once more if it was lost (below). The text is kept in <name>.pending until its prompt event shows the Enter
 # landed, or until a queue or slash command (which fire none) is told apart by what came after; a stop removes it. So a later send can tell its own leftover text from an owner's
 # draft: only a box that still holds exactly that text is cleared. Test-only: a <name>.drop-enter file makes the next
@@ -188,11 +201,14 @@ keep600() { ( umask 077; printf '%s' "$2" > "$1.$$" ) && mv -f "$1.$$" "$1"; }
 paste_prompt() {
   local was before i dropped="" retried="" retry=${2:-} pend=$STATE/${S#rs-}.pending
   type_lock send || busy_typing
+  claude_suspended && fail "$(suspended_why "${S#rs-}")"
   was=$(state); before=$(events)
   keep600 "$pend" "$1"
   put "$1"
   sleep 0.5
   if [ -e "$STATE/${S#rs-}.drop-enter" ]; then rm -f "$STATE/${S#rs-}.drop-enter"; dropped=1
+  # before the dialog check below, which would leave the text on the shell's line
+  elif claude_suspended; then suspended_abort "$1"
   # a permission prompt or dialog that opened since send's check (a busy turn reaching a tool) would take this Enter as its
   # answer; the record stays, so a send after it is dealt with clears the text
   elif at_prompt || dialog_open; then
@@ -231,7 +247,7 @@ paste_prompt() {
     if [ -n "$retry" ] && [ -z "$retried" ] && [ "$i" -ge 8 ] && { box_is "$1" || box_pasted; }; then
       # under the lock again, and the box looked at again: another caller's paste must not be what this Enter sends
       if type_lock send; then
-        if box_is "$1" || box_pasted; then tm send-keys -t "=$S:" Enter || fail "the prompt's Enter was lost, and tmux couldn't send it again; check with screen"; fi
+        if box_is "$1" || box_pasted; then ! claude_suspended || suspended_abort "$1"; tm send-keys -t "=$S:" Enter || fail "the prompt's Enter was lost, and tmux couldn't send it again; check with screen"; fi
         type_unlock
       fi
       retried=1; continue
@@ -476,6 +492,7 @@ own_leftover() {
 send_into() {
   local st draft
   type_lock send || busy_typing
+  ! claude_suspended || fail "$(suspended_why "$1")"
   st=$(state)
   case $st in missing|exited) fail "$1 is $st" ;;
     permission) fail "$1 is at a permission prompt, where a paste and Enter would answer it; read it with screen, then approve or deny" ;;
@@ -521,6 +538,7 @@ reload_line() {
 # reload_typing: reload_pane's body, run with the typing lock held; it lets go once the Enter is sent
 reload_typing() {
   local st before i
+  claude_suspended && { RL="skipped (Claude is suspended)"; return 0; }
   if [ -f "$EV" ]; then st=$(state)
   elif at_prompt; then st=permission
   elif limit_shown; then st=limit

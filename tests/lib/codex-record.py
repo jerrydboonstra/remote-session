@@ -68,7 +68,13 @@ def main(args):
     print(f"record: session={meta['id']} version={meta['cli_version']}")
     for index, count in enumerate(counts, 1):
         print(f"message {index}: {count} user record(s)")
-    return 0 if counts and all(count == 1 for count in counts) else 1
+    if not counts or not all(count == 1 for count in counts):
+        return 1
+    order = [normalized.index(Path(path).read_text().rstrip()) for path in args[3:]]
+    if order != sorted(order):
+        print("messages are out of order")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

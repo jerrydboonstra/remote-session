@@ -1,5 +1,20 @@
 # remote-session changelog
 
+## 0.8.0 (2026-12-29)
+
+### New
+
+- **`send` now works while a Codex session is busy:** Codex queues the message for its next turn, and `send` prints `queued (it was busy)`. Before, it refused. A tool that starts sessions can look for `codex-send-busy` in `capabilities`.
+- `idle` no longer calls a Codex session idle while messages are queued in it.
+
+### Fixes
+
+- A reliability fix in how remote-session sends input to a session.
+
+### Docs
+
+- The README's logos, diagram and credit now load from versioned addresses on jerryboonstra.com.
+
 ## 0.7.0 (2026-12-28)
 
 ### New

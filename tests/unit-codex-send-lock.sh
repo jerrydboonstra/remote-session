@@ -10,6 +10,8 @@ scenario() (
   mode=$1
   message=hello
   case $mode in
+    busy-queue|ready-then-busy) message='say tab-one' ;;
+    turn-*) message=hello ;;
     draft-approval|draft-approval-busy) message=$'1. Check the build\n2. Then reply\nPress enter to confirm or esc to cancel' ;;
     draft-approval-prefix) message=$'prefix 1. Check the build\n2. Then reply\nPress enter to confirm or esc to cancel' ;;
   esac
@@ -35,8 +37,21 @@ scenario() (
     echo "$((reads+1))" > "$STATE/reads"
     [ "$mode" != screen-unavailable ] || return 1
     [ ! -f "$STATE/stage" ] || read -r stage < "$STATE/stage"
-    if [ "$mode" = ready-then-busy ] && [ "$reads" -gt 0 ]; then
+    if [[ $mode = turn-* ]]; then
+      # A send that began busy. turn-over: the turn stays ended. turn-flickers: every second reading shows it running.
+      if [ -z "$stage" ]; then cat "$root/tests/fixtures-codex/0.174.0/busy-200.screen"
+      elif [ "$stage" = entered ]; then
+        printf '%s\n' '• earlier answer' '› hello' '• answer' '────────────────────' '› Ask Codex to do anything' '────────────────────' 'GPT-6-Luna low · ~/demo'
+      else
+        [ "$mode" = turn-flickers ] && [ $((reads % 2)) = 0 ] && printf '%s\n' '• Working (3s • esc to interrupt)'
+        printf '%s\n' '• earlier answer' '' '────────────────────' '› hello' '────────────────────' 'GPT-6-Luna low · ~/demo'
+      fi
+    elif { [ "$mode" = busy-queue ] && [ -z "$stage" ]; } || { [ "$mode" = ready-then-busy ] && [ -z "$stage" ] && [ "$reads" -gt 0 ]; }; then
       cat "$root/tests/fixtures-codex/0.174.0/busy-200.screen"
+    elif [[ $mode = busy-queue || $mode = ready-then-busy ]] && [ "$stage" = pasted ]; then
+      cat "$root/tests/fixtures-codex/0.179.0/hint-200.screen"
+    elif [[ $mode = busy-queue || $mode = ready-then-busy ]] && [ "$stage" = entered ]; then
+      cat "$root/tests/fixtures-codex/0.179.0/queued-200.screen"
     elif [ "$stage" = pasted ]; then
       if [ "$mode" = draft-approval-prefix ]; then
         printf '%s\n' '• earlier answer' '' '› prefix 1. Check the build' '  2. Then reply' '  Press enter to confirm or esc to cancel' 'GPT-6-Luna low · ~/demo'
@@ -72,7 +87,7 @@ scenario() (
     case ${1:-} in
       display-message|display) printf '200x50\n' ;;
       send-keys)
-        echo Enter >> "$STATE/actions"
+        echo "${@: -1}" >> "$STATE/actions"
         if [ "$mode" != lost ] || [ "$(grep -cx Enter "$STATE/actions")" -gt 1 ]; then echo entered > "$STATE/stage"; fi ;;
       *) echo "unexpected terminal operation: $*" >&2; return 1 ;;
     esac
@@ -86,22 +101,30 @@ scenario() (
   }
   codex_gate demo "$message"
 )
-for mode in success lost moving-idle draft-approval draft-approval-prefix real-approval draft-approval-busy moving-busy busy-short busy-mixed busy-empty lock-failed ready-then-busy process-unavailable screen-unavailable; do
+for mode in busy-queue turn-over turn-flickers success lost moving-idle draft-approval draft-approval-prefix real-approval draft-approval-busy moving-busy busy-short busy-mixed busy-empty lock-failed ready-then-busy process-unavailable screen-unavailable; do
   rc=0; out=$(scenario "$mode" 2>&1) || rc=$?
   want=5
-  case $mode in success|lost|busy-empty|real-approval|draft-approval-busy) want=0 ;; lock-failed) want=1 ;; esac
+  case $mode in turn-over|success|lost|busy-empty|real-approval|draft-approval-busy|busy-queue|ready-then-busy) want=0 ;; lock-failed) want=1 ;; esac
   [ "$rc" = "$want" ] && ok "$mode: exit $want" || bad "$mode: wanted $want, got $rc/$out"
   actions=$t/$mode/actions
   locks=$(grep -cx lock "$actions" 2>/dev/null || true)
   [ "$locks" = 1 ] && ok "$mode: caller takes the lock once" || bad "$mode: lock calls=$locks"
-  if [[ $mode = success || $mode = lost || $mode = moving-idle || $mode = draft-approval || $mode = draft-approval-prefix || $mode = real-approval || $mode = draft-approval-busy || $mode = moving-busy || $mode = busy-short || $mode = busy-mixed || $mode = busy-empty ]]; then
+  if [[ $mode = turn-over || $mode = turn-flickers ]]; then
+    enters=1; [ "$mode" != turn-flickers ] || enters=0
+    if [ "$(grep -cx Enter "$actions")" = "$enters" ] && ! grep -qx Tab "$actions"; then ok "$mode: $enters Enter(s), no Tab"
+    else bad "$mode: keys: $(tr '\n' ' ' < "$actions")"; fi
+  elif [[ $mode = success || $mode = lost || $mode = moving-idle || $mode = draft-approval || $mode = draft-approval-prefix || $mode = real-approval || $mode = draft-approval-busy || $mode = moving-busy || $mode = busy-short || $mode = busy-mixed || $mode = busy-empty ]]; then
     enters=1; [ "$mode" != lost ] || enters=2
     [ "$(grep -cx paste "$actions" 2>/dev/null)" = 1 ] && [ "$(grep -cx Enter "$actions" 2>/dev/null)" = "$enters" ] && ok "$mode: one paste and $enters Enter(s)" || bad "$mode: paste/Enter count"
     ! grep -q '^UNLOCKED:' "$actions" && [ "$(tail -1 "$actions")" = unlock ] && [ "$(grep -cx unlock "$actions")" = 1 ] && ok "$mode: lock held through the last operation" || bad "$mode: lock released during delivery"
     [ "$mode" != moving-busy ] || { grep -qF 'not confirmed: the text is still in the box' <<<"$out" && ok 'moving busy draft remains unconfirmed' || bad "moving busy draft: $out"; }
     [ "$mode" != moving-idle ] || { grep -qF 'not confirmed: the text is still in the box' <<<"$out" && ok 'moving idle draft remains unconfirmed' || bad "moving idle draft: $out"; }
+  elif [[ $mode = busy-queue || $mode = ready-then-busy ]]; then
+    if [ "$(grep -cx paste "$actions" 2>/dev/null)" = 1 ] && [ "$(grep -cx Tab "$actions" 2>/dev/null)" = 1 ] && ! grep -qx Enter "$actions"; then ok "$mode: one paste, one Tab, no Enter"
+    else bad "$mode: paste/key count"; fi
+    if [ "$out" = 'queued (it was busy)' ]; then ok "$mode: a send to a busy Codex session is queued"; else bad "$mode: $out"; fi
   else
-    ! grep -qE '^(paste|Enter)$' "$actions" 2>/dev/null && ok "$mode: nothing typed" || bad "$mode typed"
+    if ! grep -qE '^(paste|Enter|Tab)$' "$actions" 2>/dev/null; then ok "$mode: nothing typed"; else bad "$mode typed"; fi
   fi
 done
 # Call the host directly: CLI send's plain_text check must not mask this guard.
