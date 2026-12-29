@@ -405,4 +405,20 @@ eval "$(sed -n '/^past_minute() {/,/^}/p' "$root/tests/live/codex-state.sh")"
 past_minute "$root/tests/fixtures-codex/0.174.0/busy-minute-200.screen" && ok 'real 1m 02s capture is past one minute' || bad 'real elapsed fields were not read'
 past_minute "$root/tests/fixtures-codex/0.174.0/busy-200.screen" && bad '7s capture accepted as past one minute' || ok 'short real capture is not past one minute'
 past_minute "$t/busy-elapsed-hours" && ok 'hour minute and second fields are read' || bad 'hour elapsed fields were not read'
+# Queued messages (0.179.0 captures): a queue block right above the box, whole or cut, is a running turn.
+new=$root/tests/fixtures-codex/0.179.0
+for name in queued-200 queued-52 multi-queued-200 long-queued-200 two-queued-200 two-queued-52 same-first-line-200 same-first-line-52 \
+  first-turn-queued-52 draft-queued-200 draft-queued-52 hint-200; do check "$new/$name.screen" busy; done
+check "$new/menu-200.screen" typed
+block() { printf '%s\n' "$@" '' '────────────────────' '› Ask Codex to do anything' '────────────────────' '  GPT-6-Luna low · ~/demo'; }
+block '• old answer' '    shift+← edit last queued message' > "$t/queue-cut"
+check "$t/queue-cut" busy
+block '• The block ends with:' '  shift+← edit last queued message' > "$t/queue-quoted"
+check "$t/queue-quoted" ready
+block '    shift+← edit last queued message' '• a later answer' > "$t/queue-old"
+check "$t/queue-old" ready
+block '    shift+← edit last queued message' '────────────────────' > "$t/queue-above-a-rule"
+check "$t/queue-above-a-rule" ready
+printf '%s\n' '────────────────────' '›     shift+← edit last queued message' '────────────────────' '  GPT-6-Luna low · ~/demo' > "$t/queue-in-draft"
+check "$t/queue-in-draft" typed
 rs_summary

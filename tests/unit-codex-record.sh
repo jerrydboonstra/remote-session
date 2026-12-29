@@ -61,6 +61,7 @@ for index, message in enumerate(live_messages, 1):
     expected.write_text(message + (' ' if index == 4 else ''))
     paths.append(str(expected))
 assert reader['main'](['count', str(live), live_meta['cwd'], *paths]) == 0
+assert reader['main'](['count', str(live), live_meta['cwd'], *reversed(paths)]) == 1  # all there, out of order
 expected.write_text(live_messages[-1][:-1])
 assert reader['main'](['count', str(live), live_meta['cwd'], str(expected)]) == 1
 expected.write_text('no copy of this whole message')

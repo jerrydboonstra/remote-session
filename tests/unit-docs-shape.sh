@@ -120,9 +120,12 @@ linked_picture() {
     grep -F "<a href=\"$url#gh-$mode-mode-only\"><img src=\"$url\" "
 }
 logo=$(sed -n 1p "$r")
-linked_picture "$pictures/remote-session/logo-light-v1.png" light <<<"$logo" >/dev/null &&
-  linked_picture "$pictures/remote-session/logo-dark-v1.png" dark <<<"$logo" >/dev/null \
-  && ok "the logo has a light and a dark image shown by GitHub's theme" || bad "README logo lacks the linked light and dark images"
+if linked_picture "$pictures/remote-session/logo-light-v1.png" light <<<"$logo" >/dev/null &&
+  linked_picture "$pictures/remote-session/logo-dark-v1.png" dark <<<"$logo" >/dev/null; then
+  ok "the logo has a light and a dark image shown by GitHub's theme"
+else
+  bad "README logo lacks the linked light and dark images"
+fi
 sed -n 1p "$r" | grep -q 'prefers-color-scheme' && bad "README logo still follows the device's colour scheme" || ok "and none follows the device's colour scheme"
 # the logo is cropped to the glasses and shown smaller than the 280 of the uncropped square picture
 widths=$(sed -n 1p "$r" | grep -o 'width="[0-9]*"' | tr -dc '0-9\n')
@@ -160,7 +163,11 @@ done)
 tile=$(sed -n '/<picture>/,/<\/picture>/p' "$r" | grep -oE '(srcset|src)="[^"]+"')
 expected="srcset=\"$pictures/imagegen/built-with-imagegen-dark-v1.svg\"
 src=\"$pictures/imagegen/built-with-imagegen-light-v1.svg\""
-[ "$tile" = "$expected" ] && ok "the tile has both versioned imagegen pictures" || bad "the tile's pictures: $tile"
+if [ "$tile" = "$expected" ]; then
+  ok "the tile has both versioned imagegen pictures"
+else
+  bad "the tile's pictures: $tile"
+fi
 
 # one badge row, in this order: release, license, CI, CodeQL, then the neckbeard report last
 order=$(grep -m1 '^\[!\[release\]' "$r" | grep -o '\[!\[[A-Za-z]*' | sed 's/^\[!\[//' | paste -sd'|' -)

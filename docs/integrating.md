@@ -9,7 +9,7 @@ Every command acts on a session by its name, a lowercase slug such as `review-1`
 | Command | What it does |
 |---|---|
 | `start <name> <dir> --mode P [--cli CLI] [--model M] [<prompt>]` | Starts a Claude Code session (default), or opt-in Codex, in `<dir>`, inside tmux (a terminal program that keeps a session running after you disconnect). `--mode` is required: nothing picks a permission mode for you. |
-| `send <name> <text>` | Types a message into the session. Claude queues while busy; this launcher refuses busy Codex sessions. Use `-` as the text to read the message from standard input. |
+| `send <name> <text>` | Types a message into the session. A busy session queues it. Use `-` as the text to read the message from standard input. |
 | `idle <name>` | Prints the session's state and exits with a code for it (see below). |
 | `reply <name>` | Prints the final message of the session's last turn, when the last message this version's `send` or `start` typed has had its turn and the session is idle. Exit 8 when there is no such reply (see below). |
 | `screen <name> [--lines N]` | Prints what the session shows on its screen. |
@@ -52,7 +52,7 @@ A zero means the command did what you asked. The other codes are small and fixed
 | `dialog` | 9 | The session is idle, but a dialog (a menu such as `/help`) is open. |
 | `question` | 9 | Claude asked a question with AskUserQuestion and waits for the answer, which only a person can give. Needs the status file; without it the session reads `busy` (or `permission`, when its first option is "1. Yes"), as before. |
 
-`send` and `rc` also exit 9 when they refuse to type into a dialog. `send`, `rc <name> on|off` and `start`'s prompt exit 1, with `skipped (another remote-session is typing into it)`, when another remote-session was still typing into the session after 30s; they have typed nothing (a `start` also stops the session it made). A failed `start` ends stderr with `remote-session: start-left: none`, `running` or `unknown`: the outcome contract in `skills/remote-session/sections/start-options.md`. `rc <name> state` exits 0 for on, 1 for off, 2 when it cannot tell, and 4 for a missing session. `reload <name>` exits 0 when it reloaded, 1 when it skipped, and 5 when it could not confirm.
+For a Claude Code session, `send`, `approve`, `deny`, `rc <name> on|off` and `start`'s prompt exit 5 and type nothing while it is suspended (Ctrl-Z in its window); run `fg` there first. A failed `start` also stops the session it made, so start it again. `reload` skips a suspended session. `send` and `rc` also exit 9 when they refuse to type into a dialog. `send`, `rc <name> on|off` and `start`'s prompt exit 1, with `skipped (another remote-session is typing into it)`, when another remote-session was still typing into the session after 30s; they have typed nothing (a `start` also stops the session it made). A failed `start` ends stderr with `remote-session: start-left: none`, `running` or `unknown`: the outcome contract in `skills/remote-session/sections/start-options.md`. `rc <name> state` exits 0 for on, 1 for off, 2 when it cannot tell, and 4 for a missing session. `reload <name>` exits 0 when it reloaded, 1 when it skipped, and 5 when it could not confirm.
 
 A few commands answer with `idle`'s words and codes, or have codes of their own:
 
@@ -178,18 +178,21 @@ Check for `cli-codex` in `capabilities` before passing `--cli codex`. Start take
 
 Start every Codex session a caller will order with `start --cli codex`. When the launcher finds Codex and no Claude process in an unmarked window, `idle` and `send` exit 5 with a restart instruction, `list` shows `codex?`, and `screen` reads the pane. A session that runs Claude Code or Codex, and that `list` shows no other line for, shows as `<tmux name> hand-started claude` or `hand-started codex`, then the socket note (a server `tmux-socket-also` names also shows an `rs-` session with no records of ours). A space, `|` or control character in the name shows as `?`. `stop` and `send` ignore it.
 
-**Check for `codex-send` in `capabilities` before sending to Codex.** `remote-session send NAME TEXT` (or `-` for stdin) supports Claude Code and Codex. Claude can queue while busy; this launcher refuses busy Codex sessions by choice.
+**Check for `codex-send` in `capabilities` before sending to Codex.** `remote-session send NAME TEXT` (or `-` for stdin) supports Claude Code and Codex. A busy session queues the message for its next turn. Check for `codex-send-busy` to rely on that for Codex.
 
 A message too tall for the box in a narrow window may not go in; widen the window or send it shorter.
 
-The launcher pastes once and retries Enter once after two seconds only if the identical draft remains with no visible running turn.
+The launcher pastes once. When Codex shows `tab to queue message`, it presses Tab once and no other key. Without that line it presses nothing on a busy screen (exit 5, the text stays in the box). On an idle draft it presses Enter, and retries Enter once after two seconds only if the identical draft remains with no visible running turn. When the turn ended while it typed, it presses Enter only after two readings at least 0.5 s apart show the turn over. A message whose last word starts with `@` or `$` gets one space after it, so that no menu opens.
 
-- **Exit 0:** The draft appears; after Enter, the screen shows busy with an empty box, an approval after a safe Enter, or a higher count of matching sent lines, with the pane size unchanged and no older top rows back.
+**"Queued" never says the message was read, and the session may lose a queued message if it ends first.** `idle` says `busy` while messages are queued.
+
+- **Exit 0, `queued (it was busy)`:** The box is empty after Tab, and the whole queue on the screen shows a new last entry like the message. After a Tab `send` never says `sent the message`.
+- **Exit 0, `sent the message`:** The draft appears; after Enter, the screen shows busy with an empty box, an approval after a safe Enter, or a higher count of matching sent lines, with the pane size unchanged and no older top rows back.
 - **Exit 1:** Typing lock unavailable after 30 seconds.
-- **Exit 5:** Missing or exited session, permission prompt, existing draft, unreadable state, or unconfirmed 20 seconds after paste.
+- **Exit 5:** Missing or exited session, permission prompt, existing draft (in a busy session too), unreadable state, or unconfirmed 20 seconds after paste. `not confirmed` after a Tab can mean the message went in; with a permission prompt up, the text may be lost.
 - **Exit 9:** Dialog or unknown screen.
 - **Exit 64:** The Codex host rejects blank input, a first nonblank `/` or `!`, or controls besides newline and tab. Claude slash sends stay unchanged.
-- **Confirmation limits:** Send confirmation was checked only on Codex 0.174.0; other versions may return `not confirmed` (5), never a wrong 0. The launcher clears nothing and saves no file on uncertainty. Very fast answers can hide the sent line and busy interval; many short draft lines can hide their beginning. A message containing the approval key hint can resemble an approval menu. These can return `not confirmed` even when text went in. Read the screen before sending again.
+- **Confirmation limits:** Send confirmation was checked on Codex 0.174.0, and the queueing path on 0.179.0; other versions may return `not confirmed` (5). The launcher clears nothing and saves no file on uncertainty. Very fast answers can hide the sent line and busy interval; many short draft lines can hide their beginning. A message containing the approval key hint can resemble an approval menu. These can return `not confirmed` even when text went in. Read the screen before sending again.
 
 **Check for `codex-idle` in `capabilities` before using `idle` with Codex.**
 

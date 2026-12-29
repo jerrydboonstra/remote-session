@@ -194,7 +194,7 @@ set -uo pipefail
 S=rs-x EV=$t/x.events
 $fns
 sess() { :; }; no_cloud() { :; }; say() { echo "\$*"; }; fail() { echo "\$*"; exit 5; }; sleep() { :; }
-state() { echo permission; }
+state() { echo permission; }; claude_suspended() { return 1; }
 pane() { if [ -e "$t/keys" ] && [ -n "${NEXT:-}" ]; then cat "${NEXT:-}"; else cat "$1"; fi; }
 tm() { echo "\$*" >> "$t/keys"; }
 # the dialog closes once the key is sent, unless NEXT names the screen that follows it

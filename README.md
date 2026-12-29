@@ -53,11 +53,11 @@ The commands, in the order you use them:
   - `--settings FILE|JSON` adds your hooks and permissions to one session and leaves global settings alone.
   - `--allow RULE` (like `Bash(make test)`) pre-approves a tool, and `--agent NAME` runs a named agent.
   - `--plugin-dir PATH` (absolute folder or `.zip` on the host) tests a plugin without installing it. It silently replaces one of the same name, unless a managed `enabledPlugins` lock wins.
-- **Opening prompts, stdin and queuing:** `start ... <prompt>` sends an opening prompt. Pass `-` to `start` or `send` to read stdin without shell quoting. Claude `send` queues text while busy; this launcher refuses busy Codex sessions ([integrating.md](docs/integrating.md)).
+- **Opening prompts, stdin and queuing:** `start ... <prompt>` sends an opening prompt. Pass `-` to `start` or `send` to read stdin without shell quoting. `send` queues text for a busy session, Claude or Codex ([integrating.md](docs/integrating.md)).
 - **Stuck states and `clear`** ([integrating.md](docs/integrating.md), [session-details.md](skills/remote-session/sections/session-details.md)):
   - `idle` gives each state its own exit code: a draft left in the box, a usage limit, an open menu, a question Claude waits on, an exited or missing session.
   - `clear <name> --older-than S` empties a draft unchanged for `S` whole seconds. `--save F` keeps a private copy on your machine.
-- **Codex sessions:** `start`, `send`, `idle`, `screen`, `list` and `stop` work. `send` accepts plain text into an idle session and confirms delivery from the screen. Very fast answers or drafts taller than the screen can leave delivery unconfirmed: read `screen` before sending again. The host needs Codex installed and signed in ([options](skills/remote-session/sections/start-options.md#codex-starts)).
+- **Codex sessions:** `start`, `send`, `idle`, `screen`, `list` and `stop` work. `send` accepts plain text and checks the screen: an idle session gets it, a busy one queues it for its next turn. Very fast answers or drafts taller than the screen can leave delivery unconfirmed: read `screen` before sending again. The host needs Codex installed and signed in ([options](skills/remote-session/sections/start-options.md#codex-starts)).
   - **Hand-started Codex:** use `start --cli codex`. When the launcher finds Codex and no Claude process in an unmarked window, `idle` and `send` exit 5 with a restart instruction, `list` shows `codex?`, and `screen` reads the pane. `list` also shows sessions this tool didn't start, as `<tmux name> hand-started claude` or `hand-started codex` ([integrating.md](docs/integrating.md)); `stop` and `send` ignore them.
 - **Cloud sessions** ([cloud.md](skills/remote-session/sections/cloud.md)):
   - No reply by default: watch git for pushes, then follow up with `send`. With `cloud --replies`, `reply <name>` prints the answer from the branch `remote-session-replies` (a session can forget to push; anyone with access to the repo can see its replies).
@@ -112,7 +112,7 @@ Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says ho
 
 remote-session uses the Apache License 2.0 ([LICENSE](LICENSE)). What changed in each release: [CHANGELOG.md](CHANGELOG.md).
 
-neckbeard, by the same author, reports what a plugin adds to a session. [Its report](docs/neckbeard-report.md) covers remote-session version 0.7.0 in full.
+neckbeard, by the same author, reports what a plugin adds to a session. [Its report](docs/neckbeard-report.md) covers remote-session version 0.8.0 in full.
 
 <p>
   <a href="https://github.com/jerrydboonstra/imagegen">

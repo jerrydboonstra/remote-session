@@ -39,6 +39,10 @@ for file in "$root/tests/fixtures-codex/0.174.0/"*.screen "$root/tests/fixtures-
   esac
   check "${file##*/}" "$word" "$rc"
 done
+for file in "$root/tests/fixtures-codex/0.179.0/"*queued*.screen; do
+  first=$file; second=$file
+  check "${file##*/}" busy 1
+done
 first=$root/tests/fixtures-codex/0.174.0/ready-200.screen
 second=$root/tests/fixtures-codex/0.174.0/busy-200.screen
 check 'ready then busy' busy 1

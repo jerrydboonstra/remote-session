@@ -433,25 +433,48 @@ update_shown() { pane | awk '/RS_EVENTS=/ {n = 0} {l[++n] = $0} END {for (i = 1;
 # claude_name <comm>: whether a process name is claude's: "claude" (an npm install) or its version ("2.1.296", which is how
 # the native installer's binary shows on a Mac)
 claude_name() { local b=${1##*/}; [ "$b" = claude ] || [[ $b =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+# claude_walk <pane target>: "c<ps state>", one a line, for each topmost claude in the pane: its own program, or one under
+# its shell. A claude's own children aren't walked, so a background claude a suspended one started doesn't speak for it.
+# 1 when the pane or the process table can't be read
+claude_walk() {
+  local pp pid ppid st comm kids seen all added
+  pp=$(tm display -p -t "$1" '#{pane_pid}' 2>/dev/null); [ -n "$pp" ] || return 1
+  all=$(ps -A -o pid= -o ppid= -o stat= -o comm= 2>/dev/null) || return 1
+  claude_name "$(ps -p "$pp" -o comm= 2>/dev/null)" && { echo "c$(ps -p "$pp" -o stat= 2>/dev/null | tr -d ' ')"; return 0; }   # a pane that is claude itself (exec claude)
+  # walk down the tree from the pane's shell; a child is listed after its parent often but not always, so go until nothing is added
+  kids=" $pp " seen=" $pp "
+  for _ in 1 2 3 4 5 6; do
+    added=
+    while read -r pid ppid st comm; do
+      [[ $kids == *" $ppid "* && $seen != *" $pid "* ]] || continue
+      seen+="$pid "
+      if claude_name "$comm"; then echo "c$st"; else kids+="$pid " added=1; fi
+    done <<<"$all"
+    [ -n "$added" ] || return 0
+  done
+}
 # claude_alive: a claude process under the pane's shell, found by the process table rather than by what the screen or the
 # pane's foreground name says; read twice, a moment apart, so a process caught mid-exec doesn't read as gone
 claude_alive() {
-  local pp try pid ppid comm kids all
-  pp=$(tm display -p -t "=$S:" '#{pane_pid}' 2>/dev/null); [ -n "$pp" ] || return 1
+  local try found
   for try in 1 2; do
-    all=$(ps -A -o pid= -o ppid= -o comm= 2>/dev/null) || return 1
-    kids=" $pp "
-    claude_name "$(ps -p "$pp" -o comm= 2>/dev/null)" && return 0   # a pane that is claude itself (exec claude)
-    # walk down the tree from the pane's shell; a child is listed after its parent often but not always, so go until nothing is added
-    for _ in 1 2 3 4 5 6; do
-      while read -r pid ppid comm; do
-        [[ $kids == *" $ppid "* && $kids != *" $pid "* ]] && { kids+="$pid "; claude_name "$comm" && return 0; }
-      done <<<"$all"
-    done
+    # shellcheck disable=SC2031 # as in claude_suspended
+    found=$(claude_walk "=$S:") || return 1
+    [ -z "$found" ] || return 0
     [ "$try" = 2 ] || sleep 0.3
   done
   return 1
 }
+# claude_suspended: the claude in the pane (PT, else the session's) is stopped, as Ctrl-Z leaves it, and its shell is in
+# front: every topmost claude's ps state starts with a capital T (Linux's t is a debugger's). Any doubt answers no
+claude_suspended() {
+  local found
+  # shellcheck disable=SC2031 # S is the caller's; the subshells that set it are other functions'
+  found=$(claude_walk "${PT:-=$S:}") || return 1
+  [ -n "$found" ] && ! grep -qv '^cT' <<<"$found"
+}
+# suspended_why <name>: the refusal send, approve, deny and a paste give a suspended claude
+suspended_why() { echo "$1 is suspended (Ctrl-Z in its window); run fg there, then send again"; }
 # pane_has_claude <pid>: that pid is a claude process, and it is the pane's own program or runs under it
 pane_has_claude() {
   local p=$1 top i
