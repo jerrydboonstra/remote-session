@@ -117,7 +117,7 @@ while :; do
   elif [ -s "$D/ctl" ]; then
     # the test's own way to put the fake in a state: "<on|off> <plain|banner|menu|help|disc>"
     read -r on view < "$D/ctl"; [ "$on" = on ] && on=1 || on=0; idx=2; buf="" name="" drawn=""
-    : > "$D/ctl"; draw
+    draw; : > "$D/ctl"   # drawn first: setfake goes on as soon as the file is empty
   fi
 done
 EOS
