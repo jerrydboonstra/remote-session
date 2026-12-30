@@ -187,6 +187,19 @@ out=$(cd "$t" && CDPATH=. bash "$runner" --bash bash-choice/mybash bash-choice/s
 out=$(bash "$runner" "$b/suite" --bash "$b/mybash" 2>/dev/null); rc=$?
 [ "$rc" = 64 ] && [ -z "$out" ] && ok "an option after the folder: exit 64, not ignored" || bad "an option after the folder: exit $rc: $out"
 
+echo "== a warning bash prints first, as for a locale it can't load, isn't taken for a syntax error"
+# the odd folder name checks that the test's path is matched as plain text
+w="$t/warn [a]*\\b"; mkdir -p "$w"
+printf '#!/usr/bin/env bash\necho "needs zsh"\nexit 2\nif then\n' > "$w/integration-later.sh"
+printf '#!/usr/bin/env bash\necho "  ok    a check"\nif then\n' > "$w/unit-broken.sh"
+# bash 5 warns about an LC_ALL it can't load and Apple's 3.2 doesn't, so the second run uses a wrapper that always warns
+printf '#!/bin/sh\necho "bash: warning: setlocale: LC_ALL: cannot change locale (xx_YY.UTF-8)" >&2\nexec "%s" "$@"\n' "$real" > "$b/warner"; chmod +x "$b/warner"
+for how in 'a bad LC_ALL' 'a bash that warns'; do
+  if [ "$how" = 'a bad LC_ALL' ]; then out=$(LC_ALL=xx_YY.UTF-8 "$real" "$runner" "$w" 2>&1); else out=$("$real" "$runner" --bash "$b/warner" "$w" 2>&1); fi
+  grep -qxF 'SKIP  integration-later.sh  needs zsh' <<<"$out" && ok "$how: a test that skips before a line bash can't parse is still a SKIP" || bad "$how: a real skip became a FAIL: $(grep -A1 'integration-later' <<<"$out")"
+  grep -A1 '^FAIL  unit-broken\.sh' <<<"$out" | grep -q 'no skip: .*3: ' && ok "$how: a real syntax error is still a FAIL, naming its line" || bad "$how: a real syntax error: $(grep -A1 'unit-broken' <<<"$out")"
+done
+
 echo "== the runner names no tools/ file, which a published copy lacks"
 grep -nE 'tools/|unit-guard' "$runner" >/dev/null && bad "run-tests.sh names a file under tools/: $(grep -nE 'tools/|unit-guard' "$runner" | cut -c1-80)" || ok "it names none"
 
