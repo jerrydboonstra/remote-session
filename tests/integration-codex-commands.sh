@@ -75,7 +75,7 @@ rs send demo 'message to the split pane'
 [ "$rc" = 0 ] && [ -f "$t/log/other/message" ] && [ "$(cat "$t/log/other/message")" = 'message to the split pane' ] \
   && ok 'split send delivers to the Codex pane with strict awk' || bad "split send: $rc: $out"
 rs stop demo
-[ "$rc" = 0 ] && grep -qF '(codex session ended)' <<<"$out" && ! grep -qF "couldn't check for processes left by demo" <<<"$out" \
+[ "$rc" = 0 ] && grep -qF '(codex session ended)' <<<"$out" && ! grep -qF "couldn't check" <<<"$out" \
   && ! tmux has-session -t '=rs-demo' 2>/dev/null && ok 'split stop ends Codex with a readable snapshot under strict awk' || bad "split stop: $rc: $out"
 started idlequit
 tmux respawn-pane -k -t '=rs-idlequit:' 'sleep 600'
