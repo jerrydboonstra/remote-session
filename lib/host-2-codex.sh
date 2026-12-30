@@ -314,13 +314,14 @@ codex_kill() {
 
 # One process snapshot, for reporting only. Every pane with a pid is a root. tmux 3.8a gives no pid for a dead pane
 # (remain-on-exit), or for one whose program runs on without its terminal (?). With no pid at all, the snapshot is empty if
-# every pane is dead, else it can't be read. The command field is comm, never arguments.
+# every pane is dead, else it can't be read. $2, or 0: the status when a ? is left out. The last field is comm, no arguments.
 codex_snapshot() {
-  local owner=$1 id roots snapshot
+  local owner=$1 id roots snapshot part=0
   id=${owner#*/}; id=${id%%/*}
   roots=$(tm list-panes -s -t "$id" -F '#{?pane_pid,#{pane_pid},#{?pane_dead,dead,?}}' 2>/dev/null) || return 1
   [ -n "$roots" ] || return 1   # a server going away can answer nothing and exit 0
   if [[ $roots != *[0-9]* ]]; then [[ $roots != *'?'* ]]; return; fi
+  [[ $roots != *'?'* ]] || part=${2:-0}
   roots=$(sed '/^[0-9]/!d' <<<"$roots") || return 1
   snapshot=$(LC_ALL=C TZ=UTC ps -A -o pid= -o ppid= -o lstart= -o comm= 2>/dev/null) || return 1
   # debt: repeated parent scans can be quadratic in a long chain; bounded by the host process table. Upgrade to a child queue.
@@ -338,7 +339,8 @@ codex_snapshot() {
         for(pid in parent) if((parent[pid] in seen) && !(pid in seen)) {seen[pid]=1;changed=1}
       }
       for(pid in seen) print pid "\t" stamp[pid] "\t" command[pid]
-    }' <<<"$snapshot"
+    }' <<<"$snapshot" || return 1
+  return "$part"
 }
 codex_processes() {
   local owner=${CODEX_CREATED:-} row name mark server id created
@@ -369,8 +371,8 @@ codex_survivors() {
   printf '%s' "$out"
 }
 codex_end() {
-  local n=$1 owner=$2 why=$3 snapshot known=1 remains i status=0
-  snapshot=$(codex_snapshot "$owner") || known=''
+  local n=$1 owner=$2 why=$3 snapshot known=0 remains i status=0
+  snapshot=$(codex_snapshot "$owner" 3) || known=$?
   codex_kill "$owner" "$why" || true
   codex_exists "$owner" || status=$?
   if [ "$status" != 1 ]; then echo "remote-session: couldn't end Codex session $n" >&2; return 1; fi
@@ -378,7 +380,11 @@ codex_end() {
   if [ "$why" = stop ]; then
     rm -f "$STATE/$n.pending" "$STATE/$n.drop-enter" "$STATE/$n.draft" "$STATE/$n.rc" "$STATE/$n.status" "$STATE/$n.status.tmp" "$STATE/$n.last-screen" "$STATE/$n.plain" "$STATE/$n.settings.json" "$STATE/$n.startfail" "$STATE/$n.codex-exit"
   fi
-  if [ -z "$known" ]; then echo "remote-session: couldn't check for processes left by $n" >&2; return 0; fi
+  case $known in
+    0) ;;
+    3) echo "remote-session: couldn't check every pane for processes left by $n" >&2 ;;
+    *) echo "remote-session: couldn't check for processes left by $n" >&2; return 0 ;;
+  esac
   for i in $(seq 1 50); do
     remains=$(codex_survivors "$snapshot"); [ -n "$remains" ] || break
     sleep 0.1

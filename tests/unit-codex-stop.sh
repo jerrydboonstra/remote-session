@@ -77,9 +77,9 @@ failed_start_files() {
 check 'failed start retains plain and events files like Claude' failed_start_files
 
 uncertain() {
-  local expected_query_status=$1
+  local expected_query_status=$1 snapshot_status=${2:-1}
   adapter
-  codex_snapshot() { return 1; }
+  codex_snapshot() { return "$snapshot_status"; }
   codex_query() { return "$expected_query_status"; }
   tm() { :; }
   out=$(codex_end demo "$owner" stop 2>&1); rc=$?
@@ -87,6 +87,7 @@ uncertain() {
   else [ "$rc" != 0 ] && [[ $out == *"couldn't end"* ]]; fi
 }
 check 'an unavailable snapshot is reported after an ended session' uncertain 1
+check 'so is one a signal cut short' uncertain 1 143
 check 'an unreadable post-kill identity is not reported as ended' uncertain 2
 replacement() {
   local field=$1
@@ -146,6 +147,7 @@ unreadable() {
     nothing) tm() { :; } ;;
     running) tm() { asked=$*; panes dead '?'; } ;;
     ps) tm() { echo 300; }; ps() { return 1; } ;;
+    awk) tm() { echo 300; }; awk() { return 2; } ;;
   esac
   ! codex_snapshot "$owner" >/dev/null
 }
@@ -153,6 +155,26 @@ check 'a failing list-panes stays unreadable' unreadable list-panes
 check 'list-panes that prints nothing and exits 0 stays unreadable' unreadable nothing
 check 'a program running without its terminal, and no pane pid, stays unreadable' unreadable running
 check 'a failing ps stays unreadable' unreadable ps
+check 'a failing awk is unreadable too' unreadable awk
+# end_with <pid|dead|?>...: stop's stderr and exit for a session with those panes, whose process 300 outlives it
+end_with() {
+  roots_adapter; local list=("$@")
+  tm() { case $1 in list-panes) asked=$*; panes "${list[@]}" ;; if-shell) touch "$t/ended" ;; esac; }
+  codex_identity() { [ "$1" != 300 ] || echo 'Mon Jan 1 00:00:03 2024'; }
+  out=$(codex_end demo "$owner" stop 2>&1); rc=$?
+}
+survivor='remote-session: still running after demo ended: 300 (second)'
+part_checked() {
+  local order row; for order in '? 300' '300 ?' 'dead ? 300'; do
+    read -ra row <<<"$order"; end_with "${row[@]}"
+    [ "$rc" = 0 ] && [ "$out" = "remote-session: couldn't check every pane for processes left by demo"$'\n'"$survivor" ] || return 1
+  done
+}
+check "stop says it couldn't check every pane, and still lists what the others left" part_checked
+all_checked() { end_with dead 300; [ "$rc" = 0 ] && [ "$out" = "$survivor" ]; }
+check 'a dead pane beside a running one is no pane stop could not check' all_checked
+part_for_stop_only() { roots_adapter; tm() { asked=$*; panes '?' 300; }; CODEX_CREATED=$owner; [ "$(codex_processes | sort -n | tr '\n' ' ')" = '300 301 ' ] && codex_processes >/dev/null; }
+check 'the other readers still get the panes that could be read' part_for_stop_only
 report_contract() {
   adapter
   tm() { echo 10000; }; ps() { cat "$root/tests/fixtures-codex/ps-macos.snapshot"; }
