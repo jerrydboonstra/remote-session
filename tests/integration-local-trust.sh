@@ -432,8 +432,9 @@ if [ "$t/case" -ef "$t/Case" ]; then
   # with start-trusted-repos the start goes on and nothing is recorded for that main checkout, listed or not: it is never trusted
   rm -f "$tl"
   records "a main checkout that holds the state folder under another spelling: its own folder only, and the line" "$(line_no "$HOME/.LOCAL")" c7 "$P/c7-wt" "$P/c7-wt" --
+  wt "$HOME/.local" "$P/c9-wt"; echo "gitdir: $HOME/.LOCAL/.git/worktrees/c9-wt" > "$P/c9-wt/.git"   # c7 trusted c7-wt, which would hide a record for it
   list "$HOME/.LOCAL"
-  records "and the same when it is listed" "$(line_no "$HOME/.LOCAL")" c9 "$P/c7-wt" "$P/c7-wt" --
+  records "and the same when it is listed" "$(line_no "$HOME/.LOCAL")" c9 "$P/c9-wt" "$P/c9-wt" --
   rm -f "$tl"
   rm -rf "$HOME/.local/.git" "$HOME/.local/.claude"
   echo "  skip (the disk ignores case): a folder that differs from the state folder only by case"
