@@ -68,13 +68,17 @@ results_why() {
 }
 # syntax_why <test> <output file>: why a test that exited 2 is no skip: bash can't parse it, which also exits 2 (Apple's bash
 # 3.2 couldn't parse four unit tests, and they showed as SKIP). Empty otherwise. bash -n gives the error, so no message's wording
-# or language matters, and its first line must be in the output word for word: a test that skips before a line this bash can't
-# parse, or that turns extglob on first, is still a skip
+# or language matters: its first line that starts with the test's path, since a warning about a locale bash can't load comes
+# before it under bash's own name. That line must be in the output word for word: a test that skips before a line this bash
+# can't parse, or that turns extglob on first, is still a skip
 syntax_why() {
-  local e
+  local e line
   e=$(bash -n "$1" 2>&1) && return
-  e=${e%%$'\n'*}
-  [ -z "$e" ] || ! LC_ALL=C grep -aqF -- "$e" "$2" || echo "exited 2 on a bash syntax error, which is no skip: ${e#"$1: "}"
+  while IFS= read -r line; do
+    [[ $line == "$1: "* ]] || continue
+    ! LC_ALL=C grep -aqF -- "$line" "$2" || echo "exited 2 on a bash syntax error, which is no skip: ${line#"$1: "}"
+    return
+  done <<<"$e"
 }
 # skip_reason <output file>: the last line that isn't blank or a results line, as one printable line, without a leading
 # "SKIP" the test printed itself
