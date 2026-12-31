@@ -416,3 +416,40 @@ pf_version() {
   if (( 10#$a > x || (10#$a == x && (10#$b > y || (10#$b == y && 10#$c >= z))) )); then ok "claude $(grep -m1 "^$v" <<<"$1")"
   else no "claude $v is older than $CLAUDE_MIN, the oldest supported: run \`claude update\` as this account"; fi
 }
+# limit_wait: of a pane on stdin, Claude's wait at a usage limit, drawn below the prompt box where the footer is ("Usage
+# limit reached · limit resets 3:45pm", "Continuing automatically at 3:45pm · esc to cancel"). Its "esc to cancel" is no
+# dialog's: dialog_open and at_prompt ask this, or approve presses Enter on a draft that says "1. Yes". The box is the
+# last two borders with the prompt mark first between them, so a dialog's borders don't count, and a numbered option
+# below them is a prompt that quotes the words
+# debt: the documented wording (code.claude.com/docs/en/interactive-mode), no real capture; upgrade: a hook for a limit stop
+limit_wait() {
+  LC_ALL=C awk '/^────────/ { b[++n] = NR } { l[NR] = $0 }
+    END { if (n < 2 || l[b[n-1] + 1] !~ /^([ \t]|\302\240)*(>|❯|!)/) exit 1
+          for (i = b[n] + 1; i <= NR; i++) {
+            if (l[i] ~ /^[ \t]*(❯)?[ \t]*[0-9]+\./) exit 1
+            s = tolower(l[i])
+            if (s ~ /usage limit reached · limit resets|continuing automatically at|continuing shortly|your usage limit has reset/ &&
+                s !~ /wrapping up|continuing on|usage credits|lower-priority|lower priority/) w = 1 }
+          exit !w }'
+}
+# limit_shown: the wait below the prompt box (limit_wait), or the last line above it is Claude's notice that a usage limit stopped it ("Usage limit
+# reached · limit resets 5pm", "Claude usage limit reached. Your limit will reset at 5pm", "5-hour limit reached ·
+# resets 3pm", "You've hit your limit · resets 3pm"). A turn cut off by a limit fires no Stop hook and draws no done
+# line, so without this the session reads busy until it resets. Claude also names a limit and its reset while it keeps
+# working ("You've used 90% of your weekly limit", "Now using usage credits · Your limit resets", "Lower-priority mode
+# is back on until your limit resets", "Fable limit reached · continuing on Opus"), so only the stopping wordings count
+# debt: a list of Claude's wordings, read from its binary (2.1.296); upgrade: a hook or status field for a limit stop
+limit_shown() {
+  local p; p=$(pane)
+  # before the interrupt hint: a mode line under the wait may still name it, and approve must not get past the wait
+  limit_wait <<<"$p" && return 0
+  grep -v '^[[:space:]]*$' <<<"$p" | tail -1 | grep -q 'esc to interrupt' && return 1
+  awk '/^────────/ { b[++n] = NR } { l[NR] = $0 }
+    END { if (n < 2) exit 1
+          for (i = b[n-1] - 1; i > 0; i--) {
+            if (l[i] ~ /^[[:space:]]*$/ || l[i] ~ /context used[[:space:]]*$/) continue
+            s = tolower(l[i])
+            if (s ~ /wrapping up|continuing on|usage credits|lower-priority|lower priority/) exit 1
+            exit (s ~ /usage limit reached|[0-9]-hour limit reached|weekly limit reached|you[^ ]*ve hit your (((session|weekly|opus|sonnet) |(monthly |individual |org[^ ]*s (monthly )?|channel[^ ]*s (monthly )?)(spend |usage ))?limit|team[^ ]*s shared budget)/) ? 0 : 1 }
+          exit 1 }' <<<"$p"
+}

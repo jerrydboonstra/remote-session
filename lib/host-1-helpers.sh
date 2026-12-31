@@ -431,30 +431,11 @@ question_on_screen() { pane | pane_footer | grep -qi 'enter to select'; }
 # its hint is "Esc to continue" (or "Esc to close", 2.1.327; lowercase "esc" in 2.1.346), which rc_menu_open reads
 # debt: the footer's placement was read from Claude Code 2.1.317 ("Esc to cancel"), 2.1.327 ("Esc to close") and 2.1.346 (lowercase "esc") screens, tests/fixtures-dialog; upgrade: remote-session-state-redesign
 # tests/live.sh keeps its own copy of the footer words (it can't call dialog_open); tests/unit-dialog-footers.sh fails when they differ
-dialog_open() { pane | pane_footer | grep -qE '[Ee]sc to (cancel|close)' || rc_menu_open; }
+dialog_open() { local p; p=$(pane); { pane_footer <<<"$p" | grep -qE '[Ee]sc to (cancel|close)' && ! limit_wait <<<"$p"; } || rc_menu_open; }
 # idle_or_dialog: the word for a finished turn: idle, or dialog when one is open on top of it
 idle_or_dialog() { if dialog_open; then echo dialog; else echo idle; fi; }
 # at_prompt: a Yes option plus a cancel hint in the pane's footer; quoted hints above the prompt box do not count.
-at_prompt() { local p; p=$(pane); grep -qE '1\. Yes' <<<"$p" && pane_footer <<<"$p" | grep -q '[Ee]sc to cancel'; }
-# limit_shown: the last line above the prompt box is Claude's notice that a usage limit stopped it ("Usage limit
-# reached · limit resets 5pm", "Claude usage limit reached. Your limit will reset at 5pm", "5-hour limit reached ·
-# resets 3pm", "You've hit your limit · resets 3pm"). A turn cut off by a limit fires no Stop hook and draws no done
-# line, so without this the session reads busy until it resets. Claude also names a limit and its reset while it keeps
-# working ("You've used 90% of your weekly limit", "Now using usage credits · Your limit resets", "Lower-priority mode
-# is back on until your limit resets", "Fable limit reached · continuing on Opus"), so only the stopping wordings count
-# debt: a list of Claude's wordings, read from its binary (2.1.296); upgrade: a hook or status field for a limit stop
-limit_shown() {
-  local p; p=$(pane)
-  grep -v '^[[:space:]]*$' <<<"$p" | tail -1 | grep -q 'esc to interrupt' && return 1
-  awk '/^────────/ { b[++n] = NR } { l[NR] = $0 }
-    END { if (n < 2) exit 1
-          for (i = b[n-1] - 1; i > 0; i--) {
-            if (l[i] ~ /^[[:space:]]*$/ || l[i] ~ /context used[[:space:]]*$/) continue
-            s = tolower(l[i])
-            if (s ~ /continuing on|usage credits|lower-priority|lower priority/) exit 1
-            exit (s ~ /usage limit reached|[0-9]-hour limit reached|weekly limit reached|you[^ ]*ve hit your (weekly |session )?limit/) ? 0 : 1 }
-          exit 1 }' <<<"$p"
-}
+at_prompt() { local p; p=$(pane); grep -qE '1\. Yes' <<<"$p" && pane_footer <<<"$p" | grep -q '[Ee]sc to cancel' && ! limit_wait <<<"$p"; }
 # screen_state: the fallback when there's no hook log, and the wait after an interrupt (no hook fires)
 screen_state() { if at_prompt; then echo permission; elif turn_ended "$(last_time)"; then idle_or_dialog; else echo busy; fi; }
 # update_shown: Claude Code's notice that it installed an update the running claude doesn't have yet

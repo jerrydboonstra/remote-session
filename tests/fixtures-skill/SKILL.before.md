@@ -93,10 +93,10 @@ Optional settings, both in `~/.config/remote-session/` (or `$XDG_CONFIG_HOME/rem
 - **`typed` (exit 6) is an idle session whose prompt box holds a draft.** `idle` says `typed` in place of `idle` when the box holds text this launcher did not send (the owner's half-written message; dim suggestions don't count, and neither does Claude's "Press up to edit queued messages" hint, nor an earlier send's own text left by a lost Enter, which the next send clears). A caller treats it as not idle and tries again later, since `send` refuses it. A busy session with a draft still says `busy`. `tests/integration-send-draft.sh` and `tests/live.sh` check it.
 - **`clear <name> --older-than <seconds>` empties a stale draft, and never waits.** remote-session notes, when `idle` or `clear` reads the box, when it first saw this exact draft (a hash and a time in `<name>.draft`, never the text; a changed draft restarts the clock; an empty box deletes the note). `clear` empties a draft first seen at least that many seconds ago and unchanged since, and prints `cleared <n> characters`; a newer one stays: `draft too new (<age>s)`, exit 6, at once, so the caller asks again on its next ring. An empty box prints `nothing to clear`; a session that is busy, in a dialog, at a permission prompt, exited or missing prints `idle`'s word and exits with its code, and gets no keys. A box that still holds text after Ctrl-C fails (exit 5) without saying `cleared`. Only this verb treats a draft as clearable: `send` and `reload` still refuse over one. `capabilities` lists `clear`, so a caller can tell a launcher that lacks it.
 - **`limit` (exit 7) is a session stopped at its usage limit.** A turn cut off by a limit fires no
-  hook and draws no done line, so this one is read from the screen: the last line above the prompt
-  box is one of claude's stop notices (`Usage limit reached · limit resets 5pm`, `5-hour limit
-  reached · resets 3pm`, `You've hit your limit`), with no permission dialog up and no `esc to
-  interrupt`. The notices claude shows while it keeps working (`You've used 90% of your weekly
+  hook and draws no done line, so this one is read from the screen: the wait under the box, or
+  a stop notice just above it (`Usage limit reached · limit resets 5pm`, `5-hour limit
+  reached · resets 3pm`, `You've hit your limit`), with no permission dialog up, and no `esc to
+  interrupt` under a notice. The notices claude shows while it keeps working (`You've used 90% of your weekly
   limit`, `Now using usage credits`, `… continuing on Opus`) don't count. It
   wins over the last event, a `Stop` included. Don't wait on it: it stays `limit` until the reset,
   so tell the owner. `tests/integration-idle-limit.sh` checks it on crafted screens.

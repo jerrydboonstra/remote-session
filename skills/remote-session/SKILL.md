@@ -69,10 +69,10 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
   under the pane's shell (checked in the process table, not read from the screen), and tmux says `missing`. The spinner is never parsed.
 - **`typed` (exit 6) is an idle session whose prompt box holds a draft.** `idle` says `typed` in place of `idle` when the box holds text this launcher did not send (the owner's half-written message; dim suggestions don't count, and neither does Claude's "Press up to edit queued messages" hint, nor an earlier send's own text left by a lost Enter, which the next send clears). A caller treats it as not idle and tries again later, since `send` refuses it. A busy session with a draft still says `busy`. `tests/integration-send-draft.sh` and `tests/live.sh` check it.
 - **`limit` (exit 7) is a session stopped at its usage limit.** A turn cut off by a limit fires no
-  hook and draws no done line, so this one is read from the screen: the last line above the prompt
-  box is one of claude's stop notices (`Usage limit reached · limit resets 5pm`, `5-hour limit
-  reached · resets 3pm`, `You've hit your limit`), with no permission dialog up and no `esc to
-  interrupt`. The notices claude shows while it keeps working (`You've used 90% of your weekly
+  hook and draws no done line, so this one is read from the screen: the wait under the box, or
+  a stop notice just above it (`Usage limit reached · limit resets 5pm`, `5-hour limit
+  reached · resets 3pm`, `You've hit your limit`), with no permission dialog up, and no `esc to
+  interrupt` under a notice. The notices claude shows while it keeps working (`You've used 90% of your weekly
   limit`, `Now using usage credits`, `… continuing on Opus`) don't count. It
   wins over the last event, a `Stop` included. Don't wait on it: it stays `limit` until the reset,
   so tell the owner. `tests/integration-idle-limit.sh` checks it on crafted screens.

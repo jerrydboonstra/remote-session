@@ -10,6 +10,7 @@ set -uo pipefail
 command -v tmux >/dev/null 2>&1 || { echo "needs tmux, the throwaway server this test runs claude in (apt install tmux, or brew install tmux)"; exit 2; }
 here=$(cd "$(dirname "$0")/.." && pwd)/bin
 rs_tmpdir tmux
+unset CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR
 unset TMUX REMOTE_SESSION_MODEL; export HOME=$t/home PATH=$t/bin:$PATH REMOTE_SESSION_HOST=fake-host
 mkdir -p "$HOME/runs" "$HOME/.local/state/remote-session" "$t/bin" "$t/login-bin"
 # the fake claude is on a login shell's PATH only, as Setup promises, so a call that skips the login shell finds none
@@ -42,10 +43,31 @@ args() { tr '\n' ' ' < "$t/args"; }
 
 echo "== start --advisor passes it to claude"
 out=$(rs start adv run --mode default --no-remote-control --model sonnet --advisor opus); rc=$?
-[ "$rc" = 0 ] && grep -q '(sonnet, advisor opus, .*manual mode on)' <<<"$out" && ok "it starts, and names the advisor" || bad "start: exit $rc: $out"
+if [ "$rc" = 0 ] && grep -q '(sonnet, advisor opus requested, .*manual mode on)' <<<"$out"; then ok "it starts, and names the advisor"; else bad "start: exit $rc: $out"; fi
 grep -A1 -x -- '--advisor' "$t/args" | tail -1 | grep -qx opus && grep -A1 -x -- '--model' "$t/args" | tail -1 | grep -qx sonnet \
   && ok "claude was given --advisor opus beside --model sonnet" || bad "args: $(args)"
 rs stop adv >/dev/null; rm -f "$t/args"
+
+echo "== the advisor's end date (January 5, 2027): a warning on stderr unless the session's own shell sets the variable to 1"
+warn='turns the advisor off on January 5, 2027 UTC'
+start_split() { "$here/remote-session" start "$1" run --mode default --no-remote-control "${@:2}" >"$t/out" 2>"$t/err"; }
+start_split warned --advisor opus; rc=$?
+if [ "$rc" = 0 ] && [ "$(grep -c "$warn" "$t/err")" = 1 ] && ! grep -q "$warn" "$t/out" \
+  && grep -q 'January 20.*CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1.*2\.1\.353.*--model' "$t/err"; then ok "one warning line on stderr, with the dates, the variable and --model"
+else bad "warning: exit $rc: out: $(cat "$t/out"); err: $(cat "$t/err")"; fi
+rs stop warned >/dev/null
+CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1 start_split callerenv --advisor opus; rc=$?
+if [ "$rc" = 0 ] && grep -q "$warn" "$t/err"; then ok "the caller's own variable doesn't count: the session never gets it"
+else bad "caller's variable: exit $rc: $(cat "$t/err")"; fi
+rs stop callerenv >/dev/null
+cp "$HOME/.bash_profile" "$t/profile.bak"
+# a login file that prints something, as some do, must not hide the value
+echo 'echo hello; export CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1' >> "$HOME/.bash_profile"
+start_split kept --advisor opus; rc=$?
+if [ "$rc" = 0 ] && grep -q 'advisor opus requested' "$t/out" && ! grep -q "$warn" "$t/out" "$t/err"; then ok "with the variable 1 in the session's login shell, no warning"
+else bad "kept: exit $rc: out: $(cat "$t/out"); err: $(cat "$t/err")"; fi
+rs stop kept >/dev/null
+cp "$t/profile.bak" "$HOME/.bash_profile"; rm -f "$t/args"
 
 echo "== start without --advisor passes none"
 out=$(rs start noadv run --mode default --no-remote-control); rc=$?

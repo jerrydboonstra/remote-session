@@ -316,7 +316,11 @@ PY
       fi
     fi
   fi
-  say "started $1 in $d (${model:-default model}${advisor:+, advisor $advisor}, ${ml:-mode not read})"
+  # the pane scrubs CLAUDE_* and runs a login shell: drop ours, ask one, which may print too
+  if [ -n "$advisor" ] && ! env -u CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR bash -lc env 2>/dev/null </dev/null | grep -qx CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1; then
+    echo "warning: Claude Code turns the advisor off on January 5, 2027 UTC (January 20 for some organizations); to keep it, set CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1 on this host with Claude Code 2.1.353 or later, or start with one strong model by --model instead" >&2
+  fi
+  say "started $1 in $d (${model:-default model}${advisor:+, advisor $advisor requested}, ${ml:-mode not read})"
   [ -z "$udirs" ] || while IFS= read -r pd; do say "  plugin-dir: $pd"; done <<<"$udirs"
   [ -z "$dropped" ] || while IFS= read -r pd; do say "  plugin-dir dropped: $pd ($dwhy)"; done <<<"$dropped"
   if [ "$rc" = on ]; then

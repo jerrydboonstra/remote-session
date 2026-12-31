@@ -82,8 +82,8 @@ codex_launch() {
   CODEX_ARGS=(--no-daemon -C "$d")
   case $mode in
     auto) CODEX_ARGS+=(--approve-for-me) ;;
-    default) CODEX_ARGS+=(-s workspace-write -a on-request) ;;
-    plan) CODEX_ARGS+=(-s read-only -a on-request) ;;
+    default) CODEX_ARGS+=(-s workspace-write -a on-request -c 'approvals_reviewer="user"') ;;
+    plan) CODEX_ARGS+=(-s read-only -a on-request -c 'approvals_reviewer="user"') ;;
     *) fail "--mode for Codex is auto, default or plan" ;;
   esac
   [ -z "$model" ] || CODEX_ARGS+=(-m "$model")
