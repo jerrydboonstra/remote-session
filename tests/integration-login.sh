@@ -10,6 +10,9 @@ command -v tmux >/dev/null 2>&1 || { echo "needs tmux, the throwaway server this
 here=$(cd "$(dirname "$0")/.." && pwd); fx=$here/tests/fixtures-login
 rs_tmpdir tmux
 unset TMUX REMOTE_SESSION_MODEL; real_tmux=$(command -v tmux); export REAL_TMUX=$real_tmux; export HOME=$t/home PATH=$t/bin:$PATH REMOTE_SESSION_HOST=local RS_LOGIN_WAIT=8 T=$t FX=$fx
+# Only this run's home and temp folder can hold files written by login. The stub's $t/got stays outside both.
+export TMPDIR="$t/tmp"
+mkdir -p "$TMPDIR" || exit 2
 mkdir -p "$HOME/runs" "$HOME/.local/state/remote-session" "$t/bin"
 echo "export PATH=$t/bin:\$PATH" > "$HOME/.bash_profile"
 # a tmux that logs every argument list it is given before it runs the real one: the line must be in none of them
@@ -72,7 +75,12 @@ kill "$sampler" 2>/dev/null; wait "$sampler" 2>/dev/null
 ! grep -rqF "$CODE" "$HOME/.local" 2>/dev/null && ok "no file under the state folder holds it" || bad "a state file holds the line: $(grep -rlF "$CODE" "$HOME/.local")"
 up c1 && [ "$(tmux -u capture-pane -p -S - -t =rs-login-c1: | grep -c "$CODE")" = 0 ] && ok "the pane's screen and history hold no copy" || bad "the pane holds the line"
 ! grep -qF "$CODE" "$t/tmux-argv" && ok "no tmux command was given the line as an argument" || bad "tmux was given the line: $(grep -F "$CODE" "$t/tmux-argv" | head -1 | cut -c1-80)"
-! grep -rlF "$CODE" "$t/home" "${TMPDIR:-/nonexistent}" 2>/dev/null | grep -v "^$t/got$" | grep -q . && ok "no file under the home or temp folder holds it" || bad "a file holds the line"
+grep -rlF "$CODE" "$t/home" "$t/tmp" >/dev/null
+case $? in
+  0) bad "a file holds the line" ;;
+  1) ok "no file under the home or temp folder holds it" ;;
+  *) bad "could not search the home and temp folders" ;;
+esac
 [ "$(tmux -u list-buffers 2>/dev/null | wc -l | tr -d ' ')" = 0 ] && ok "no tmux buffer is left" || bad "tmux buffers: $(tmux -u list-buffers)"
 rs login nope --paste <<<"$CODE"
 [ "$rc" = 5 ] && grep -q 'is not running' <<<"$out" && ok "paste to no pane is refused" || bad "paste, no pane: exit $rc: $out"

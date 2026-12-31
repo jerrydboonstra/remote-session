@@ -397,15 +397,22 @@ HOOK
   echo "{\"editorMode\":\"normal\",\"promptSuggestionEnabled\":false,\"hooks\":{$hooks}}" > "$STATE/reply-hooks.json.$$"
   mv -f "$STATE/reply-hooks.json.$$" "$STATE/reply-hooks.json"
 }
-# idle_check: what idle says, drafts included: sets w (the word and its source) and st (the word). typed: idle, but the prompt box holds
-# text this launcher didn't send (the owner's draft), so a paste would join it. An earlier send's own text, left by a lost Enter, is
-# not a draft: the next send clears it
-idle_check() {
-  local pend box SQ
+# state_q: sets w (the word and its source) and st (the word), as state_why says them, with `question` where Claude asked something
+# with AskUserQuestion and its dialog is up. idle_check, approve and deny read it; it changes no draft record. state() and state_why
+# keep their own words
+state_q() {
+  local SQ
   # state_why runs in a subshell, so its SQ comes back on a last line of its own
   w=$(state_why; echo "SQ=$SQ"); SQ=${w##*$'\n'SQ=}; w=${w%$'\n'SQ=*}; st=${w%% *}
   # a question asked with AskUserQuestion, its dialog up: busy, or permission where the events read its first option as one
   if [ "$SQ" = question ] && { [ "$st" = busy ] || [ "$st" = permission ]; } && dialog_open; then st=question; fi
+}
+# idle_check: what idle says, drafts included: sets w (the word and its source) and st (the word). typed: idle, but the prompt box holds
+# text this launcher didn't send (the owner's draft), so a paste would join it. An earlier send's own text, left by a lost Enter, is
+# not a draft: the next send clears it
+idle_check() {
+  local pend box
+  state_q
   if [ "$st" = idle ] && [ -n "$(draft_text)" ]; then
     pend=$STATE/${S#rs-}.pending
     [ -f "$pend" ] && { box=$(draft_text | tr -d '[:space:]'); [ "$box" = "$(tr -d '[:space:]' < "$pend")" ] || [[ $box == "[Pastedtext"* ]]; } || st=typed

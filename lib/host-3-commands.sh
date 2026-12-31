@@ -357,6 +357,7 @@ send)
 idle)
   # idle <name> [why]: with why, a second line names the source of the word and what the status file was
   sess "$1"; no_cloud "$1" watch; idle_check "$1"
+  if [ "$st" = missing ]; then explain_missing "$1"; fi
   echo "$st"; [ "${2:-}" != why ] || { w=${w#* }; echo "source: ${w%% *}, ${w#* }"; }
   exit "$(code "$st")" ;;
 reply)
@@ -410,7 +411,10 @@ rc)
 approve)
   sess "$1"; no_cloud "$1" approve; expect=$2
   ! claude_suspended || fail "$(suspended_why "$1")"
-  [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
+  state_q
+  [ "$st" != question ] || fail "$(question_why "$1")"
+  [ "$st" = permission ] || fail "$1 is not at a permission prompt"
+  question_on_screen && fail "$(question_why "$1")"
   # dlg_read, dlg_asks, squeeze: lib/host-2-screen.sh
   dlg=$(dlg_read)
   on_yes=${dlg%%$'\n'*}; dlg=${dlg#"$on_yes"}; dlg=${dlg#$'\n'}
@@ -437,10 +441,14 @@ $dlg"; fi
 deny)
   sess "$1"; no_cloud "$1" answer
   ! claude_suspended || fail "$(suspended_why "$1")"
-  [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
+  state_q
+  [ "$st" != question ] || fail "$(question_why "$1")"
+  [ "$st" = permission ] || fail "$1 is not at a permission prompt"
+  question_on_screen && fail "$(question_why "$1")"
   deny_prompt ;;
 screen)
-  sess "$1"; no_cloud "$1" read; tm has-session -t "=$S" 2>/dev/null || fail "$1 is missing"
+  sess "$1"; no_cloud "$1" read
+  tm has-session -t "=$S" 2>/dev/null || { explain_missing "$1"; fail "$1 is missing"; }
   GHOST=${3:+1} nodim -J -S "-$2" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' ;;
 workspace)
   # workspace <name> <main>: where start --workspace provider-worktree would put <name>'s worktree; makes nothing
@@ -508,12 +516,12 @@ stop)
   fi
   # no events file: remote-session didn't start it, so a session of that name is someone else's, left alone
   [ -f "$EV" ] || { tm has-session -t "=$S" 2>/dev/null && fail "$S wasn't started by remote-session (it has no events file), so it's left alone"
-    say "$1 was not running"; exit 0; }
+    explain_missing "$1"; say "$1 was not running"; exit 0; }
   rm -f "$STATE/$1.pending" "$STATE/$1.drop-enter" "$STATE/$1.draft" "$STATE/$1.rc"
   reply_forget "$EV"
   rm -f "$STATE/$1.status" "$STATE/$1.status.tmp"   # also for a session already gone, which returns below
   st=$(state)
-  [ "$st" = missing ] && { rm -f "$STATE/$1.plain"; say "$1 was not running"; exit 0; }   # a stopped session's marker goes, so a later session of that name is nobody's but its owner's
+  [ "$st" = missing ] && { explain_missing "$1"; rm -f "$STATE/$1.plain"; say "$1 was not running"; exit 0; }   # a stopped session's marker goes, so a later session of that name is nobody's but its owner's
   [ "$st" = exited ] || end_claude
   how=$([ "$(state)" = exited ] && echo "claude exited" || echo "claude didn't exit; killed")
   # a kill keeps the last screen beside the events, so the reason can still be read

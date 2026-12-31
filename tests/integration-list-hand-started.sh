@@ -86,14 +86,60 @@ rs list
 [ "$(grep -c '^tnmtmux ' <<<"$out")" = 1 ] && ok "one line for tnmtmux, not hand-started" || bad "the --tmux-name session got a second line: $out"
 stopped tnmtmux
 
-echo "== 6: stop and send answer as before for a hand-started session, which keeps running"
-rs stop own
-[ "$rc" = 0 ] && [ "$out" = 'own was not running' ] && ok "stop: own was not running, exit 0" || bad "stop: $rc: $out"
-rs send own hello
-[ "$rc" != 0 ] && ok "send refuses ($rc)" || bad "send did not refuse: $out"
+check_missing() {
+  local label=$1 want=$2 stdout=$3 stderr=$4
+  shift 4
+  "$root/bin/remote-session" "$@" > "$t/out" 2> "$t/err"; rc=$?
+  printf '%s' "$stdout" > "$t/expected-out"
+  printf '%s' "$stderr" > "$t/expected-err"
+  if [ "$rc" = "$want" ] && cmp -s "$t/expected-out" "$t/out" && cmp -s "$t/expected-err" "$t/err"; then
+    ok "$label: exit $want and exact stdout and stderr"
+  else
+    bad "$label: exit $rc, stdout: $(cat "$t/out"), stderr: $(cat "$t/err")"
+  fi
+}
+echo "== the tmux name of a session started by remote-session gets no explanation"
+check_missing "idle rs-marked" 4 $'missing\n' "" idle rs-marked
+check_missing "screen rs-marked" 5 "" $'remote-session: rs-marked is missing\n' screen rs-marked
+check_missing "send rs-marked" 5 "" $'remote-session: rs-marked is missing\n' send rs-marked hello
+check_missing "stop rs-marked" 0 $'rs-marked was not running\n' "" stop rs-marked
+tmux -u has-session -t '=rs-marked' 2>/dev/null && ok "rs-marked is still running" || bad "rs-marked was ended"
+
+echo "== 6: screen, send and stop explain the miss and leave the hand-started pane alone"
+explanation="remote-session: no session rs-own; a tmux session named own runs on tmux's default server, but remote-session didn't start it, so it is left alone"
+tmux -u capture-pane -p -t '=own:' > "$t/before" || exit 2
+for command in screen send; do
+  args=("$command" own)
+  if [ "$command" = send ]; then args+=(hello); fi
+  check_missing "$command own" 5 "" "$explanation"$'\nremote-session: own is missing\n' "${args[@]}"
+done
+check_missing "stop without events" 0 $'own was not running\n' "$explanation"$'\n' stop own
+: > "$state/own.events" || exit 2
+check_missing "stop with old events" 0 $'own was not running\n' "$explanation"$'\n' stop own
+tmux -u capture-pane -p -t '=own:' > "$t/after" || exit 2
+if cmp -s "$t/before" "$t/after"; then
+  ok "the hand-started pane is unchanged"
+else
+  bad "the hand-started pane changed"
+fi
 tmux -u has-session -t '=own' 2>/dev/null && ok "own is still running" || bad "own was ended"
 rs list
 grep -qxF 'own hand-started claude' <<<"$out" && ok "list never adopted it" || bad "own after stop and send: $out"
+
+echo "== a missing name or a prefix alone earns no explanation"
+tmux -u new-session -d -s near-extra 'sleep 600' || exit 2
+for name in absent near; do
+  check_missing "screen $name" 5 "" "remote-session: $name is missing"$'\n' screen "$name"
+  check_missing "send $name" 5 "" "remote-session: $name is missing"$'\n' send "$name" hello
+  check_missing "stop $name" 0 "$name was not running"$'\n' "" stop "$name"
+done
+tmux -u kill-session -t =near-extra || exit 2
+tmux -u new-session -d -s rs-gone 'sleep 600' || exit 2
+check_missing "idle rs-gone" 4 $'missing\n' \
+  "remote-session: no session rs-rs-gone; a tmux session named rs-gone runs on tmux's default server, but remote-session didn't start it, so it is left alone"$'\n' idle rs-gone
+check_missing "idle exited" 3 $'exited\n' "" idle gone
+check_missing "send exited" 5 "" $'remote-session: gone is exited\n' send gone hello
+tmux -u kill-session -t =rs-gone || exit 2
 
 echo "== a process list that can't be read: no line, a warning, the exit code as before"
 stopped marked

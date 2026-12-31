@@ -494,7 +494,9 @@ send_into() {
   type_lock send || busy_typing
   ! claude_suspended || fail "$(suspended_why "$1")"
   st=$(state)
-  case $st in missing|exited) fail "$1 is $st" ;;
+  case $st in
+    missing) explain_missing "$1"; fail "$1 is missing" ;;
+    exited) fail "$1 is exited" ;;
     permission) fail "$1 is at a permission prompt, where a paste and Enter would answer it; read it with screen, then approve or deny" ;;
   esac
   # exit 9, not fail's 5: a caller tells a dialog (read it, or stop) from a refusal it cannot act on

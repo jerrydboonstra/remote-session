@@ -9,7 +9,7 @@ set -uo pipefail
 command -v tmux >/dev/null 2>&1 || { echo "needs tmux, the throwaway server this test runs claude in"; exit 2; }
 here=$(cd "$(dirname "$0")/.." && pwd)/bin
 t=$(cd "$(mktemp -d)" && pwd -P)
-trap 'rs_tmux_end default alt third; rm -rf "$t"' EXIT
+trap 'rs_tmux_end default alt third extra; rm -rf "$t"' EXIT
 unset TMUX REMOTE_SESSION_MODEL REMOTE_SESSION_TMUX_SOCKET XDG_CONFIG_HOME
 rs_tmux_dir; export HOME=$t/home PATH=$t/bin:$PATH REMOTE_SESSION_HOST=local REMOTE_SESSION_RUNS=$t/work
 cfg=$HOME/.config/remote-session
@@ -51,6 +51,61 @@ on() { tmux ${1:+-L "$1"} has-session -t "=$2" 2>/dev/null; }
 start_on() { local s=$1 n=$2; shift 2; out=$(REMOTE_SESSION_TMUX_SOCKET=$s "$here/remote-session" start "$n" sub --mode default --no-remote-control "$@" 2>&1); rc=$?; }
 also() { printf '%s\n' "$@" > "$cfg/tmux-socket-also"; }
 
+echo "== idle distinguishes a hand-started session from a missing name"
+check_idle_missing() {
+  local name=$1 label=$2
+  out=$("$here/remote-session" idle "$name" 2>"$t/err"); rc=$?
+  printf '%s\n' "remote-session: no session rs-$name; a tmux session named $name runs on $label, but remote-session didn't start it, so it is left alone" > "$t/expected"
+  if [ "$rc" = 4 ] && [ "$out" = missing ] && cmp -s "$t/expected" "$t/err"; then
+    ok "idle $name: missing and one explanation naming $label"
+  else
+    bad "idle $name: exit $rc, stdout: $out, stderr: $(cat "$t/err")"
+  fi
+}
+tmux new-session -d -s fallback 'sleep 600' || exit 2
+REMOTE_SESSION_TMUX_SOCKET=unavailable check_idle_missing fallback "tmux's default server"
+tmux kill-session -t =fallback || exit 2
+also extra alt
+tmux -L extra new-session -d -s review 'sleep 600' || exit 2
+tmux -L extra new-session -d -s near-extra 'sleep 600' || exit 2
+printf '%s\n' "remote-session: no session rs-review; a tmux session named review runs on socket extra, but remote-session didn't start it, so it is left alone" > "$t/expected"
+for flag in "" --why; do
+  out=$("$here/remote-session" idle review ${flag:+"$flag"} 2>"$t/err"); rc=$?
+  expected=missing
+  if [ -n "$flag" ]; then expected=$'missing\nsource: screen, no status file'; fi
+  if [ "$rc" = 4 ] && [ "$out" = "$expected" ]; then
+    ok "idle review $flag: stdout and exit 4"
+  else
+    bad "idle review $flag: exit $rc, stdout: $out"
+  fi
+  if cmp -s "$t/expected" "$t/err"; then
+    ok "idle review $flag: one explanation on stderr, naming extra"
+  else
+    bad "idle review $flag: expected the explanation on stderr, got: $(cat "$t/err")"
+  fi
+done
+for name in absent near; do
+  out=$("$here/remote-session" idle "$name" 2>"$t/err"); rc=$?
+  if [ "$rc" = 4 ] && [ "$out" = missing ] && [ ! -s "$t/err" ]; then
+    ok "idle $name: missing without an explanation"
+  else
+    bad "idle $name: exit $rc, stdout: $out, stderr: $(cat "$t/err")"
+  fi
+done
+tmux -L alt new-session -d -s review 'sleep 600' || exit 2
+check_idle_missing review "socket extra"
+tmux -L alt new-session -d -s rs-review 'sleep 600' || exit 2
+out=$("$here/remote-session" idle review 2>"$t/err"); rc=$?
+if [ "$rc" = 4 ] && [ "$out" = missing ] && [ ! -s "$t/err" ]; then
+  ok "a later server has rs-review: no claim that it is absent"
+else
+  bad "later rs-review: exit $rc, stdout: $out, stderr: $(cat "$t/err")"
+fi
+tmux -L alt kill-session -t =rs-review || exit 2
+also unavailable extra
+check_idle_missing review "socket extra"
+rm -f "$cfg/tmux-socket-also"
+
 echo "== without the file, a session on another server is missing, as before"
 start_on alt a
 [ "$rc" = 0 ] && on alt rs-a && ok "a session on the server alt" || bad "start on alt: exit $rc: $out"
@@ -74,6 +129,14 @@ rs send a hello-1
 rs reload a
 [ "$rc" = 0 ] && [ "$out" = "a: reloaded" ] && ok "reload reaches it" || bad "reload: exit $rc: $out"
 start_on "" b
+tmux -L alt new-session -d -s b 'sleep 600' || exit 2
+rs idle b
+if [ "$rc" = 0 ] && [ "$out" = idle ]; then
+  ok "idle b: rs-b takes precedence over b on alt"
+else
+  bad "idle b: exit $rc: $out"
+fi
+tmux -L alt kill-session -t =b || exit 2
 rs list
 [ "$rc" = 0 ] && grep -qx 'a idle (alt socket)' <<<"$out" && grep -qx 'b idle (default socket)' <<<"$out" && ok "list shows each session's socket" || bad "list: exit $rc: $out"
 rs start a sub --mode default --no-remote-control
@@ -87,6 +150,27 @@ rs idle plain-c
 [ "$rc" = 0 ] && [ "$out" = idle ] && ok "idle finds it by its tmux name" || bad "idle plain-c: exit $rc: $out"
 rs stop plain-c
 [ "$rc" = 0 ] && ! on alt plain-c && ok "stop ends it" || bad "stop plain-c: exit $rc: $out"
+
+echo "== a matching marker on the extra server, without an events file"
+start_on alt marked --tmux-name plain-marked
+if [ "$rc" != 0 ] || [ ! -s "$HOME/.local/state/remote-session/plain-marked.plain" ]; then
+  echo "could not set up plain-marked: $out" >&2
+  exit 2
+fi
+rm -f "$HOME/.local/state/remote-session/plain-marked.events" || exit 2
+out=$("$here/remote-session" idle plain-marked 2>"$t/err"); rc=$?
+if [ "$rc" = 4 ] && [ "$out" = missing ] && [ ! -s "$t/err" ]; then
+  ok "idle: a matching marker rules out a hand-started session"
+else
+  bad "idle plain-marked: exit $rc, stdout: $out, stderr: $(cat "$t/err")"
+fi
+out=$("$here/remote-session" stop plain-marked 2>"$t/err"); rc=$?
+if [ "$rc" = 0 ] && [ "$out" = "plain-marked was not running" ] && [ ! -s "$t/err" ] && on alt plain-marked; then
+  ok "stop: a matching marker rules out a hand-started session"
+else
+  bad "stop plain-marked: exit $rc, stdout: $out, stderr: $(cat "$t/err")"
+fi
+tmux -L alt kill-session -t =plain-marked || exit 2
 
 echo "== a session someone made by hand on the also-socket is left alone"
 : > "$HOME/.local/state/remote-session/hand.events"

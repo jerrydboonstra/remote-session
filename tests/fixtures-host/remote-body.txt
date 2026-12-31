@@ -397,15 +397,22 @@ HOOK
   echo "{\"editorMode\":\"normal\",\"promptSuggestionEnabled\":false,\"hooks\":{$hooks}}" > "$STATE/reply-hooks.json.$$"
   mv -f "$STATE/reply-hooks.json.$$" "$STATE/reply-hooks.json"
 }
-# idle_check: what idle says, drafts included: sets w (the word and its source) and st (the word). typed: idle, but the prompt box holds
-# text this launcher didn't send (the owner's draft), so a paste would join it. An earlier send's own text, left by a lost Enter, is
-# not a draft: the next send clears it
-idle_check() {
-  local pend box SQ
+# state_q: sets w (the word and its source) and st (the word), as state_why says them, with `question` where Claude asked something
+# with AskUserQuestion and its dialog is up. idle_check, approve and deny read it; it changes no draft record. state() and state_why
+# keep their own words
+state_q() {
+  local SQ
   # state_why runs in a subshell, so its SQ comes back on a last line of its own
   w=$(state_why; echo "SQ=$SQ"); SQ=${w##*$'\n'SQ=}; w=${w%$'\n'SQ=*}; st=${w%% *}
   # a question asked with AskUserQuestion, its dialog up: busy, or permission where the events read its first option as one
   if [ "$SQ" = question ] && { [ "$st" = busy ] || [ "$st" = permission ]; } && dialog_open; then st=question; fi
+}
+# idle_check: what idle says, drafts included: sets w (the word and its source) and st (the word). typed: idle, but the prompt box holds
+# text this launcher didn't send (the owner's draft), so a paste would join it. An earlier send's own text, left by a lost Enter, is
+# not a draft: the next send clears it
+idle_check() {
+  local pend box
+  state_q
   if [ "$st" = idle ] && [ -n "$(draft_text)" ]; then
     pend=$STATE/${S#rs-}.pending
     [ -f "$pend" ] && { box=$(draft_text | tr -d '[:space:]'); [ "$box" = "$(tr -d '[:space:]' < "$pend")" ] || [[ $box == "[Pastedtext"* ]]; } || st=typed
@@ -541,6 +548,32 @@ panes_of() {
   case $1 in
     "") tmux -u list-panes -a -F "$f" ;; -) env -u TMUX tmux -u list-panes -a -F "$f" ;; *) tmux -u -L "$1" list-panes -a -F "$f" ;;
   esac 2>/dev/null
+}
+# explain_missing <name>: remember the first exact name, but check every readable server for an rs- session or a valid marker.
+# An extra server can hold a --tmux-name session even when its events file is gone. Never act on a pane here.
+explain_missing() {
+  local name=$1 marker="" srv match first=""
+  if [ -f "$STATE/$name.plain" ]; then
+    IFS= read -r marker < "$STATE/$name.plain" || true
+  fi
+  while IFS= read -r srv; do
+    match=$(panes_of "$srv" | awk -F'\t' -v name="$name" -v marker="$marker" '
+      $1 == "rs-" name { ours = 1 }
+      ("x" $1) == ("x" name) {
+        found = 1
+        if ((marker != "" && $2 == marker) || index($4, "unset $(env | awk")) ours = 1
+      }
+      END { if (ours) print "ours"; else if (found) print "found" }
+    ') || continue
+    if [ "$match" = ours ]; then return 0; fi
+    if [ "$match" = found ] && [ -z "$first" ]; then
+      case $srv in ""|-) first="tmux's default server" ;; *) first="socket $srv" ;; esac
+    fi
+  done < <(servers)
+  if [ -n "$first" ]; then
+    echo "remote-session: no session rs-$name; a tmux session named $name runs on $first, but remote-session didn't start it, so it is left alone" >&2
+  fi
+  return 0
 }
 # on_server <server> <tmux session> <marker>: that server's socket path when it runs the session as one remote-session started:
 # the pane's start command carries scrub, or, for a --tmux-name session, the marker names its id and creation time
@@ -846,6 +879,11 @@ pane_footer() {
     t ~ /^\001/ { gsub(/^[\001 \t]+|[\001 \t]+$/, "", t); if (!index(t, "\001")) t = "" }
     t != "" { l = $0 } END { print l }'
 }
+# question_on_screen: the pane's footer holds "Enter to select" (any letter case), which every captured AskUserQuestion dialog has and
+# no captured permission prompt does (tests/fixtures-dialog). approve and deny read it for what the status file misses: no usable
+# file, a question drawn over a background agent's pending prompt, another tool's name written over the question's.
+# debt: if a later Claude Code drops those words this refuses nothing new; the status file's check stands
+question_on_screen() { pane | pane_footer | grep -qi 'enter to select'; }
 # dialog_open: any dialog (/help, a menu, a permission prompt) that Escape would close. A dialog replaces the prompt box,
 # so its hint, "Esc to cancel" or "Esc to close" (lowercase "esc" in 2.1.346), is the pane's footer (pane_footer: without it, the dialog's own lines between the last two
 # borders read as a draft); the same words quoted in the transcript above the prompt box are not a dialog. /remote-control's menu is one too:
@@ -927,6 +965,8 @@ claude_suspended() {
 }
 # suspended_why <name>: the refusal send, approve, deny and a paste give a suspended claude
 suspended_why() { echo "$1 is suspended (Ctrl-Z in its window); run fg there, then send again"; }
+# question_why <name>: the refusal approve and deny give a session that asked a question (AskUserQuestion): Enter or Escape would answer it
+question_why() { echo "$1 is asking a question, not a permission prompt; no key sent. Read it with screen and answer it in the session"; }
 # pane_has_claude <pid>: that pid is a claude process, and it is the pane's own program or runs under it
 pane_has_claude() {
   local p=$1 top i
@@ -2908,7 +2948,9 @@ send_into() {
   type_lock send || busy_typing
   ! claude_suspended || fail "$(suspended_why "$1")"
   st=$(state)
-  case $st in missing|exited) fail "$1 is $st" ;;
+  case $st in
+    missing) explain_missing "$1"; fail "$1 is missing" ;;
+    exited) fail "$1 is exited" ;;
     permission) fail "$1 is at a permission prompt, where a paste and Enter would answer it; read it with screen, then approve or deny" ;;
   esac
   # exit 9, not fail's 5: a caller tells a dialog (read it, or stop) from a refusal it cannot act on
@@ -3343,6 +3385,7 @@ send)
 idle)
   # idle <name> [why]: with why, a second line names the source of the word and what the status file was
   sess "$1"; no_cloud "$1" watch; idle_check "$1"
+  if [ "$st" = missing ]; then explain_missing "$1"; fi
   echo "$st"; [ "${2:-}" != why ] || { w=${w#* }; echo "source: ${w%% *}, ${w#* }"; }
   exit "$(code "$st")" ;;
 reply)
@@ -3396,7 +3439,10 @@ rc)
 approve)
   sess "$1"; no_cloud "$1" approve; expect=$2
   ! claude_suspended || fail "$(suspended_why "$1")"
-  [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
+  state_q
+  [ "$st" != question ] || fail "$(question_why "$1")"
+  [ "$st" = permission ] || fail "$1 is not at a permission prompt"
+  question_on_screen && fail "$(question_why "$1")"
   # dlg_read, dlg_asks, squeeze: lib/host-2-screen.sh
   dlg=$(dlg_read)
   on_yes=${dlg%%$'\n'*}; dlg=${dlg#"$on_yes"}; dlg=${dlg#$'\n'}
@@ -3423,10 +3469,14 @@ $dlg"; fi
 deny)
   sess "$1"; no_cloud "$1" answer
   ! claude_suspended || fail "$(suspended_why "$1")"
-  [ "$(state)" = permission ] || fail "$1 is not at a permission prompt"
+  state_q
+  [ "$st" != question ] || fail "$(question_why "$1")"
+  [ "$st" = permission ] || fail "$1 is not at a permission prompt"
+  question_on_screen && fail "$(question_why "$1")"
   deny_prompt ;;
 screen)
-  sess "$1"; no_cloud "$1" read; tm has-session -t "=$S" 2>/dev/null || fail "$1 is missing"
+  sess "$1"; no_cloud "$1" read
+  tm has-session -t "=$S" 2>/dev/null || { explain_missing "$1"; fail "$1 is missing"; }
   GHOST=${3:+1} nodim -J -S "-$2" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' ;;
 workspace)
   # workspace <name> <main>: where start --workspace provider-worktree would put <name>'s worktree; makes nothing
@@ -3494,12 +3544,12 @@ stop)
   fi
   # no events file: remote-session didn't start it, so a session of that name is someone else's, left alone
   [ -f "$EV" ] || { tm has-session -t "=$S" 2>/dev/null && fail "$S wasn't started by remote-session (it has no events file), so it's left alone"
-    say "$1 was not running"; exit 0; }
+    explain_missing "$1"; say "$1 was not running"; exit 0; }
   rm -f "$STATE/$1.pending" "$STATE/$1.drop-enter" "$STATE/$1.draft" "$STATE/$1.rc"
   reply_forget "$EV"
   rm -f "$STATE/$1.status" "$STATE/$1.status.tmp"   # also for a session already gone, which returns below
   st=$(state)
-  [ "$st" = missing ] && { rm -f "$STATE/$1.plain"; say "$1 was not running"; exit 0; }   # a stopped session's marker goes, so a later session of that name is nobody's but its owner's
+  [ "$st" = missing ] && { explain_missing "$1"; rm -f "$STATE/$1.plain"; say "$1 was not running"; exit 0; }   # a stopped session's marker goes, so a later session of that name is nobody's but its owner's
   [ "$st" = exited ] || end_claude
   how=$([ "$(state)" = exited ] && echo "claude exited" || echo "claude didn't exit; killed")
   # a kill keeps the last screen beside the events, so the reason can still be read

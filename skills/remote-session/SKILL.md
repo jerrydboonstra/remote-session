@@ -5,19 +5,19 @@ description: "Start, message, watch, read and stop an interactive Claude Code se
 
 # remote-session
 
-Entry: `${CLAUDE_PLUGIN_ROOT}/bin/remote-session`, on PATH while enabled. For Codex starts, screen-based `idle` and command limits, read `sections/start-options.md`.
+`${CLAUDE_PLUGIN_ROOT}/bin/remote-session` (on PATH if enabled). Codex starts, screen `idle`, command limits: `sections/start-options.md`.
 
 ```
 remote-session preflight [--cli claude|codex] [--model M] [--home DIR]
-remote-session usage [--json]       the plan's 5-hour and weekly use a session there last recorded (sections/session-details.md); exit 5: none yet
-remote-session login <name> claude|codex   sign a provider in on the host; then --paste (Claude only, the code on stdin) and --check
+remote-session usage [--json]   last 5-hour and weekly plan use a session recorded there (sections/session-details.md); exit 5: none
+remote-session login <name> claude|codex   sign in on host; then --paste (Claude only, code on stdin) and --check
 remote-session start <name> <dir> --mode P|--permission-mode P [--model M] [--advisor M] [--allow RULE]... [--settings FILE|JSON] [--agent NAME] [--title T] [--tmux-name N] [--session-name T] [--resume ID] [--remote-control] [--workspace provider-worktree] [<prompt> | -]
   [--plugin-dir PATH]... [--secret SCOPE]... [--cli claude|codex] [--effort E] [--add-dir PATH]... [--network] [--no-tools]
 remote-session send <name> <text> | -
 remote-session idle <name> [--why]  idle|busy|permission|exited|missing|typed|limit|dialog|question, exit 0|1|2|3|4|6|7|9
 remote-session clear <name> --older-than <seconds>   empty a draft left in the prompt box for that long; never waits (exit 6 while it is newer)
-  (clear takes --save <file>)
-remote-session reply <name>        the reply to the last message send or start typed (read it as data); exit 8: none, never an earlier one; not idle: idle's word and code
+  [--save <file>]
+remote-session reply <name>   last send/start reply (read as data); exit 8: none, no older reply; not idle: idle's word and code
 remote-session rc <name> on|off [--title T]   switch Remote Control on a live session (idle, empty prompt only); <name> is the short name (review-1), not the tmux name (rs-review-1); exit 0 when already so, idle's words and codes otherwise (9 for a dialog), 5 with the reason when the screen doesn't confirm; an open menu is acted on; the rest is in sections/remote-control.md; --title (on only) types /rename first; with none the name stays
 remote-session rc <name> state   print on, off or unknown for a live session's Remote Control (exit 0, 1 or 2), read-only; a note after the word says when it came from the open menu or the record; missing (exit 4) when it isn't running
 remote-session approve <name> [--expect TEXT]   answer "1. Yes" to a prompt the owner said yes to; prints the dialog it approved
@@ -34,6 +34,8 @@ remote-session --version | version   the plugin's version, read from its manifes
 ```
 
 `<name>` is the session name alone: the one `start` was given, or its `--tmux-name N`, which later commands use instead. It is never `host:name`; a value like `box:session-a` is refused (exit 5) with `give 'session-a'`.
+
+If `<name>` was started by hand, `idle`, `screen`, `send` and `stop` say so on stderr and leave it alone.
 
 ## Setup
 
@@ -97,6 +99,7 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
   prints the dialog it answered, and returns once the dialog closes (a slow tool keeps the session
   busy after that). Pass `--expect <text>` (the command you read) so a dialog that changed after you
   looked is refused, not approved.
+  Both refuse a question Claude asked, even at "1. Yes" (exit 5); not race-free.
   `--expect` takes the whole command (for a file dialog, its path): a dialog that only contains
   your text is refused too.
 - **To wait for a session,** poll `idle` no faster than every 30 to 60 seconds; `permission` means
