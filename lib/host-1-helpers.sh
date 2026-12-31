@@ -90,6 +90,32 @@ panes_of() {
     "") tmux -u list-panes -a -F "$f" ;; -) env -u TMUX tmux -u list-panes -a -F "$f" ;; *) tmux -u -L "$1" list-panes -a -F "$f" ;;
   esac 2>/dev/null
 }
+# explain_missing <name>: remember the first exact name, but check every readable server for an rs- session or a valid marker.
+# An extra server can hold a --tmux-name session even when its events file is gone. Never act on a pane here.
+explain_missing() {
+  local name=$1 marker="" srv match first=""
+  if [ -f "$STATE/$name.plain" ]; then
+    IFS= read -r marker < "$STATE/$name.plain" || true
+  fi
+  while IFS= read -r srv; do
+    match=$(panes_of "$srv" | awk -F'\t' -v name="$name" -v marker="$marker" '
+      $1 == "rs-" name { ours = 1 }
+      ("x" $1) == ("x" name) {
+        found = 1
+        if ((marker != "" && $2 == marker) || index($4, "unset $(env | awk")) ours = 1
+      }
+      END { if (ours) print "ours"; else if (found) print "found" }
+    ') || continue
+    if [ "$match" = ours ]; then return 0; fi
+    if [ "$match" = found ] && [ -z "$first" ]; then
+      case $srv in ""|-) first="tmux's default server" ;; *) first="socket $srv" ;; esac
+    fi
+  done < <(servers)
+  if [ -n "$first" ]; then
+    echo "remote-session: no session rs-$name; a tmux session named $name runs on $first, but remote-session didn't start it, so it is left alone" >&2
+  fi
+  return 0
+}
 # on_server <server> <tmux session> <marker>: that server's socket path when it runs the session as one remote-session started:
 # the pane's start command carries scrub, or, for a --tmux-name session, the marker names its id and creation time
 on_server() { panes_of "$1" | awk -F'\t' -v s="$2" -v w="$3" '$1 == s && p == "" && (w != "" ? $2 == w : index($4, "unset $(env | awk")) { p = $3 } END { if (p != "") print p }'; }
@@ -394,6 +420,11 @@ pane_footer() {
     t ~ /^\001/ { gsub(/^[\001 \t]+|[\001 \t]+$/, "", t); if (!index(t, "\001")) t = "" }
     t != "" { l = $0 } END { print l }'
 }
+# question_on_screen: the pane's footer holds "Enter to select" (any letter case), which every captured AskUserQuestion dialog has and
+# no captured permission prompt does (tests/fixtures-dialog). approve and deny read it for what the status file misses: no usable
+# file, a question drawn over a background agent's pending prompt, another tool's name written over the question's.
+# debt: if a later Claude Code drops those words this refuses nothing new; the status file's check stands
+question_on_screen() { pane | pane_footer | grep -qi 'enter to select'; }
 # dialog_open: any dialog (/help, a menu, a permission prompt) that Escape would close. A dialog replaces the prompt box,
 # so its hint, "Esc to cancel" or "Esc to close" (lowercase "esc" in 2.1.346), is the pane's footer (pane_footer: without it, the dialog's own lines between the last two
 # borders read as a draft); the same words quoted in the transcript above the prompt box are not a dialog. /remote-control's menu is one too:
@@ -475,6 +506,8 @@ claude_suspended() {
 }
 # suspended_why <name>: the refusal send, approve, deny and a paste give a suspended claude
 suspended_why() { echo "$1 is suspended (Ctrl-Z in its window); run fg there, then send again"; }
+# question_why <name>: the refusal approve and deny give a session that asked a question (AskUserQuestion): Enter or Escape would answer it
+question_why() { echo "$1 is asking a question, not a permission prompt; no key sent. Read it with screen and answer it in the session"; }
 # pane_has_claude <pid>: that pid is a claude process, and it is the pane's own program or runs under it
 pane_has_claude() {
   local p=$1 top i

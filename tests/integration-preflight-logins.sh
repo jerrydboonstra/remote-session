@@ -8,7 +8,7 @@ mkdir -p "$t/bin" "$t/login-bin" "$t/home/runs" "$t/other home/runs"
 real_bash=$(command -v bash); real_python=$(command -v python3)
 # An explicit PATH never reaches an installed provider; login-only Codex proves discovery uses a login shell.
 for c in tmux python3 awk sed grep tr cut head tail wc date seq sleep paste cat mkdir mktemp chmod mv rm env ps dirname basename readlink; do
-  p=$(command -v "$c") || { echo "needs $c"; exit 2; }
+  p=$(type -P "$c") || { echo "needs $c"; exit 2; }
   ln -s "$p" "$t/bin/$c"
 done
 printf '#!%s\nif [ "${1:-}" = -lc ]; then shift; export PATH="$PREFLIGHT_LOGIN_BIN:$PATH"; set -- -c "$@"; fi\nexec %q --noprofile --norc "$@"\n' "$real_bash" "$real_bash" > "$t/bin/bash"

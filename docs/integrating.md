@@ -13,7 +13,7 @@ Every command acts on a session by its name, a lowercase slug such as `review-1`
 | `idle <name>` | Prints the session's state and exits with a code for it (see below). |
 | `reply <name>` | Prints the final message of the session's last turn, when the last message this version's `send` or `start` typed has had its turn and the session is idle. Exit 8 when there is no such reply (see below). |
 | `screen <name> [--lines N]` | Prints what the session shows on its screen. |
-| `approve <name>` and `deny <name>` | Answer a permission prompt. `approve` says yes, so use it only for a prompt a person has read and agreed to. |
+| `approve <name>` and `deny <name>` | Answer a permission prompt. `approve` says yes, so use it only for a prompt a person has read and agreed to. Both refuse a question the session asked (exit 5, no key), checked just before the key; the screen can still change in between. |
 | `stop <name>` | Ends the session. |
 | `reload <name>` or `reload --all` | Sends `/reload-plugins` to a session that is idle with an empty prompt. |
 | `list` | Lists the sessions running on the host. A tmux session with no other `list` line that runs Claude Code or Codex in any pane shows as `<tmux name> hand-started claude` (or `codex`), then the socket note any line carries. A space, `\|` or control character in the name shows as `?`. It scans the chosen server and each `tmux-socket-also` server (tmux's default server only when that file names it), and only reads. |
@@ -46,7 +46,7 @@ A zero means the command did what you asked. The other codes are small and fixed
 | `busy` | 1 | The session is working. |
 | `permission` | 2 | It waits at a permission prompt. Read it with `screen`, then `approve` or `deny`. |
 | `exited` | 3 | tmux is running, but `claude` has ended. |
-| `missing` | 4 | No such session. |
+| `missing` | 4 | No such session. If a tmux session named `<name>` runs on a server the command checks and no `rs-<name>` does, `idle`, `screen`, `send` and `stop` explain on stderr why they leave that session alone. |
 | `typed` | 6 | The session is idle, but the prompt box holds a draft this tool did not send. Try again later. |
 | `limit` | 7 | The session stopped at its usage limit and stays there until the limit resets. |
 | `dialog` | 9 | The session is idle, but a dialog (a menu such as `/help`) is open. |

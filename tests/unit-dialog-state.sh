@@ -18,10 +18,10 @@ RS=$ROOT/bin/remote-session
 htext=$(rs_host_text "$ROOT")
 ctext=$(rs_caller_text "$ROOT")   # idle's exit list is in the caller's command branches
 FX=$(cd "$(dirname "$0")" && pwd)/fixtures-dialog
-fns=$(for f in last_event last_time at_prompt pane_footer dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog dlg_read dlg_asks squeeze screen_state claude_name status_state state_why events_state state code; do
+fns=$(for f in last_event last_time at_prompt pane_footer dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog dlg_read dlg_asks squeeze screen_state claude_name status_state state_why events_state state question_on_screen question_why code; do
   awk -v f="$f" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
     on { print; if ($0 ~ /^}/) on = 0 }' <<<"$htext"; done)
-[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 22 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
+[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 24 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 B=$(printf '─%.0s' $(seq 1 40))
 # screens that are not captures, built from the same shapes the other unit tests use
@@ -194,7 +194,7 @@ set -uo pipefail
 S=rs-x EV=$t/x.events
 $fns
 sess() { :; }; no_cloud() { :; }; say() { echo "\$*"; }; fail() { echo "\$*"; exit 5; }; sleep() { :; }
-state() { echo permission; }; claude_suspended() { return 1; }
+state() { echo permission; }; state_q() { w="permission screen"; st=permission; }; claude_suspended() { return 1; }
 pane() { if [ -e "$t/keys" ] && [ -n "${NEXT:-}" ]; then cat "${NEXT:-}"; else cat "$1"; fi; }
 tm() { echo "\$*" >> "$t/keys"; }
 # the dialog closes once the key is sent, unless NEXT names the screen that follows it
@@ -256,6 +256,27 @@ refused_highlight "a dialog with no border, highlighted on 2" "$t/no-border-on-t
 # a later dialog with its own highlighted option and no "1. Yes" (a question), under a quoted ❯ 1. Yes: the earlier answer must not stand
 { printf '   touch capfile\n   ❯ 1. Yes\n%s\n Which colour?\n ❯ 1. Red\n   2. Blue\n\n Esc to cancel\n' "$B"; } > "$t/question-below.screen"
 refused_highlight "a question highlighted under a quoted ❯ 1. Yes" "$t/question-below.screen"
+
+echo "== the screen check: a question's footer says Enter to select, a permission prompt's never does"
+# on_screen <screen>: what question_on_screen says for it
+on_screen() {
+  bash -s 2>&1 <<EOF
+$fns
+pane() { cat "$1"; }
+if question_on_screen; then echo question; else echo no; fi
+EOF
+}
+for f in "$FX"/askuserquestion*.screen; do
+  if [ "$(on_screen "$f")" = question ]; then ok "$(basename "$f"): a question"; else bad "$(basename "$f"): not read as a question"; fi
+done
+sed 's/1\. Red/1. Yes/' "$FX/askuserquestion.screen" > "$t/ask-yes.screen"
+if [ "$(on_screen "$t/ask-yes.screen")" = question ]; then ok "a question whose first option is 1. Yes: a question"; else bad "ask-yes: not read as a question"; fi
+for f in "$FX"/permission*.screen; do
+  if [ "$(on_screen "$f")" = no ]; then ok "$(basename "$f"): not a question"; else bad "$(basename "$f"): read as a question"; fi
+done
+# approve on that question's screen: no key, the refusal names the question
+approve_on "$t/ask-yes.screen" ""
+if [ "$rc" = 5 ] && [ -z "$keys" ] && grep -q 'asking a question' <<<"$out"; then ok "approve on a question: no key, exit 5, names it"; else bad "approve on a question: exit $rc, keys [$keys]: $out"; fi
 
 echo "== approve --expect matches the whole command, not a part of it"
 refused_expect() { # <what> <screen> <expect>

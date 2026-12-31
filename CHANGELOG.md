@@ -1,5 +1,12 @@
 # remote-session changelog
 
+## 0.8.1 (2026-12-31)
+
+### Fixes
+
+- `approve` and `deny` no longer press a key when Claude is asking you a question. Before, `approve` could answer one whose first option read "1. Yes". Both now refuse and leave the question for you.
+- When you ask about a session that doesn't exist, but a tmux session you started by hand has that name, `idle`, `screen`, `send` and `stop` now say why they leave yours alone. `idle` still prints `missing`.
+
 ## 0.8.0 (2026-12-29)
 
 ### New

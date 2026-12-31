@@ -42,7 +42,7 @@ scan() {
   for f in $(tests_of "$1"); do
     lns=$(grep -nE "$lncmd" "$f" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
     [ -n "$lns" ] || continue
-    hits=$(grep -E "(command[[:space:]]+-v|which)[[:space:]]+[\"']?claude" <<<"$lns" || true)
+    hits=$(grep -E "(command[[:space:]]+-v|which|type[[:space:]]+-P)[[:space:]]+[\"']?claude" <<<"$lns" || true)
     # a PATH loop: a line that splits $PATH (tr, IFS or a for over it)
     pathloop=$(grep -nE '\$PATH|\$\{PATH' "$f" | grep -E "tr |IFS|for " | grep -vE '^[0-9]+:[[:space:]]*#' || true)
     if [ -n "$pathloop" ]; then
@@ -52,7 +52,7 @@ scan() {
     fi
     # a list of names that includes claude, linked from command -v "$x"
     listed=$(grep -E '^[[:space:]]*for[[:space:]]+[a-z_]+[[:space:]]+in[[:space:]].*\bclaude\b' "$f" | grep -vE '^[[:space:]]*#' || true)
-    if [ -n "$listed" ]; then hits=$hits$'\n'$(grep -E '(command[[:space:]]+-v|which)[[:space:]]+"?\$' <<<"$lns" || true); fi
+    if [ -n "$listed" ]; then hits=$hits$'\n'$(grep -E '(command[[:space:]]+-v|which|type[[:space:]]+-P)[[:space:]]+"?\$' <<<"$lns" || true); fi
     hits=$(printf '%s\n' "$hits" | grep -v '^$' | sort -t: -k1,1n -u || true)
     [ -z "$hits" ] || printf '%s\n' "$hits" | sed "s|^|${f#"$2"/}:|"
   done
@@ -65,6 +65,16 @@ mkdir -p "$tree"
 mk() { local body=${2//NAME/claude}; body=${body//LN/ln}; printf '#!/usr/bin/env bash\n%s\n' "$body" > "$tree/$1.sh"; }
 mk link-which       'LN -s "$(command -v NAME)" "$t/bin/NAME"'
 mk link-which2      'LN -s "$(which NAME)" "$t/bin/x"'
+# shellcheck disable=SC2016  # the sample is script text, not for this shell to expand
+mk link-typep       'LN -s "$(type -P NAME)" "$t/bin/NAME"'
+# shellcheck disable=SC2016  # the sample is script text, not for this shell to expand
+mk list-typep-name  'for c in sed NAME grep; do
+  p=$(type -P "$c") && LN -s "$p" "$t/sys/$c"
+done'
+# shellcheck disable=SC2016  # the sample is script text, not for this shell to expand
+mk ok-typep-list    'for c in sed grep cat; do
+  p=$(type -P "$c") && LN -s "$p" "$t/sys/$c"
+done'
 mk path-loop        'for d in $(tr ":" " " <<<"$PATH"); do
   for f in "$d"/*; do n=${f##*/}; case $n in bash) continue ;; esac; LN -s "$f" "$t/bin/$n"; done
 done'
@@ -93,10 +103,10 @@ mk ok-comment       '# LN -s "$(command -v NAME)" "$t/bin/x"'
 printf '#!/usr/bin/env bash\nln -s "$(command -v %s)" "$t/bin/x"\n' claude > "$tree/live.sh"
 printf '#!/usr/bin/env bash\nln -s "$(command -v %s)" "$t/bin/x"\n' claude > "$tree/cloud-live.sh"
 out=$(scan "$tree" "$t/tree")
-for s in link-which link-which2 path-loop path-loop-noskip path-loop-norm list-has-name; do
+for s in link-which link-which2 link-typep list-typep-name path-loop path-loop-noskip path-loop-norm list-has-name; do
   grep -q "tests/$s.sh:" <<<"$out" && ok "it names $s.sh" || bad "it does not name $s.sh: $out"
 done
-for s in ok-path-loop ok-fixed-list ok-temp-links ok-comment live cloud-live; do
+for s in ok-path-loop ok-fixed-list ok-typep-list ok-temp-links ok-comment live cloud-live; do
   grep -q "tests/$s.sh:" <<<"$out" && bad "it names $s.sh, which cannot link claude (or is out of scope)" || ok "it leaves $s.sh alone"
 done
 grep -q 'tests/path-loop.sh:.*ln -s' <<<"$out" && ok "it prints the ln line" || bad "it does not print the ln line: $out"
