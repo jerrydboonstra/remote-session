@@ -17,6 +17,7 @@ import json, sys
 a = json.load(open(sys.argv[1])); mode, folder = sys.argv[2:]
 expected = ['--no-daemon', '-C', folder]
 expected += ['--approve-for-me'] if mode == 'auto' else ['-s', 'read-only' if mode == 'plan' else 'workspace-write', '-a', 'on-request']
+if mode != 'auto': expected += ['-c', 'approvals_reviewer="user"']
 expected += ['-c', 'projects={"' + folder + '"={trust_level="trusted"}}', '-c', 'check_for_update_on_startup=false']
 assert a == expected, (a, expected)
 PY

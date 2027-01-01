@@ -18,10 +18,10 @@ RS=$ROOT/bin/remote-session
 htext=$(rs_host_text "$ROOT")
 ctext=$(rs_caller_text "$ROOT")   # idle's exit list is in the caller's command branches
 FX=$(cd "$(dirname "$0")" && pwd)/fixtures-dialog
-fns=$(for f in last_event last_time at_prompt pane_footer dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown idle_or_dialog dlg_read dlg_asks squeeze screen_state claude_name status_state state_why events_state state question_on_screen question_why code; do
+fns=$(for f in last_event last_time at_prompt pane_footer dialog_open rc_menu_open nodim input_text turn_ended ended_twice limit_shown limit_wait idle_or_dialog dlg_read dlg_asks squeeze screen_state claude_name status_state state_why events_state state question_on_screen question_why code; do
   awk -v f="$f" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
     on { print; if ($0 ~ /^}/) on = 0 }' <<<"$htext"; done)
-[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 24 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
+[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 25 ] || { echo "couldn't read the functions from $ROOT/lib"; exit 2; }
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 B=$(printf '─%.0s' $(seq 1 40))
 # screens that are not captures, built from the same shapes the other unit tests use
@@ -355,6 +355,22 @@ for w in idle busy permission exited typed limit dialog question nonsense; do ec
 EOF
 )
 check "state codes" "$codes" "idle=0 busy=1 permission=2 exited=3 typed=6 limit=7 dialog=9 question=9 nonsense=4 "
+
+echo "== no dialog capture reads as the wait at a usage limit"
+# dialog_open and at_prompt differ from before only where limit_wait is true, so each capture reads as it did
+for f in "$FX"/*.screen; do
+  got=$(bash -s <<EOF
+set -uo pipefail
+S=rs-x
+$fns
+pane() { cat "$f"; }
+limit_wait < "$f" && echo wait
+limit_shown && echo limit
+echo read
+EOF
+)
+  check "${f##*/}" "$got" read
+done
 
 echo "== guard: the pane's footer is read in one place, pane_footer"
 # footer_copies <host text>: the lines outside pane_footer that rewrite ─ in a line (gsub), as the old footer awk and pane_footer's do to drop

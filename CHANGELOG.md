@@ -1,5 +1,13 @@
 # remote-session changelog
 
+## 0.8.2 (2026-12-31)
+
+### Fixes
+
+- **`start --advisor` now warns you that Claude Code is turning the advisor off.** The date is January 5, 2027 UTC, or January 20 for some organizations. The warning says how to keep the advisor. `start` also reports it as `requested`, because it can't tell whether Claude Code turned it on.
+- **While Claude waits for a usage limit to reset, `idle` now prints `limit`.** Before, remote-session took the wait for an open dialog: `send` refused, and `approve` could press Enter on a draft that began "1. Yes". Now `send` works if the box is empty, and `approve` and `deny` press nothing.
+- `idle` also prints `limit` for Claude's Opus, Sonnet, spend limit and shared budget notices, but not while Claude is wrapping up after a limit, because it's still working.
+
 ## 0.8.1 (2026-12-31)
 
 ### Fixes

@@ -22,9 +22,9 @@ FX=$(cd "$(dirname "$0")" && pwd)/fixtures-dialog
 rs_tmpdir
 lift() { awk -v f="$1" 'index($0, f "() {") == 1 { on = 1; print; if ($0 ~ /}[[:space:]]*$/ && $0 !~ /{[[:space:]]*$/) on = 0; next }
     on { print; if ($0 ~ /^}/) on = 0 }' <<<"$htext"; }
-fns=$(for f in rc_state rc_record_set rc_record_get rc_resolve rc_read pane_footer rc_menu_open rc_disconnected_line rc_selected rc_give_up rc_disconnect rc_close_menu rc_switch code draft_text input_text nodim dialog_open idle_or_dialog say fail; do
+fns=$(for f in rc_state rc_record_set rc_record_get rc_resolve rc_read pane_footer rc_menu_open rc_disconnected_line rc_selected rc_give_up rc_disconnect rc_close_menu rc_switch code draft_text input_text nodim dialog_open limit_wait idle_or_dialog say fail; do
   lift "$f"; done)
-[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 21 ] || { echo "couldn't read the functions from ${RS_BIN:-$ROOT/lib}"; exit 2; }
+[ "$(grep -c '^[a-z_]*() {' <<<"$fns")" = 22 ] || { echo "couldn't read the functions from ${RS_BIN:-$ROOT/lib}"; exit 2; }
 # rc on's own helpers, apart from the count: a script from before them has none
 fns+=$'\n'$(lift rc_seen; lift rc_ready)
 

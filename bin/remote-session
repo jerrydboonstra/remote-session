@@ -25,6 +25,7 @@
 #                     --workspace provider-worktree: <dir> is <main>, a repo URL or a base clone's path, and the session runs in a worktree of its base clone
 #                     --mode is required; --permission-mode is its other name;
 #                     --plugin-dir PATH (repeatable, at most 8): claude's own flag, for this session only; PATH is an absolute folder or .zip on the host
+#                     --advisor M: Claude Code turns the advisor off on January 5, 2027 UTC (January 20 for some); CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1 on the host keeps it (2.1.353+); better, one strong --model
 #                     --secret SCOPE (repeatable): claude runs under `tackroom run` on the host, which puts the scope's value in its environment; nothing is masked
 #                     --settings: the caller's settings (a file, or inline JSON that is one object, hooks and permissions each an object if present; exit 64 otherwise; needs python3 on both machines) are merged into the session's own settings file, which keeps remote-session's hooks; stop removes that file; --agent N is passed to claude as --agent N
 #                     Remote Control is off unless you pass --remote-control (--no-remote-control is accepted and does nothing)
