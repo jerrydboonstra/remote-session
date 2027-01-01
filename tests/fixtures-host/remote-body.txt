@@ -1796,9 +1796,9 @@ codex_kill() {
   tm if-shell -F -t "$id" "#{==:$format,$expected}" "kill-session -t $id" '' >/dev/null 2>&1
 }
 
-# One process snapshot, for reporting only. Every pane with a pid is a root. tmux 3.8a gives no pid for a dead pane
-# (remain-on-exit), or for one whose program runs on without its terminal (?). With no pid at all, the snapshot is empty if
-# every pane is dead, else it can't be read. $2, or 0: the status when a ? is left out. The last field is comm, no arguments.
+# One process snapshot, for reporting only. Each pane's pid is a root. tmux 3.8a gives none for a dead pane, or for one whose
+# program outlived its terminal (?). No pids: empty if every pane is dead, else unreadable. $2, or 0: the status when a ? is
+# left out. The last field is comm, no arguments.
 codex_snapshot() {
   local owner=$1 id roots snapshot part=0
   id=${owner#*/}; id=${id%%/*}
