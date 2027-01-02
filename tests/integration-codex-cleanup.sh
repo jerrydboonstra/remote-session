@@ -38,7 +38,7 @@ tmux set-option -w -t '=rs-detached:' remain-on-exit on
 tmux split-window -d -t '=rs-detached:' python3 -I "$t/no-terminal.py" "$t/job.pid"
 closed=
 for _ in $(seq 1 100); do   # poll until the program has no terminal: ps then gives ? (Linux) or ?? (macOS)
-  [ -s "$t/job.pid" ] && [[ $(ps -p "$(cat "$t/job.pid")" -o tty= 2>/dev/null) = '?'* ]] && closed=1 && break; sleep 0.1
+  [ -s "$t/job.pid" ] && [[ $(ps -p "$(cat "$t/job.pid")" -o tty= 2>/dev/null) = '?'* ]] && closed=1 && break; sleep 0.1 # poll
 done
 panes=$(tmux list-panes -s -t '=rs-detached' -F '#{pane_dead}:#{?pane_pid,pid,}' | tr '\n' ' '); job=$(cat "$t/job.pid")
 rs stop detached
@@ -48,9 +48,10 @@ case $panes in
   *' 1:pid ') want=$listed ;;     # before 3.7
   *) want="$unchecked\|$listed" ;;   # 3.7 gives 0:pid, and so does a tmux that hasn't seen the terminal close yet
 esac
-[ "$rc" = 0 ] && [ -n "$closed" ] && grep -q "$want" <<<"$out" \
-  && grep -q "still running after detached ended:.*$(cat "$t/log/detached/pid") (" <<<"$out" \
-  && ok "stop doesn't pass over a program without its terminal ($panes)" || bad "detached: closed '$closed', panes $panes: $rc: $out"
+if [ "$rc" = 0 ] && [ -n "$closed" ] && grep -q "$want" <<<"$out" \
+  && grep -q "still running after detached ended:.*$(cat "$t/log/detached/pid") (" <<<"$out"; then
+  ok "stop doesn't pass over a program without its terminal ($panes)"
+else bad "detached: closed '$closed', panes $panes: $rc: $out"; fi
 [ -z "$job" ] || kill "$job" 2>/dev/null   # the test's own program; it would end by itself within a minute
 touch "$t/release"
 for n in failed stopped detached; do

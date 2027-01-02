@@ -32,6 +32,7 @@ early() {
 root=$1 STATE=$2 kind=$3 can_end=$4
 mkdir -p "$STATE"
 . "$root/lib/host-2-codex.sh"
+eval "$(sed -n '/^protected_dirs() {/,/^}/p;/^protected_hit() {/,/^}/p' "$root/lib/host-2-cloud.sh")"
 eval "$(sed -n '/^start_left() {/,/^}/p' "$root/lib/host-1-helpers.sh")"
 cmd=start cli=codex CODEX_NAME=demo CODEX_CREATED='' MADE='' S=rs-demo SLDONE='' TLOCK='' d=/demo scrub=''
 cd_or_gone() { :; }; codex_snapshot() { :; }; sleep() { :; }
@@ -348,6 +349,105 @@ trailing_newline() {
 }
 check 'canonical extra folder ending in newline is refused without trimming it' trailing_newline extra
 check 'canonical start folder ending in newline is refused without trimming it' trailing_newline start
+# A pane left out of the process list (tmux gives it no number: ?). partial <comm of process 300> <pane>...: the session's panes
+partial() {
+  roots_adapter; CODEX_CREATED=$owner; PARTS=("${@:2}"); COMM=$1
+  . "$root/lib/host-2-hand.sh"
+  eval "$(sed -n '/^claude_name()/p' "$root/lib/host-1-helpers.sh")"
+  tm() { case $1 in list-panes) asked=$*; panes "${PARTS[@]}" ;; display-message) echo '700/$3/1700' ;; has-session) return 0 ;; esac; }
+  ps() {
+    case $1 in
+      -p) [ "$2" != 400 ] || return 1; if [ "$4" = comm= ]; then echo "$COMM"; else echo "$COMM --x"; fi ;;
+      *) printf '%s\n' '1 0 Mon Jan  1 00:00:00 2024 /init' "300 1 Mon Jan  1 00:00:03 2024 $COMM" '400 1 Mon Jan  1 00:00:05 2024 sh' ;;
+    esac
+  }
+  pane() { :; }; codex_screen() { echo ready; }
+}
+idle_says() { out=$( (codex_idle) 2>&1 ); rc=$?; }
+idle_unread() { partial sh '?' 300; idle_says; [ "$rc" = 5 ] && [[ $out == *"Codex processes couldn't be read"* ]]; }
+check 'idle: a pane left out and no Codex in the rest is unreadable, not exited' idle_unread
+# the first list is whole and holds 400, which is gone at its detail read; the reread leaves a pane out
+idle_unread_reread() {
+  partial sh 300 400
+  tm() { case $1 in list-panes) asked=$*; if [ -e "$t/reread" ]; then panes '?' 300; else : > "$t/reread"; panes 300 400; fi ;; esac; }
+  rm -f "$t/reread"; idle_says; [ "$rc" = 5 ] && [[ $out == *"Codex processes couldn't be read"* ]]
+}
+check 'idle: a pane left out at a reread is unreadable too' idle_unread_reread
+idle_found() { partial codex '?' 300; idle_says; [ "$rc" = 0 ] && [ "$out" = idle ]; }
+check 'idle: Codex found beside a left-out pane answers as ever' idle_found
+# reread <comm of process 400, whose detail read fails> <comm of process 300>: 400 is first in the list; the reread leaves a pane
+# out, which codex_processes says only when it is asked with a word
+reread() {
+  partial sh 300; rm -f "$t/reread"; FIRST=$1 SECOND=$2
+  codex_processes() { if [ -e "$t/reread" ]; then echo 300; [ -z "${1:-}" ] || return 3; return 0; fi; : > "$t/reread"; printf '400\n300\n'; }
+  ps() { if [ "$2" = 400 ]; then [ "$FIRST" = node ] && [ "$4" = comm= ] && { echo node; return; }; return 1; fi; echo "$SECOND"; }
+  idle_says
+}
+reread_found() { reread "$1" codex; [ "$rc" = 0 ] && [ "$out" = idle ]; }
+check 'idle: Codex found after a reread that left a pane out answers as ever' reread_found gone
+check 'idle: the same after a node reread' reread_found node
+reread_unread() { reread "$1" sh; [ "$rc" = 5 ] && [[ $out == *"Codex processes couldn't be read"* ]]; }
+check 'idle: no Codex after a reread that left a pane out is unreadable' reread_unread gone
+check 'idle: the same after a node reread' reread_unread node
+failed_list() {
+  partial sh 300; tm() { return 1; }
+  out=$(codex_processes partial); rc=$?; [ "$rc" = 1 ] && [ -z "$out" ] || return 1
+  codex_alive partial; [ "$?" = 2 ]
+}
+check 'a failed list with the word is a failed list, not a partial one' failed_list
+empty_rest() { partial sh '?' 999; out=$(codex_processes partial); rc=$?; [ "$rc" = 1 ] && [ -z "$out" ]; }
+check 'a partial list with an empty rest stays a failed list' empty_rest
+# send's own loop after the paste, list and start's wait ask with no word: not found stays not found
+no_word() { partial sh '?' 300; codex_alive; [ "$?" = 1 ]; }
+check 'with no word, a left-out pane and no Codex is still not found' no_word
+tools_unread() {
+  partial sh '?' 300; CODEX_TOOL_SERVERS='[]'
+  out=$(codex_tools_process_check); rc=$?; [ "$rc" = 1 ] && [ "$out" = 'tool process tree could not be read' ]
+}
+check '--no-tools: a pane left out fails the check' tools_unread
+hand_says() { out=$(hand_started_kind demo 2>&1); rc=$?; }
+hand_unread() { partial sh '?' 300; hand_says; [ "$rc" = 2 ] && [ -z "$out" ]; }
+check 'hand-started: a pane left out and neither found is unreadable' hand_unread
+hand_empty_rest() { partial sh '?' 999; hand_says; [ "$rc" = 2 ] && [ -z "$out" ]; }
+check 'hand-started: a pane left out and an empty rest is unreadable' hand_empty_rest
+hand_first_look() {
+  partial sh 300
+  tm() { case $1 in list-panes) asked=$*; if [ -e "$t/first" ]; then panes 300; else : > "$t/first"; panes '?' 300; fi ;; display-message) echo '700/$3/1700' ;; has-session) return 0 ;; esac; }
+  rm -f "$t/first"; hand_says; [ "$rc" = 2 ]
+}
+check 'hand-started: a pane left out of the first list only is still unreadable' hand_first_look
+hand_later_look() {
+  partial sh 300
+  tm() { case $1 in list-panes) asked=$*; if [ -e "$t/first" ]; then panes '?' 300; else : > "$t/first"; panes 300; fi ;; display-message) echo '700/$3/1700' ;; has-session) return 0 ;; esac; }
+  rm -f "$t/first"; hand_says; [ "$rc" = 2 ]
+}
+check 'hand-started: a pane left out of a later list is unreadable' hand_later_look
+hand_claude() { partial 2.1.300 '?' 300; hand_says; [ "$rc" = 0 ] && [ "$out" = claude ]; }
+check 'hand-started: claude found beside a left-out pane stands' hand_claude
+hand_codex() { partial codex '?' 300; hand_says; [ "$rc" = 0 ] && [ "$out" = codex ]; }
+check 'hand-started: Codex found beside a left-out pane stands' hand_codex
+# guards: these answer as before
+list_word() { partial sh '?' 300; out=$(codex_list_state demo); [ "$out" = exited ]; }
+check "list still says exited with a pane left out and no Codex in the rest" list_word
+start_wait() {
+  partial codex '?' 300; STATE=$t/state swait=30 callhost=local
+  ps() { case $1 in -p) if [ -e "$t/gone" ]; then echo sh; else echo codex; fi ;; *) printf '%s\n' '300 1 Mon Jan  1 00:00:03 2024 codex' ;; esac; }
+  codex_screen() { : > "$t/gone"; echo unknown; }
+  rm -f "$t/gone"; out=$( (codex_wait demo) 2>&1 ); rc=$?; [ "$rc" = 5 ] && [[ $out == *'codex exited'* ]]
+}
+check "start's wait still says codex exited with a pane left out" start_wait
+# send_with <comm>: send a message, with everything past the readiness read stubbed
+send_with() {
+  partial "$1" '?' 300; rm -f "$t/typed"
+  bang_first() { return 1; }; type_lock() { :; }; busy_typing() { exit 1; }
+  codex_frame() { CODEX_FRAME=x CODEX_SIZE=1; }; codex_screen() { if [ "${1:-}" = --composer ]; then :; else echo ready; fi; }
+  codex_type() { : > "$t/typed"; }
+  out=$( (codex_send demo hello) 2>&1 ); rc=$?
+}
+send_unread() { send_with sh; [ "$rc" = 5 ] && [ ! -e "$t/typed" ]; }
+check 'send types nothing and exits 5 with a pane left out and no Codex in the rest' send_unread
+send_found() { send_with codex; [ "$rc" = 0 ] && [ -e "$t/typed" ]; }
+check 'send types when Codex is found beside a left-out pane' send_found
 # Source guard is deliberately independent of runtime mocks: all process signal commands, even signal zero, are forbidden.
 python3 - "$root" <<'PY'
 from pathlib import Path

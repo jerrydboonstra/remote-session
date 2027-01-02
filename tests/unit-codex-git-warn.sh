@@ -11,6 +11,7 @@ bounded() { shift; "$@"; }
 fail() { echo "refused: $*" >&2; return 1; }
 start_dir_ok() { :; }
 . "$root/lib/host-2-codex.sh"
+eval "$(sed -n '/^protected_dirs() {/,/^}/p;/^protected_hit() {/,/^}/p' "$root/lib/host-2-cloud.sh")"
 RUNS=$t STATE=$t/state RCF=$t/config; mkdir -p "$STATE" "$RCF"
 mkdir -p "$t/bin"; printf '#!/bin/sh\nexit 0\n' > "$t/bin/codex"; chmod +x "$t/bin/codex"; PATH=$t/bin:$PATH
 git -c init.defaultBranch=main init -q "$t/base" && git -C "$t/base" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init

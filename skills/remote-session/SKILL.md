@@ -44,7 +44,7 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
 ## How to use it
 
 - **Preflight before any run that costs something:** checks tmux, python3, standard tools and the chosen provider. A failure is the answer; don't work around it. Every Claude `preflight` makes one small paid call, on Haiku unless a model is named. See `sections/setup.md` for the Claude login-expiry warnings and free `preflight --cli codex` check.
-- **`<dir>` is relative to the runs folder on the host (`~/runs`, or the folder the host's `runs` file names: Setup step 4), or absolute: inside the runs folder or anywhere below the host account's home folder** (a caller's own worktree, such as `~/proj/<repo>-worktrees/<name>`). `start` accepts folder trust for that one folder before claude starts. The home folder itself is refused, since trust there would cover every folder under it, and so is anything outside home and the runs folder. So is remote-session's own state folder, `~/.local/state/remote-session`, with every folder below or above it, since a session there could rewrite every session's records. Never send Down/Enter to get past a trust prompt: `start` fails on one instead.
+- **`<dir>` is relative to the runs folder on the host (`~/runs`, or the folder the host's `runs` file names: Setup step 4), or absolute: inside the runs folder or anywhere below the host account's home folder** (a caller's own worktree, such as `~/proj/<repo>-worktrees/<name>`). `start` accepts folder trust for that one folder before claude starts. The home folder itself is refused, since trust there would cover every folder under it, and so is anything outside home and the runs folder. So are its state and config folders, `~/.ssh` and `~/.codex` (bar Codex's `worktrees`), with every folder below or above them. Never send Down/Enter to get past a trust prompt: `start` fails on one instead.
   - Worktrees: see `trusted-repos` in Setup.
 - **`--mode` is required,** so nothing picks one silently (a host's shell may wrap `claude` with a
   mode of its own): `auto`, `default`, `manual`, `acceptEdits`, `dontAsk`, `plan` or `bypassPermissions` (the last only
@@ -78,7 +78,7 @@ Before the first use on a host, or when `preflight` fails, read `sections/setup.
   so tell the owner. `tests/integration-idle-limit.sh` checks it on crafted screens.
 - **Messages go in as one bracketed paste,** so a multi-line message is one message. `send`
   returns once the prompt event fires, so an `idle` straight after is truthful. Sent while the
-  session is busy, it prints `queued (it was busy)`: Claude takes it when the turn ends.
+  session is busy, it prints `queued (it was busy)`: Claude may read it before the turn ends.
   If the Enter is lost, `send` exits 5 with `the Enter was lost` and the text stays in the box. The next `send` clears that text
   (`cleared the text an earlier send left in the box`) and goes on. It clears only text it pasted itself; an owner's draft stays.
   This holds for a busy session too: `send` checks after a second whether the Enter landed. While the stranded text sits in a busy session's box,

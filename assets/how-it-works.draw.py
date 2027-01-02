@@ -6,7 +6,7 @@ width. Change the two files together.
 """
 from pathlib import Path
 
-W, H = 360, 714
+W, H = 360, 762
 MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace"
 SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
 THEMES = {
@@ -34,7 +34,7 @@ def draw(c):
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">',
         '<defs><marker id="head" markerWidth="8" markerHeight="8" refX="7" refY="4" markerUnits="userSpaceOnUse" '
         f'orient="auto"><path d="M0 0 8 4 0 8Z" fill="{c["line"]}"/></marker></defs>',
-        rect(6, 6, 348, 570, "group"),
+        rect(6, 6, 348, 618, "group"),
         text(18, 28, "Your machine", SANS, 14, "start", 600),
         box(40, "bin/remote-session"),
         box(98, "lib/caller-1-helpers.sh"),
@@ -43,33 +43,36 @@ def draw(c):
         box(272, "lib/host-1-helpers.sh"),
         box(320, "lib/host-2-cloud.sh"),
         box(368, "lib/host-2-codex.sh"),
-        box(416, "lib/host-2-screen.sh"),
-        box(464, "lib/host-3-commands.sh"),
-        box(528, "one script", font=SANS, size=14),
+        box(416, "lib/host-2-hand.sh"),
+        box(464, "lib/host-2-screen.sh"),
+        box(512, "lib/host-3-commands.sh"),
+        box(576, "one script", font=SANS, size=14),
         # entry to the caller files
         path("M180 74V97"),
         path("M180 132V155"),
-        # entry to the six host files, down the left
-        path("M56 57H30V481", head=False),
+        # entry to the seven host files, down the left
+        path("M56 57H30V529", head=False),
         path("M30 241H55"),
         path("M30 289H55"),
         path("M30 337H55"),
         path("M30 385H55"),
         path("M30 433H55"),
         path("M30 481H55"),
-        # the six host files into one script, down the right
+        path("M30 529H55"),
+        # the seven host files into one script, down the right
         path("M304 241H330", head=False),
         path("M304 289H330", head=False),
         path("M304 337H330", head=False),
         path("M304 385H330", head=False),
         path("M304 433H330", head=False),
         path("M304 481H330", head=False),
-        path("M330 241V545H305"),
-        rect(6, 628, 348, 80, "group"),
-        text(18, 650, "Host", SANS, 14, "start", 600),
-        box(662, "bash runs the script and drives tmux", x=24, w=312, font=SANS, size=14),
-        path("M180 562V661"),
-        text(192, 606, "sent over ssh", SANS, 14, "start"),
+        path("M304 529H330", head=False),
+        path("M330 241V593H305"),
+        rect(6, 676, 348, 80, "group"),
+        text(18, 698, "Host", SANS, 14, "start", 600),
+        box(710, "bash runs the script and drives tmux", x=24, w=312, font=SANS, size=14),
+        path("M180 610V709"),
+        text(192, 654, "sent over ssh", SANS, 14, "start"),
         "</svg>",
     ]
     return "\n".join(out) + "\n"

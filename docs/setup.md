@@ -37,7 +37,7 @@ For `start --cli codex`, install and sign in to Codex on the host, with `codex` 
   - **What listing adds:** the repository's allow rules apply in every worktree of it, and Claude Code doesn't stop to ask.
   - **Hooks don't wait for the listing:** `start` trusts the folder it starts in, and that is enough for the repository's own hooks to run there. Start only in a repository you trust.
   - **Which checkout:** the first line of `git worktree list`; a bare repository, a submodule and a separate git dir have none.
-  - **Never trusted, listed or not:** your home folder, a folder outside your home folder and the runs folder, and one that holds or sits in remote-session's state folder.
+  - **Never trusted, listed or not:** your home folder, a folder outside your home folder and the runs folder, and one that is, holds or sits in remote-session's state folder or config folder, `~/.ssh` or `~/.codex` (folders inside `~/.codex/worktrees` are allowed).
 
 ## Point it at a host and check it
 

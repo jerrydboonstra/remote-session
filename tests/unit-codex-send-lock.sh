@@ -10,7 +10,7 @@ scenario() (
   mode=$1
   message=hello
   case $mode in
-    busy-queue|ready-then-busy) message='say tab-one' ;;
+    busy-queue|busy-queue-mac|ready-then-busy) message='say tab-one' ;;
     turn-*) message=hello ;;
     draft-approval|draft-approval-busy) message=$'1. Check the build\n2. Then reply\nPress enter to confirm or esc to cancel' ;;
     draft-approval-prefix) message=$'prefix 1. Check the build\n2. Then reply\nPress enter to confirm or esc to cancel' ;;
@@ -46,12 +46,15 @@ scenario() (
         [ "$mode" = turn-flickers ] && [ $((reads % 2)) = 0 ] && printf '%s\n' '• Working (3s • esc to interrupt)'
         printf '%s\n' '• earlier answer' '' '────────────────────' '› hello' '────────────────────' 'GPT-6-Luna low · ~/demo'
       fi
-    elif { [ "$mode" = busy-queue ] && [ -z "$stage" ]; } || { [ "$mode" = ready-then-busy ] && [ -z "$stage" ] && [ "$reads" -gt 0 ]; }; then
+    elif { [[ $mode = busy-queue* ]] && [ -z "$stage" ]; } || { [ "$mode" = ready-then-busy ] && [ -z "$stage" ] && [ "$reads" -gt 0 ]; }; then
       cat "$root/tests/fixtures-codex/0.174.0/busy-200.screen"
-    elif [[ $mode = busy-queue || $mode = ready-then-busy ]] && [ "$stage" = pasted ]; then
+    elif [[ $mode = busy-queue* || $mode = ready-then-busy ]] && [ "$stage" = pasted ]; then
       cat "$root/tests/fixtures-codex/0.179.0/hint-200.screen"
-    elif [[ $mode = busy-queue || $mode = ready-then-busy ]] && [ "$stage" = entered ]; then
-      cat "$root/tests/fixtures-codex/0.179.0/queued-200.screen"
+    elif [[ $mode = busy-queue* || $mode = ready-then-busy ]] && [ "$stage" = entered ]; then
+      local queued_screen
+      queued_screen=$(cat "$root/tests/fixtures-codex/0.179.0/queued-200.screen")
+      [ "$mode" != busy-queue-mac ] || queued_screen=${queued_screen//shift+←/⇧←}
+      printf '%s\n' "$queued_screen"
     elif [ "$stage" = pasted ]; then
       if [ "$mode" = draft-approval-prefix ]; then
         printf '%s\n' '• earlier answer' '' '› prefix 1. Check the build' '  2. Then reply' '  Press enter to confirm or esc to cancel' 'GPT-6-Luna low · ~/demo'
@@ -101,10 +104,10 @@ scenario() (
   }
   codex_gate demo "$message"
 )
-for mode in busy-queue turn-over turn-flickers success lost moving-idle draft-approval draft-approval-prefix real-approval draft-approval-busy moving-busy busy-short busy-mixed busy-empty lock-failed ready-then-busy process-unavailable screen-unavailable; do
+for mode in busy-queue busy-queue-mac turn-over turn-flickers success lost moving-idle draft-approval draft-approval-prefix real-approval draft-approval-busy moving-busy busy-short busy-mixed busy-empty lock-failed ready-then-busy process-unavailable screen-unavailable; do
   rc=0; out=$(scenario "$mode" 2>&1) || rc=$?
   want=5
-  case $mode in turn-over|success|lost|busy-empty|real-approval|draft-approval-busy|busy-queue|ready-then-busy) want=0 ;; lock-failed) want=1 ;; esac
+  case $mode in turn-over|success|lost|busy-empty|real-approval|draft-approval-busy|busy-queue|busy-queue-mac|ready-then-busy) want=0 ;; lock-failed) want=1 ;; esac
   [ "$rc" = "$want" ] && ok "$mode: exit $want" || bad "$mode: wanted $want, got $rc/$out"
   actions=$t/$mode/actions
   locks=$(grep -cx lock "$actions" 2>/dev/null || true)
@@ -119,7 +122,7 @@ for mode in busy-queue turn-over turn-flickers success lost moving-idle draft-ap
     ! grep -q '^UNLOCKED:' "$actions" && [ "$(tail -1 "$actions")" = unlock ] && [ "$(grep -cx unlock "$actions")" = 1 ] && ok "$mode: lock held through the last operation" || bad "$mode: lock released during delivery"
     [ "$mode" != moving-busy ] || { grep -qF 'not confirmed: the text is still in the box' <<<"$out" && ok 'moving busy draft remains unconfirmed' || bad "moving busy draft: $out"; }
     [ "$mode" != moving-idle ] || { grep -qF 'not confirmed: the text is still in the box' <<<"$out" && ok 'moving idle draft remains unconfirmed' || bad "moving idle draft: $out"; }
-  elif [[ $mode = busy-queue || $mode = ready-then-busy ]]; then
+  elif [[ $mode = busy-queue* || $mode = ready-then-busy ]]; then
     if [ "$(grep -cx paste "$actions" 2>/dev/null)" = 1 ] && [ "$(grep -cx Tab "$actions" 2>/dev/null)" = 1 ] && ! grep -qx Enter "$actions"; then ok "$mode: one paste, one Tab, no Enter"
     else bad "$mode: paste/key count"; fi
     if [ "$out" = 'queued (it was busy)' ]; then ok "$mode: a send to a busy Codex session is queued"; else bad "$mode: $out"; fi

@@ -232,7 +232,7 @@ RCF=${XDG_CONFIG_HOME:-$HOME/.config}/remote-session
 # cloud call it, before they use RUNS or make anything, so a bad file strands no running session. A bad file fails,
 # never falls back to $HOME/runs: claude trusts every folder under the runs folder, so what it may name is narrow.
 runs_folder() {
-  local f=$RCF/runs l p="" n=0 c rc
+  local f=$RCF/runs l p="" n=0 c rc k
   [ -z "${REMOTE_SESSION_RUNS:-}" ] || return 0
   [ -e "$f" ] || [ -L "$f" ] || return 0
   [ -f "$f" ] && [ -r "$f" ] || fail "runs file $f: can't be read as a file"
@@ -250,10 +250,11 @@ runs_folder() {
   esac
   [ -d "$p" ] || fail "runs file $f: $p is not an existing folder"
   c=$(canon "$p")
+  k=$(protected_dirs) && [ "$k" ] || fail "runs file $f: no protected list"
   # folders are compared as files, not as text: a Mac's disk ignores letter case, so ~/.SSH is ~/.ssh
-  rc=$(python3 -I - "$c" "$HOME" "$STATE" "$HOME/.claude" "$HOME/.ssh" "$RCF" <<'PY'
+  rc=$(python3 -I - "$c" "$HOME" "$HOME/.claude" "$k" <<'PY'
 import os, sys
-c, home, kept = sys.argv[1], sys.argv[2], sys.argv[3:]
+c, home, kept = sys.argv[1], sys.argv[2], [sys.argv[3], *sys.argv[4].split("\n")]
 def same(a, b):
     try: return os.path.samefile(a, b)
     except OSError: return a == b

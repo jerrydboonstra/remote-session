@@ -215,7 +215,7 @@ paste_prompt() {
     fail "the text was pasted, but a permission prompt or dialog opened before its Enter; no Enter was sent. Read it with screen; once it is dealt with, the next send clears the text"
   else tm send-keys -t "=$S:" Enter || fail "the text was pasted, but tmux couldn't send its Enter; check with screen"; fi
   type_unlock
-  # sent while busy, Claude queues it, and its prompt event fires only when the turn reaches it. A queued message
+  # sent while busy, Claude queues it, and its prompt event may fire at once, before Claude takes it. A queued message
   # leaves the box empty (Claude shows its "Press up to edit queued messages" hint there), so text still in the box
   # a second later means the Enter was lost; the record stays for the next send
   if [ "$was" = busy ]; then
@@ -229,7 +229,7 @@ paste_prompt() {
       [ "$(state)" = exited ] && fail "claude exited"
       sleep 0.25
     done
-    fail "sent while busy, but the prompt wasn't seen to go in within 30s (no prompt or turn event after the paste; claude holds a message typed while busy until its turn ends); check with screen"
+    fail "sent while busy, but the prompt wasn't seen to go in within 30s (no prompt or turn event after the paste; claude reads a message typed while busy once the running tools finish, or when its turn ends); check with screen"
   fi
   # a slash command runs locally: no prompt event (/clear fires SessionEnd and SessionStart,
   # /help none at all), so there is nothing to wait for. Text still in the box a second later means the Enter was lost, as on the busy path

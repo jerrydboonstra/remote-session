@@ -149,7 +149,7 @@ echo "== How it works is a drawn light and dark picture, and the logo credit is 
 grep -q '^```mermaid' "$r" && bad "README still has a mermaid block (GitHub's zoom buttons cover it)" || ok "no mermaid block"
 sec=$(awk '/^## How it works$/ {on=1; next} /^## / {on=0} on' "$r")
 for v in light dark; do
-  linked_picture "$pictures/remote-session/how-it-works-$v-v1.svg" "$v" <<<"$sec" | grep -qE 'alt="[^"]{60,}"' && [ -f "$here/assets/how-it-works-$v.svg" ] \
+  linked_picture "$pictures/remote-session/how-it-works-$v-v2.svg" "$v" <<<"$sec" | grep -qE 'alt="[^"]{60,}"' && [ -f "$here/assets/how-it-works-$v.svg" ] \
     && ok "How it works shows the $v picture, with alt text" || bad "How it works lacks the $v picture, its alt text or its file"
 done
 [ -f "$here/assets/how-it-works.mmd" ] && ok "the diagram's mermaid source is kept" || bad "assets/how-it-works.mmd is missing"

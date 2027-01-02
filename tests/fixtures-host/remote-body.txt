@@ -691,7 +691,7 @@ RCF=${XDG_CONFIG_HOME:-$HOME/.config}/remote-session
 # cloud call it, before they use RUNS or make anything, so a bad file strands no running session. A bad file fails,
 # never falls back to $HOME/runs: claude trusts every folder under the runs folder, so what it may name is narrow.
 runs_folder() {
-  local f=$RCF/runs l p="" n=0 c rc
+  local f=$RCF/runs l p="" n=0 c rc k
   [ -z "${REMOTE_SESSION_RUNS:-}" ] || return 0
   [ -e "$f" ] || [ -L "$f" ] || return 0
   [ -f "$f" ] && [ -r "$f" ] || fail "runs file $f: can't be read as a file"
@@ -709,10 +709,11 @@ runs_folder() {
   esac
   [ -d "$p" ] || fail "runs file $f: $p is not an existing folder"
   c=$(canon "$p")
+  k=$(protected_dirs) && [ "$k" ] || fail "runs file $f: no protected list"
   # folders are compared as files, not as text: a Mac's disk ignores letter case, so ~/.SSH is ~/.ssh
-  rc=$(python3 -I - "$c" "$HOME" "$STATE" "$HOME/.claude" "$HOME/.ssh" "$RCF" <<'PY'
+  rc=$(python3 -I - "$c" "$HOME" "$HOME/.claude" "$k" <<'PY'
 import os, sys
-c, home, kept = sys.argv[1], sys.argv[2], sys.argv[3:]
+c, home, kept = sys.argv[1], sys.argv[2], [sys.argv[3], *sys.argv[4].split("\n")]
 def same(a, b):
     try: return os.path.samefile(a, b)
     except OSError: return a == b
@@ -1262,19 +1263,34 @@ sys.stdout.buffer.write("\n".join(entries).encode("utf-8", "surrogateescape"))
 # session rs-login-<name>, in the account's own home. The credential files are never read, copied or moved here, and the code
 # the owner pastes is typed into the pane and written nowhere: no file, no log, no events file
 rs_login_cmd() {
-  local name=$1 action=$2 prov=${3:-} line=${4:-} rec scr url code i end st
+  local name=$1 action=$2 prov=${3:-} line=${4:-} rec scr url code i end st was="" made="" now="" nowm="" mine=0
   sess "login-$name"; rec=$STATE/$S.provider
+  # the record is the provider on line 1 and, on line 2, the server's pid and the id and start time of the tmux session the sign-in
+  # made. The name alone says nothing: an ordinary session may hold it. mine=1 only when the running session is the one the record
+  # names. was and made keep the two lines as read here: nothing below reads the record to choose what to act on
+  { IFS= read -r was; IFS= read -r made; } 2>/dev/null < "$rec" || :
+  local who='#{pid}/#{session_id}/#{session_created}'
+  # a one-line record is an older version's: it can't say whose session holds the name, so nothing is typed, killed or removed
+  case $was in claude|codex)
+    if [ -z "$made" ] && tm has-session -t "=$S" 2>/dev/null; then
+      fail "an older version of remote-session (before 0.9.0) wrote the record for $S, so this version can't tell whether that session is the sign-in or someone's ordinary work. Look at it first. Only if it is the old sign-in, close it by running this on the host: tmux ${SOCK:+-L $(printf %q "$SOCK") }kill-session -t '=$S' (if it is anything else, use another name instead)."
+    fi ;;
+  esac
+  [ -n "$made" ] && [ "$made" = "$(tm display-message -p -t "=$S:" "$who" 2>/dev/null)" ] && mine=1
   case $action in
     start)
       case $prov in claude|codex) ;; *) fail "login takes claude or codex: '$prov'" ;; esac
-      tm has-session -t "=$S" 2>/dev/null && fail "$S is already running; finish it with 'login $name --check', which closes it"
+      if tm has-session -t "=$S" 2>/dev/null; then
+        [ "$mine" = 1 ] || fail "$S is already running and isn't a sign-in this command can act on; use another name"
+        fail "$S is already running; finish it with 'login $name --check', which closes it"
+      fi
       mkdir -p "$STATE" || fail "couldn't make $STATE"
       local c="claude auth login"; [ "$prov" = codex ] && c="codex login --device-auth"
       # the login shell finds the provider's binary; the shell then waits, so a login that ends fast leaves its last words on the screen
-      tm new-session -d -s "$S" -x 200 -y 50 -c "$HOME" "${scrub}bash -lc $(printf %q "$c"); echo \"login exited: \$?\"; exec sleep 600" </dev/null >/dev/null 2>&1 ||
+      made=$(tm new-session -d -P -F "$who" -s "$S" -x 200 -y 50 -c "$HOME" "${scrub}bash -lc $(printf %q "$c"); echo \"login exited: \$?\"; exec sleep 600" </dev/null 2>/dev/null) ||
         fail "couldn't make the tmux session $S"
       # the session is the lock: the record is written only by the call that made it, so a loser of a race touches nothing of the winner's
-      printf '%s\n' "$prov" > "$rec" || { tm kill-session -t "=$S" >/dev/null 2>&1; fail "couldn't write $rec"; }
+      { [ -n "$made" ] && printf '%s\n%s\n' "$prov" "$made" > "$rec"; } || { tm kill-session -t "=$S" >/dev/null 2>&1; fail "couldn't write $rec"; }
       end=$((SECONDS + ${RS_LOGIN_WAIT:-45})); url="" code=""
       while [ "$SECONDS" -lt "$end" ]; do
         # -J joins a wrapped address into one line
@@ -1296,8 +1312,8 @@ rs_login_cmd() {
       say "$S is waiting; finish the sign-in in a browser${code:+, entering the code}, then: remote-session login $name $([ "$prov" = claude ] && echo '--paste (the code on stdin), then ')--check" ;;
     paste)
       tm has-session -t "=$S" 2>/dev/null || fail "$S is not running; start it with 'login $name claude'"
-      IFS= read -r st < "$rec" 2>/dev/null || st=""
-      [ "$st" = claude ] || fail "$S signs $st in by device code, which takes no pasted line; finish it in the browser, then --check"
+      [ "$mine" = 1 ] || fail "no sign-in is waiting in $S: it isn't the session a login made; nothing was typed"
+      [ "$was" = claude ] || fail "$S signs $was in by device code, which takes no pasted line; finish it in the browser, then --check"
       [ -n "$line" ] || fail "nothing to paste"
       paste_safe "$line" "the pasted line"
       type_lock paste || busy_typing
@@ -1314,7 +1330,7 @@ rs_login_cmd() {
       if [ "$st" = ended ]; then say "pasted into $S, and its sign-in has ended; check it with: remote-session login $name --check"
       else say "pasted into $S; its sign-in was still running after ${RS_LOGIN_PASTE_WAIT:-30}s, so the pane was cleared anyway and may redraw; check it with: remote-session login $name --check"; fi ;;
     check)
-      IFS= read -r st < "$rec" 2>/dev/null || st=$prov
+      st=${was:-$prov}
       case $st in claude|codex) ;; *) fail "login --check needs the provider: no login for $name is pending ('login $name claude' or 'codex' starts one)" ;; esac
       # a provider's status text may name the account: only its exit code, or for Claude the signed-in flag and method, is read
       local ok=1 m=""
@@ -1323,7 +1339,17 @@ rs_login_cmd() {
         m=$(bounded 30 env bash -lc 'claude auth status' 2>/dev/null) && [[ $m == *'"loggedIn": true'* ]] && ok=0
         m=$(sed -n 's/.*"authMethod": *"\([^"]*\)".*/\1/p' <<<"$m")
       fi
-      tm kill-session -t "=$S" >/dev/null 2>&1; rm -f "$rec"
+      # the wait may have outlasted the sign-in, and the name may be another session's now: end only the session the record named,
+      # tested by the server in the same command as the kill
+      if codex_valid_owner "$made"; then
+        i=${made#*/}; i=${i%%/*}
+        tm if-shell -F -t "$i" "#{==:$who,$made}" "kill-session -t $i" '' >/dev/null 2>&1
+      fi
+      if tm has-session -t "=$S" 2>/dev/null; then say "$S isn't this sign-in's session; it was left running"; fi
+      # only the record this check read: a sign-in started during the wait has written its own
+      # debt: compare, then remove; a record written between the two still goes. A lock over start and check would close that
+      { IFS= read -r now; IFS= read -r nowm; } 2>/dev/null < "$rec" || :
+      if [ "$now" = "$was" ] && [ "$nowm" = "$made" ]; then rm -f "$rec"; fi
       if [ "$ok" = 0 ]; then say "$st: signed in${m:+ ($m)}"; return 0; fi
       say "$st: not signed in"; return 1 ;;
   esac
@@ -1333,17 +1359,45 @@ rs_login_cmd() {
 # (code.claude.com/docs/en/permissions, "Project allow rules and workspace trust"): in a linked worktree the key is the
 # main checkout's, which is the first entry of `git worktree list`. start records that one only for a checkout the host's
 # trusted-repos file lists; otherwise it says so and goes on.
+# protected_dirs: the folders no session is given, one canonical path a line, the state folder first. Every folder check reads
+# this list. Fails, printing nothing, when one can't be worked out: a short list must not pass for the whole one
+protected_dirs() {
+  local d c out=""
+  for d in "$STATE" "$RCF" "$HOME/.ssh" "$HOME/.codex"; do
+    c=$(canon "$d") && [[ $c == /* ]] || return 1
+    out+=$c$'\n'
+  done
+  printf '%s' "$out"
+}
+# protected_hit <dir> [start]: prints the protected folder <dir> is, holds or sits in; 0 for a hit, 1 for none, 2 (or 127 when
+# this file isn't loaded) when the list can't be read, which every caller refuses. With start, a folder strictly below
+# ~/.codex/worktrees, where Codex keeps its own worktrees, passes the ~/.codex entry alone; the path compared is the resolved one
+protected_hit() {
+  local list p c d
+  list=$(protected_dirs) && [ -n "$list" ] || return 2
+  c=$(canon "$HOME/.codex"); d=$(canon "$1")
+  while IFS= read -r p; do
+    if [ "${2:-}" = start ] && [ "$p" = "$c" ] && [[ $d == "$c"/worktrees/?* ]]; then continue; fi
+    if [[ $1 == "$p" || $1 == "$p"/* || $p == "$1"/* ]] || codex_related "$1" "$p"; then echo "$p"; return 0; fi
+  done <<<"$list"
+  return 1
+}
 # start_dir_why <dir>: where start may run: under $RUNS, or in any folder below the account's home (a caller that picks its own
 # workspace, ~/proj/<repo>-worktrees/<name>), never the home folder itself, since trust on a folder counts for every folder
-# under it. trust then accepts that one folder. Anywhere else is refused, and so are $STATE, the folders under it and the
-# folders it is under: a session there, trusted, could rewrite every session's records. Prints why and returns 1 for a
-# refused folder, else nothing. It never calls fail, so main_trust can ask it of a folder the start does not run in
+# under it. trust then accepts that one folder. Anywhere else is refused, and so are the protected folders (protected_dirs),
+# the folders under them and the folders they are under: a session there, trusted, could rewrite what they hold. Prints why
+# and returns 1 for a refused folder, else nothing. It never calls fail, so main_trust can ask it of a folder the start does
+# not run in
 start_dir_why() {
-  local h kept; h=$(canon "$HOME") kept=$(canon "$STATE")
+  local h kept p rc=0; h=$(canon "$HOME") kept=$(canon "$STATE")
   if [ "$1" = "$h" ] || [ "$1" -ef "$h" ]; then
     echo "$1 is the home folder; trust there would cover every folder under it, so start in a folder below it"
   elif [[ $1 == "$kept" || $1 == "$kept"/* || $kept == "$1"/* ]] || codex_related "$1" "$kept"; then
     echo "$1 holds remote-session's own records ($kept); a session there could rewrite them, so start in another folder"
+  elif p=$(protected_hit "$1" start) || { rc=$?; false; }; then
+    echo "$1 is, holds or sits in $p, a protected folder; start in another folder"
+  elif [ "$rc" != 1 ]; then
+    echo "$1 can't be checked: the list of protected folders can't be read; nothing is started there"
   elif [[ $1 == "$RUNS"/* || $1 == "$h"/* ]]; then
     return 0
   else
@@ -1421,9 +1475,10 @@ main_trust() {
   if [ -n "$allowed" ]; then
     TRUST_ADVICE="To let start trust it, and with it every worktree of that repository, add the line $MAIN to $RCF/trusted-repos on this host; or run claude there once and answer Yes"
   else
-    never="start never records trust there (it is the home folder, outside $HOME and $RUNS, or holds remote-session's records)"
+    never="start never records trust there (it is the home folder, outside $HOME and $RUNS, or holds remote-session's records or a protected folder)"
+    local hit=0; protected_hit "$MAIN" start >/dev/null || hit=$?
     # an answer given in the home folder isn't kept; -ef also knows it in another letter case
-    if [ "$MAIN" = "$(canon "$HOME")" ] || [ "$MAIN" -ef "$HOME" ]; then
+    if [ "$hit" != 1 ] || [ "$MAIN" = "$(canon "$HOME")" ] || [ "$MAIN" -ef "$HOME" ]; then
       TRUST_ADVICE="$never; start from a clone in a folder below $HOME or $RUNS"
     else
       TRUST_ADVICE="$never; run claude there once and answer Yes, or start from a clone in a folder below $HOME or $RUNS"
@@ -1580,10 +1635,10 @@ codex_start_dir() {
 }
 
 codex_check() {
-  local a protected home state config extra=""
+  local a protected rc home extra=""
   codex_start_dir
   bounded 20 bash -lc 'command -v codex' >/dev/null 2>&1 || fail "codex missing from the login shell's PATH; nothing was started"
-  home=$(canon "$HOME"); state=$(canon "$STATE"); config=$(canon "$RCF")
+  home=$(canon "$HOME")
   while IFS= read -r a; do
     [ -n "$a" ] || continue
     [[ $a == /* && $a != *[[:cntrl:]]* ]] || fail "--add-dir takes an absolute folder without control characters"
@@ -1591,10 +1646,9 @@ codex_check() {
     [ -d "$a" ] || fail "--add-dir is not a folder: $a"
     # Same start_dir_ok boundaries, with the option named in every refusal.
     [ "$a" != "$home" ] && [[ $a == "$RUNS"/* || $a == "$home"/* ]] || fail "--add-dir is outside the allowed start folders: $a"
-    for protected in "$state" "$config" "$(canon "$HOME/.codex")" "$(canon "$HOME/.ssh")"; do
-      [[ $a != "$protected" && $a != "$protected"/* && $protected != "$a"/* ]] || fail "--add-dir overlaps protected folder $protected: $a"
-      ! codex_related "$a" "$protected" || fail "--add-dir overlaps protected folder $protected: $a"
-    done
+    rc=0; protected=$(protected_hit "$a") || rc=$?
+    [ "$rc" != 0 ] || fail "--add-dir overlaps protected folder $protected: $a"
+    [ "$rc" = 1 ] || fail "--add-dir can't be checked against the protected folders: $a"
     extra+="${extra:+$'\n'}$a"
   done <<<"$adirs"
   adirs=$extra
@@ -1756,7 +1810,7 @@ codex_tools_prepare() {
 # Inspect only descendants of this session. Diagnostics contain a server name or PID, never a process command line.
 codex_tools_process_check() {
   local pids pid args result again
-  pids=$(codex_processes) || { echo 'tool process tree could not be read'; return 1; }
+  pids=$(codex_processes partial) || { echo 'tool process tree could not be read'; return 1; }
   [ -n "$pids" ] || { echo 'tool process tree could not be read'; return 1; }
   while IFS= read -r pid; do
     [[ $pid =~ ^[0-9]+$ ]] || { echo 'tool process tree could not be read'; return 1; }
@@ -1884,6 +1938,8 @@ codex_snapshot() {
     }' <<<"$snapshot" || return 1
   return "$part"
 }
+# The pids of the session's processes. With a word ($1, any), a pane left out of the list returns 3, after the pids of the rest;
+# any other failure, and a list with no pid, is 1.
 codex_processes() {
   local owner=${CODEX_CREATED:-} row name mark server id created
   if [ -z "$owner" ]; then
@@ -1893,10 +1949,12 @@ codex_processes() {
     owner=$server/$id/$created
   fi
   codex_valid_owner "$owner" || return 1
-  local snapshot
-  snapshot=$(codex_snapshot "$owner") || return 1
+  local snapshot rc=0
+  snapshot=$(codex_snapshot "$owner" "${1:+3}") || rc=$?
+  [ "$rc" = 0 ] || [ "$rc" = 3 ] || return 1
   [ -n "$snapshot" ] || return 1
   cut -f1 <<<"$snapshot"
+  return "$rc"
 }
 codex_identity() {
   LC_ALL=C TZ=UTC ps -p "$1" -o stat= -o lstart= 2>/dev/null |
@@ -2006,15 +2064,16 @@ codex_list_state() {
   elif [ "$rc" = 0 ] && codex_unmarked "$row"; then echo 'codex?'
   else state; fi
 }
-# 0: Codex found; 1: a readable process list has no Codex; 2: the probe could not answer.
+# 0: Codex found; 1: a readable process list has no Codex; 2: the probe could not answer. With a word ($1, any), Codex not found
+# while a look left a pane out of the list is 2 too.
 codex_alive() {
-  local pid comm args pids again uncertain=''
-  pids=$(codex_processes) || return 2
+  local want=${1:-} pid comm args pids again uncertain='' part=''
+  pids=$(codex_processes "$want") || { [ "$?" = 3 ] || return 2; part=1; }
   [ -n "$pids" ] || return 2
   while IFS= read -r pid; do
     [[ $pid =~ ^[0-9]+$ ]] || return 2
     if ! comm=$(ps -p "$pid" -o comm= 2>/dev/null) || [ -z "$comm" ]; then
-      again=$(codex_processes) || return 2
+      again=$(codex_processes "$want") || { [ "$?" = 3 ] || return 2; part=1; }
       [ -n "$again" ] || return 2
       # A process can end between the snapshot and its detail read. Only a readable new list proves that.
       if grep -qxF "$pid" <<<"$again"; then uncertain=1; fi
@@ -2024,7 +2083,7 @@ codex_alive() {
       codex) return 0 ;;
       node)
         if ! args=$(ps -p "$pid" -o args= 2>/dev/null) || [ -z "$args" ]; then
-          again=$(codex_processes) || return 2
+          again=$(codex_processes "$want") || { [ "$?" = 3 ] || return 2; part=1; }
           [ -n "$again" ] || return 2
           if grep -qxF "$pid" <<<"$again"; then uncertain=1; fi
           continue
@@ -2032,13 +2091,13 @@ codex_alive() {
         [[ $args =~ (^|[/[:space:]])codex([/[:space:].-]|$) ]] && return 0 ;;
     esac
   done <<<"$pids"
-  [ -z "$uncertain" ] || return 2
+  [ -z "$uncertain$part" ] || return 2
   return 1
 }
 
 codex_idle_read() {
   local p alive=0
-  codex_alive || alive=$?
+  codex_alive partial || alive=$?
   case $alive in
     1) echo exited; return 0 ;;
     0) ;;
@@ -2117,8 +2176,10 @@ codex_screen() {
         if (mode == "--draft" && typed) { print "typed"; exit }
         above=0; hint=0
         for (i=mark-1; i>0; i--) if (lines[i] !~ /^[[:space:]]*$/ && !(i==mark-1 && top)) { above=i; break }
-        # debt: a quote of this row indented 4 spaces reads busy too; the safe way round.
-        queued = above && lines[above] ~ /^    shift\+← edit last queued message[[:space:]]*$/
+        # The key is one or two words: ⇧← on macOS, shift+← elsewhere, or whatever the user bound.
+        # debt: any one or two words at 4 spaces (list markers, plain words) read busy too, the safe way round; a send to an
+        # idle screen showing such a row types, presses no Enter and exits 5 with the text in the box.
+        queued = above && lines[above] ~ /^    [^[:space:]]+( [^[:space:]]+)? edit last queued message[[:space:]]*$/
         for (i=bottom+1; bottom && i<=NR; i++) if (lines[i] ~ /^[[:space:]]*tab to queue message[[:space:]]*$/) hint=1
         if (mode == "--queue") {
           block=0; n=0; row=""
@@ -2206,11 +2267,17 @@ codex_frame() {
 CODEX_LIKE='import re, sys, unicodedata
 def cells(text):
     return sum(0 if unicodedata.combining(c) or unicodedata.category(c) == "Cf" else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+# A run of spaces and tabs is one space on both sides: a tab is drawn as spaces. The row is measured as drawn; the next word
+# follows one space, unless a tab sits there, which may be drawn up to 8 wide.
 def like(text, first, lead, width):
-    if not text or not first.startswith(text):
+    parts = re.split(r"[ \t]+", text)
+    seen = re.match(r"[ \t]+".join(map(re.escape, parts)), first) if text else None
+    if not seen:
         return False
-    word = re.match(r"\s+(\S+)", first[len(text):])
-    return text == first or cells(lead + text) >= width or bool(word and cells(lead + text + " " + word[1]) > width)
+    rest = first[seen.end():]
+    word = re.match(r"(\s+)(\S+)", rest)
+    gap = word[1].replace("\t", " " * 8) if word and "\t" in word[1] else " "
+    return not rest or cells(lead + text) >= width or bool(word and cells(lead + text + gap + word[2]) > width)
 def firstline(message):
     return next((line.strip() for line in message.splitlines() if line.strip()), "")
 '
@@ -2430,19 +2497,25 @@ codex_list_line() {
   word=$(codex_list_state "$1") || return 5
   printf '%s %s%s\n' "$1" "$word" "${2:+ $2}"
 }
-
+# shellcheck shell=bash
+# The search for sessions remote-session didn't start that run claude or codex, for list. Definitions only; it reads what
+# host-2-codex.sh reads (codex_snapshot, codex_alive).
 # hand_started_kind <session id>: claude or codex when one runs in any pane of the session (as the pane's own program or below its
-# shell), by claude_name and codex_alive. 1: neither. 2: the process list couldn't be read
+# shell), by claude_name and codex_alive. 1: neither. 2: the process list couldn't be read, or neither was found while a pane
+# was left out of it (codex_snapshot's 3, and codex_alive with a word)
 hand_started_kind() {
-  local owner snapshot pid stamp comm rc=0
+  local owner snapshot pid stamp comm rc=0 part=0
   if ! { owner=$(tm display-message -p -t "$1" '#{pid}/#{session_id}/#{session_created}' 2>/dev/null) && codex_valid_owner "$owner"; }; then
     tm has-session -t "$1" 2>/dev/null || return 1; return 2
   fi
-  snapshot=$(codex_snapshot "$owner") || { tm has-session -t "$1" 2>/dev/null || return 1; return 2; }
-  [ -n "$snapshot" ] || return 1   # a pane whose program ended (remain-on-exit) is in no process list: it runs neither
+  snapshot=$(codex_snapshot "$owner" 3) || part=$?
+  [ "$part" = 0 ] || [ "$part" = 3 ] || { tm has-session -t "$1" 2>/dev/null || return 1; return 2; }
+  # a pane whose program ended (remain-on-exit) is in no process list: it runs neither. One left out may run either
+  [ -n "$snapshot" ] || { [ "$part" = 0 ] || return 2; return 1; }
+  # shellcheck disable=SC2034  # pid and stamp are read only to reach comm
   while IFS=$'\t' read -r pid stamp comm; do claude_name "$comm" && { echo claude; return 0; }; done <<<"$snapshot"
-  CODEX_CREATED=$owner codex_alive || rc=$?
-  case $rc in 0) echo codex ;; 1) return 1 ;; *) return 2 ;; esac
+  CODEX_CREATED=$owner codex_alive partial || rc=$?
+  case $rc in 0) echo codex ;; 1) [ "$part" = 0 ] || return 2; return 1 ;; *) return 2 ;; esac
 }
 # hand_started_lines <socket note> <rows>: a line `<tmux name> hand-started claude|codex<note>` for each row ("<session id>", a tab,
 # the name) whose session runs one. The name's space, tab, | and control characters print as ?. Read only: it types nothing and
@@ -2462,6 +2535,7 @@ hand_started_lines() {
 }
 # hand_started_local: with no tmux-socket-also, the chosen server's sessions that list shows no other line for
 hand_started_local() {
+  # shellcheck disable=SC2034  # tm reads dflt
   local dflt="" id n rows=""
   while IFS=$'\t' read -r id n; do
     case $n in rs-*|"") continue ;; esac
@@ -2697,7 +2771,7 @@ paste_prompt() {
     fail "the text was pasted, but a permission prompt or dialog opened before its Enter; no Enter was sent. Read it with screen; once it is dealt with, the next send clears the text"
   else tm send-keys -t "=$S:" Enter || fail "the text was pasted, but tmux couldn't send its Enter; check with screen"; fi
   type_unlock
-  # sent while busy, Claude queues it, and its prompt event fires only when the turn reaches it. A queued message
+  # sent while busy, Claude queues it, and its prompt event may fire at once, before Claude takes it. A queued message
   # leaves the box empty (Claude shows its "Press up to edit queued messages" hint there), so text still in the box
   # a second later means the Enter was lost; the record stays for the next send
   if [ "$was" = busy ]; then
@@ -2711,7 +2785,7 @@ paste_prompt() {
       [ "$(state)" = exited ] && fail "claude exited"
       sleep 0.25
     done
-    fail "sent while busy, but the prompt wasn't seen to go in within 30s (no prompt or turn event after the paste; claude holds a message typed while busy until its turn ends); check with screen"
+    fail "sent while busy, but the prompt wasn't seen to go in within 30s (no prompt or turn event after the paste; claude reads a message typed while busy once the running tools finish, or when its turn ends); check with screen"
   fi
   # a slash command runs locally: no prompt event (/clear fires SessionEnd and SessionStart,
   # /help none at all), so there is nothing to wait for. Text still in the box a second later means the Enter was lost, as on the busy path

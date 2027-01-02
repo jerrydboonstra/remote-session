@@ -140,7 +140,7 @@ d = json.load(open(sys.argv[1])); d["projects"].setdefault(sys.argv[2], {})["has
 json.dump(d, open(sys.argv[1], "w"))' "$HOME/.claude.json" "$1"; }
 
 echo "== a bad runs file"
-mk "$HOME/myruns" "$HOME/.claude/sub" "$HOME/.ssh/sub" "$XDG_CONFIG_HOME/remote-session/sub" "$HOME/.local/state/remote-session/x" "$HOME/two" "$HOME/gw" "$HOME/ww"
+mk "$HOME/myruns" "$HOME/.claude/sub" "$HOME/.ssh/sub" "$HOME/.codex/sub" "$XDG_CONFIG_HOME/remote-session/sub" "$HOME/.local/state/remote-session/x" "$HOME/two" "$HOME/gw" "$HOME/ww"
 chmod g+w "$HOME/gw"; chmod o+w "$HOME/ww"
 ln -s "$HOME" "$t/homelink"; ln -s "$HOME/.ssh" "$HOME/sshlink"; ln -s / "$t/rootlink"
 : > "$HOME/afile"
@@ -171,7 +171,7 @@ refused "a link to /" "is the filesystem root" "$t/rootlink\n"
 refused "the home folder" "is the home folder" "$HOME\n"
 refused "~/" "is the home folder" "~/\n"
 refused "a link to home" "is the home folder" "$t/homelink\n"
-for d in .local/state/remote-session .local/state/remote-session/x .local/state .claude .claude/sub .ssh .ssh/sub; do
+for d in .local/state/remote-session .local/state/remote-session/x .local/state .claude .claude/sub .ssh .ssh/sub .codex .codex/sub; do
   refused "~/$d" "may not be, hold or sit in" "~/$d\n"
 done
 refused "a link to ~/.ssh" "may not be, hold or sit in" "$HOME/sshlink\n"
@@ -261,10 +261,12 @@ ask="remote-session: %s $said, so Claude Code may stop to ask."
 add() { printf 'To let start trust it, and with it every worktree of that repository, add the line %s to %s on this host; or run claude there once and answer Yes' "$1" "$tl"; }
 # line <main>: for an allowed folder that is not listed
 line() { printf "$ask %s" "$1" "$(add "$1")"; }
-never="start never records trust there (it is the home folder, outside $HOME and $t/work, or holds remote-session's records)"
+never="start never records trust there (it is the home folder, outside $HOME and $t/work, or holds remote-session's records or a protected folder)"
 below="start from a clone in a folder below $HOME or $t/work"
 # line_no <main>: for a folder start may never trust
 line_no() { printf "$ask %s; run claude there once and answer Yes, or %s" "$1" "$never" "$below"; }
+# line_kept <main>: a protected folder; no advice to trust it by hand
+line_kept() { printf "$ask %s; %s" "$1" "$never" "$below"; }
 line_home() { printf "$ask %s; %s" "$HOME" "$never" "$below"; }
 # records <label> <line, or "" for none> <name> <dir> <folders recorded>... -- <start args>...
 records() {
@@ -349,9 +351,9 @@ forbidden() {
   rm -f "$tl"
 }
 repo "$t/outside/repo"; forbidden "a main checkout outside home and the runs folder" f1 "$t/outside/repo" "$(line_no "$t/outside/repo")"
-repo "$S_DIR/repo";     forbidden "a main checkout in the state folder" f2 "$S_DIR/repo" "$(line_no "$S_DIR/repo")"
-repo "$HOME/.local";    forbidden "a main checkout that holds the state folder" f3 "$HOME/.local" "$(line_no "$HOME/.local")"
-records "--workspace with a base that holds the state folder (f3c)" "$(line_no "$HOME/.local")" f3c "$HOME/.local" "$HOME/.local/.claude/worktrees/f3c" -- --workspace provider-worktree
+repo "$S_DIR/repo";     forbidden "a main checkout in the state folder" f2 "$S_DIR/repo" "$(line_kept "$S_DIR/repo")"
+repo "$HOME/.local";    forbidden "a main checkout that holds the state folder" f3 "$HOME/.local" "$(line_kept "$HOME/.local")"
+records "--workspace with a base that holds the state folder (f3c)" "$(line_kept "$HOME/.local")" f3c "$HOME/.local" "$HOME/.local/.claude/worktrees/f3c" -- --workspace provider-worktree
 rm -rf "$HOME/.local/.git" "$HOME/.local/.claude"
 repo "$HOME";           forbidden "the home folder as main checkout" f4 "$HOME" "$(line_home)"
 list "$HOME"
@@ -431,10 +433,10 @@ if [ "$t/case" -ef "$t/Case" ]; then
   echo "gitdir: $HOME/.LOCAL/.git/worktrees/c7-wt" > "$P/c7-wt/.git"
   # with start-trusted-repos the start goes on and nothing is recorded for that main checkout, listed or not: it is never trusted
   rm -f "$tl"
-  records "a main checkout that holds the state folder under another spelling: its own folder only, and the line" "$(line_no "$HOME/.LOCAL")" c7 "$P/c7-wt" "$P/c7-wt" --
+  records "a main checkout that holds the state folder under another spelling: its own folder only, and the line" "$(line_kept "$HOME/.LOCAL")" c7 "$P/c7-wt" "$P/c7-wt" --
   wt "$HOME/.local" "$P/c9-wt"; echo "gitdir: $HOME/.LOCAL/.git/worktrees/c9-wt" > "$P/c9-wt/.git"   # c7 trusted c7-wt, which would hide a record for it
   list "$HOME/.LOCAL"
-  records "and the same when it is listed" "$(line_no "$HOME/.LOCAL")" c9 "$P/c9-wt" "$P/c9-wt" --
+  records "and the same when it is listed" "$(line_kept "$HOME/.LOCAL")" c9 "$P/c9-wt" "$P/c9-wt" --
   rm -f "$tl"
   rm -rf "$HOME/.local/.git" "$HOME/.local/.claude"
   echo "  skip (the disk ignores case): a folder that differs from the state folder only by case"
@@ -468,4 +470,52 @@ if [ "$rc" = 0 ] && why=$(recorded "$P/m9-wt"); then ok "a host with no git reco
 drop u5
 
 [ ! -e "$t/ssh-called" ] && ok "nothing called ssh" || bad "ssh was called: $(cat "$t/ssh-called")"
+echo "== protected folders"
+export XDG_CONFIG_HOME=$HOME/.config
+tl=$XDG_CONFIG_HOME/remote-session/trusted-repos
+rc_dir=$XDG_CONFIG_HOME/remote-session
+mk "$HOME/.ssh/sub" "$HOME/.codex/sessions/x" "$rc_dir" "$XDG_CONFIG_HOME/other" "$HOME/.claude/sub"
+rm -f "$tl" "$rc_dir/runs"
+# shut <label> <folder> <named>: neither CLI starts there, the protected folder is named, and no trust is recorded
+shut() {
+  local cli flags why=""
+  for cli in claude codex; do
+    flags=(--mode default --no-remote-control); [ "$cli" != codex ] || flags=(--cli codex --mode auto)
+    rm -f "$t/args"; keep
+    rs start shut "$2" "${flags[@]}"
+    [ "$rc" = 5 ] && grep -qF -- "$3" <<<"$out" || why="$cli: exit $rc: $out"
+    [ ! -e "$t/args" ] || why="$cli ran"
+    cmp -s "$t/before.json" "$HOME/.claude.json" || why="$cli: .claude.json changed"
+    drop shut
+  done
+  if [ -z "$why" ]; then ok "$1: refused for Claude and Codex"; else bad "$1: $why"; fi
+}
+shut "the ssh folder" "$HOME/.ssh" "$HOME/.ssh"
+shut "a folder in the ssh folder" "$HOME/.ssh/sub" "$HOME/.ssh"
+shut "the codex folder" "$HOME/.codex" "$HOME/.codex"
+shut "a folder in the codex folder" "$HOME/.codex/sessions/x" "$HOME/.codex"
+shut "the config folder" "$rc_dir" "$rc_dir"
+shut "the folder above the config folder" "$XDG_CONFIG_HOME" "$rc_dir"
+ln -s "$HOME/.codex/sessions" "$HOME/.codex/worktrees"
+shut "worktrees as a link to sessions" "$HOME/.codex/worktrees/x" "$HOME/.codex"
+rm "$HOME/.codex/worktrees"; mk "$HOME/.codex/worktrees/a/b"
+shut "the codex worktrees folder itself" "$HOME/.codex/worktrees" "$HOME/.codex"
+ln -s "$HOME/.ssh" "$HOME/.codex/worktrees/out"
+shut "a link in worktrees that leads to the ssh folder" "$HOME/.codex/worktrees/out" "$HOME/.ssh"
+# still allowed
+repo "$P/own"
+for d in "$XDG_CONFIG_HOME/other" "$HOME/.claude/sub" "$P/own/.claude/worktrees/w" "$HOME/.codex/worktrees/a/b"; do
+  mkdir -p "$d"; rs start open "$d" --mode default --no-remote-control
+  if [ "$rc" = 0 ]; then ok "starts as before in ${d#"$HOME"/}"; else bad "allowed ${d#"$HOME"/}: exit $rc: $out"; fi
+  drop open
+done
+repo "$HOME/.ssh/repo"; wt "$HOME/.ssh/repo" "$P/pm-wt"; list "$HOME/.ssh/repo"
+keep; rs start pm "$P/pm-wt" --mode default --no-remote-control
+if [ "$rc" = 0 ] && recorded "$P/pm-wt" && grep -qF 'never records trust there' <<<"$out" && ! grep -qF 'answer Yes' <<<"$out"; then
+  ok "a protected main checkout that is listed gets no trust, and no advice to give it"
+else bad "protected main checkout: exit $rc: $out"; fi
+drop pm
+mk "$HOME/.codex/worktrees/keys"; rm -rf "$HOME/.ssh"; ln -s "$HOME/.codex/worktrees/keys" "$HOME/.ssh"
+shut "the ssh folder as a link into worktrees" "$HOME/.codex/worktrees/keys" "a protected folder"
+rm -f "$tl" "$HOME/.ssh"
 rs_summary
