@@ -24,7 +24,7 @@ case "\${1:-}" in --version) echo "9.9.9 (fake)"; exit ;; auth) echo '{"loggedIn
 echo "\$(date +%s) SessionStart" >> "\$RS_EVENTS"
 b=\$(printf '─%.0s' \$(seq 1 40))
 printf '%s\n%s\n%s\n  ⏸ manual mode on\n' "\$b" "❯ " "\$b"
-exec "$t/cat/claude" > "$t/got.\$(basename "\$PWD")"
+exec "$t/cat/claude" > "$t/got.\$(basename "\$RS_EVENTS" .events)"
 EOS
 chmod +x "$t/bin/claude"
 rs() { out=$("$here/remote-session" "$@" 2>"$t/err"); rc=$?; err=$(cat "$t/err"); }
@@ -33,11 +33,31 @@ hook() { printf '%s' "${3:-{\}}" | RS_EVENTS=$S/$1.events "$S/reply-hook.sh" "$2
 # ups_json <prompt>, stop_json <message>: the captured inputs, with the one field set
 ups_json() { python3 -I -c 'import json,sys; d=json.loads(open(sys.argv[1]).readline()); d["prompt"]=sys.argv[2]; print(json.dumps(d))' "$fx/UserPromptSubmit.jsonl" "$1"; }
 stop_json() { python3 -I -c 'import json,sys; d=json.loads(open(sys.argv[1]).readline()); d["last_assistant_message"]=sys.argv[2]; print(json.dumps(d))' "$fx/Stop.jsonl" "$1"; }
-# turn <name> <text> [prompt-as-the-hook-sees-it]: send <text>; a second later the hook gets its UserPromptSubmit
-# after_asked <name> <old inode>: returns once <name>.asked is a new file (send writes it by rename, so each write has a new inode), capped at 20s
-after_asked() { local i; for i in $(seq 200); do [ "$(ls -i "$S/$1.asked" 2>/dev/null | awk '{print $1}')" != "$2" ] && [ -e "$S/$1.asked" ] && return 0; sleep 0.1; done; return 1; }   # hold: a poll's interval, capped
-turn() { local n=$1 text=$2 seen=${3-$2} ino; ino=$(ls -i "$S/$n.asked" 2>/dev/null | awk '{print $1}'); ( after_asked "$n" "$ino"; hook "$n" UserPromptSubmit "$(ups_json "$seen")" ) & rs send "$n" "$text"; wait; }
+# fire <name> <text> <hook json>: send <text>, and give the hook <json> as its UserPromptSubmit once the text's last line has
+# reached the fake claude, as Claude Code logs the event only after the Enter. Fired sooner, on a busy host, it lands before send
+# counts the events and send never sees it. The fake's file keeps earlier sends, so only what arrives from here on is looked at.
+# When the text never arrives within the cap, nothing is fired and the failure line says so
+fire() {
+  local n=$1 text=$2 json=$3 from=0
+  [ ! -f "$t/got.$n" ] || from=$(wc -c < "$t/got.$n" | tr -d ' ')
+  rm -f "$t/unfired"
+  ( for _ in $(seq 600); do   # poll: capped, about a minute or more
+      if tail -c +"$((from + 1))" "$t/got.$n" 2>/dev/null | grep -qF -- "${text##*$'\n'}"; then hook "$n" UserPromptSubmit "$json"; exit; fi
+      sleep 0.1 # poll
+    done; : > "$t/unfired" ) &
+  rs send "$n" "$text"; wait
+  [ ! -e "$t/unfired" ] || err+=" (the text never reached claude, so no prompt event was fired)"
+}
+# turn <name> <text> [prompt-as-the-hook-sees-it]: send <text>; once it arrives the hook gets its UserPromptSubmit
+turn() { fire "$1" "$2" "$(ups_json "${3-$2}")"; }
 files() { ls "$S/$1".{asked,turn,reply} 2>/dev/null | sed "s|$S/$1\.||" | tr '\n' ' '; }
+
+# age_asked <name> <seconds>: the saved time asked, moved that far into the past
+age_asked() { python3 -I -c 'import sys, datetime as d
+p, n = sys.argv[1], int(sys.argv[2])
+lines = open(p).read().split("\n")
+lines[2] = (d.datetime.now(d.timezone.utc) - d.timedelta(seconds=n)).strftime("%Y-%m-%dT%H:%M:%SZ")
+open(p, "w").write("\n".join(lines))' "$S/$1.asked" "$2"; }
 
 echo "== the captured inputs hold the fields reply reads"
 python3 -I - "$fx" <<'PY' && ok "UserPromptSubmit: prompt, prompt_id, session_id; Stop: last_assistant_message, prompt_id, session_id" || bad "a captured field is missing"
@@ -63,8 +83,15 @@ rs reply r1; [ "$rc" = 1 ] && [ "$err" = busy ] && ok "a running turn: exit 1 an
 hook r1 Stop "$(stop_json 'ALPHA')"
 rs reply r1
 [ "$rc" = 0 ] && [ "$out" = ALPHA ] && ok "prints the reply and exits 0" || bad "reply: exit $rc: [$out] $err"
-grep -qE '^remote-session: the reply to the message sent 20[0-9-]+T[0-9:]+Z \([0-9]+s ago\)$' <<<"$err" && ok "stderr names the time to the second and how long ago" || bad "stderr: $err"
+if grep -qE '^remote-session: the reply to the message sent 20[0-9-]+T[0-9:]+Z \(([0-9]+s|[0-9]+ min) ago\)$' <<<"$err"; then
+  ok "stderr names the time to the second and how long ago"
+else bad "stderr: $err"; fi
 [ "$(stat -c %a "$S/r1.asked" 2>/dev/null || stat -f %Lp "$S/r1.asked")" = 600 ] && ok ".asked is mode 600" || bad ".asked mode"
+# 65 and not 90 or more, so a slow call has most of a minute before it reads "2 min"
+age_asked r1 65; rs reply r1
+if [ "$rc" = 0 ] && grep -qE '\(1 min ago\)$' <<<"$err"; then
+  ok "a message sent 65 seconds ago reads 1 min ago"
+else bad "65s old: exit $rc: $err"; fi
 msg=$'First line: café ✓ 日本語\n\nThird line, after a blank one.\tTab kept.'
 turn r1 $'Reply in three lines.\nSecond line of the message.'
 hook r1 Stop "$(stop_json "$msg")"
@@ -75,7 +102,7 @@ echo "== a long paste: the hook's prompt is wrapped; a wrong wrapper does not ma
 long=$(python3 -c 'print("\n".join("filler line %d of a long pasted block" % i for i in range(1,80)) + "\nNow count from 1 to 25, one number per line, and nothing else.")')
 python3 -I -c 'import json,sys; ups=[json.loads(l) for l in open(sys.argv[1]) if l.strip()]; sys.stdout.write(json.dumps(ups[2]))' "$fx/UserPromptSubmit.jsonl" > "$t/long-ups.json"
 grep -q '<pasted_content id=' "$t/long-ups.json" && ok "the captured long paste is wrapped in a pasted_content tag pair" || bad "no wrapper in the capture"
-ino=$(ls -i "$S/r1.asked" 2>/dev/null | awk '{print $1}'); ( after_asked r1 "$ino"; hook r1 UserPromptSubmit "$(cat "$t/long-ups.json")" ) & rs send r1 "$long"; wait   # hold: the hook fires after the paste, as in turn()
+fire r1 "$long" "$(cat "$t/long-ups.json")"
 hook r1 Stop "$(stop_json 'LONGREPLY')"; rs reply r1
 [ "$rc" = 0 ] && [ "$out" = LONGREPLY ] && ok "the captured, wrapped long paste matches the text sent" || bad "long paste: exit $rc: [$out] $err"
 bad_wrap=$(python3 -I -c 'import sys; sys.stdout.write("\n\n<pasted_content id=\"aaaa\">\n" + sys.argv[1] + "\n</pasted_content id=\"bbbb\">\n")' "$long"; printf x); bad_wrap=${bad_wrap%x}   # the x keeps the final newline $( ) would drop
@@ -162,7 +189,9 @@ printf '#!/bin/bash\n# an older version'"'"'s hook\n' > "$S/hook.sh"; echo '{"ol
 rs start r1 run --mode default --no-remote-control; rs reply r1
 [ "$rc" = 8 ] && [ -z "$out" ] && ok "a new start of the name: exit 8, nothing carried over" || bad "after restart: exit $rc: [$out]"
 turn r1 "After an older start."; hook r1 Stop "$(stop_json 'STILL-SAVED')"; rs reply r1
-[ "$rc" = 0 ] && [ "$out" = STILL-SAVED ] && grep -qE 'the reply to the message sent 20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z \([0-9]+s ago\)$' <<<"$err" && [ "$(sed -n 's/^.*sent \([^ ]*\) (.*$/\1/p' <<<"$err")" = "$(sed -n 3p "$S/r1.asked")" ] && ok "with an older version's hook files beside it, this session's reply is saved and dated to the second" || bad "after an older start: exit $rc: [$out] $err"
+if [ "$rc" = 0 ] && [ "$out" = STILL-SAVED ] && grep -qE 'the reply to the message sent 20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z \(([0-9]+s|[0-9]+ min) ago\)$' <<<"$err" && [ "$(sed -n 's/^.*sent \([^ ]*\) (.*$/\1/p' <<<"$err")" = "$(sed -n 3p "$S/r1.asked")" ]; then
+  ok "with an older version's hook files beside it, this session's reply is saved and dated to the second"
+else bad "after an older start: exit $rc: [$out] $err"; fi
 grep -q 'older' "$S/hook.sh" && grep -q older "$S/hooks.json" && ok "an older version's hook.sh and hooks.json are left as they were" || bad "the older files were touched"
 
 echo "== refusals"

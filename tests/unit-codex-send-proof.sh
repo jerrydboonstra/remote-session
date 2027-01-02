@@ -94,6 +94,20 @@ hint=$(cat "$new/hint-200.screen")
 one=$(cat "$new/queued-200.screen")
 queued 'a new entry' 'say tab-one' "$hint" "$one" 0
 queued 'an entry that was already there' 'say tab-one' "$one" "$one" 1
+for key in '⇧←' 'ctrl+e'; do
+  keyed=${one//shift+←/$key}
+  if [ "$(facts "$keyed")" = "$(facts "$one")" ]; then ok "queue facts with $key are as with shift+←"
+  else bad "queue facts with $key: $(facts "$keyed")"; fi
+  queued "a new entry, hint $key" 'say tab-one' "$hint" "$keyed" 0
+done
+# A row that only looks like the hint, with no block header above it, proves nothing, before the Tab or after it.
+for key in '-' '⇧←'; do
+  bare=$(grep -v 'Queued follow-up inputs' <<<"${one//shift+←/$key}")
+  if [[ $(facts "$bare") == '0 1 1 0 2 '* ]]; then ok "no header, hint $key: a cut block"
+  else bad "no header, hint $key: $(facts "$bare")"; fi
+  queued "no header after Tab, hint $key" 'say tab-one' "$hint" "$bare" 1
+  queued "no header before Tab, hint $key" 'say tab-one' "$bare" "$one" 1
+done
 queued 'another last entry' 'say something else' "$hint" "$one" 1
 queued 'pane size changed' 'say tab-one' "$hint" "$one" 1 200x50 190x50
 queued 'pane size unreadable' 'say tab-one' "$hint" "$one" 1 '' ''
@@ -118,4 +132,25 @@ for name in long-queued-200 draft-queued-200; do
     short=${short%%$'\n    w'*}$'\n    shift+← edit last queued message'$'\n\n'"$(tail -n 5 <<<"$frame_")"
     queued "a shorter entry that only starts like ours ($name)" "$long" "$hint" "$short" 1
 done
+# Runs of spaces and tabs in the first line are one space on both sides: the screen draws a tab as spaces.
+tab=$'say a\tb'
+proof 'a tab drawn as one space' "$tab" "$ready" "$(frame $'› say a b\n• answer')" 0
+proof 'a tab drawn as several spaces' "$tab" "$ready" "$(frame $'› say a   b\n• answer')" 0
+proof 'a tab line with other words' "$tab" "$ready" "$(frame $'› say a c\n• answer')" 1
+proof 'the matching row was there before the Enter' "$tab" "$(frame $'› say a b\n• answer')" "$(frame $'› say a b\n• answer')" 1
+proof 'spaces are folded, not dropped' 'a b' "$ready" "$(frame $'› ab\n• answer')" 1
+proof 'a row short of the edge although the next word fits' $'say\ta b' "$ready" "$(frame $'› say a\n• answer')" 1
+wide="› a$(printf '%48s' '')b"
+# cut inside a word, so no next word can decide: only the drawn width can
+proof 'a cut row is measured as drawn, before the fold' 'a bmore' "$ready" "$(frame "$wide"$'\n• answer')" 0 52x50 52x50
+proof 'a drawn space our line does not have is no match' 'ab' "$ready" "$(frame $'› a b\n• answer')" 1
+proof 'the next word is measured against the row as drawn' 'a b more' "$ready" "$(frame "› a$(printf '%44s' '')b"$'\n• answer')" 0 52x50 52x50
+forty=$(printf 'a%.0s' {1..40})
+proof 'a tab sits where the row is cut' "$forty"$'\tbbbbbb' "$ready" "$(frame "› $forty"$'\n  bbbbbb\n• answer')" 0 52x50 52x50
+proof 'a short row before a tab that had room' $'say a\tb' "$ready" "$(frame $'› say a\n• answer')" 1
+row() { local r="  ↳ $1"; printf '%s' "${one/  ↳ say tab-one/$r}"; }
+queued 'a queued tab line' "$tab" "$hint" "$(row 'say a   b')" 0
+queued 'one more entry after an older one like it' "$tab" "$(row 'say a b')" "$(row $'say a b\n  ↳ say a b')" 0
+queued 'an unchanged queue that already matched' "$tab" "$(row 'say a b')" "$(row 'say a b')" 1
+queued 'an unchanged entry redrawn with fewer spaces' "$tab" "$(row 'say a   b')" "$(row 'say a b')" 1
 rs_summary

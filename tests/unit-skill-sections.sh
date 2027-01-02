@@ -27,4 +27,9 @@ for f in "$sd"/sections/*.md; do
 done
 sz=$(wc -c < "$sd/SKILL.md" | tr -d ' ')
 [ "$sz" -lt 20000 ] && ok "SKILL.md is $sz bytes (under 20,000)" || bad "SKILL.md is $sz bytes"
+
+echo "== no file under skills/ or lib/ says a busy message waits for the turn to end"
+old=$(grep -rnE 'takes it when the turn ends|until its turn ends|as Claude does' "$sd" "$sd/../../lib" || true)
+if [ -z "$old" ]; then ok "the old claim is gone"
+else bad "the old claim is still there: $old"; fi
 rs_summary

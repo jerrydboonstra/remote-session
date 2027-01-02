@@ -25,9 +25,9 @@ PY
   else bad "$mode never reached fake Codex"; fi
   stopped "$mode"
 done
-mkdir -p "$HOME/extra" "$HOME/.ssh" "$HOME/.codex" "$HOME/.config/remote-session"
+mkdir -p "$HOME/extra" "$HOME/.ssh" "$HOME/.codex/worktrees/x" "$HOME/.config/remote-session" "$HOME/.local/state/remote-session"
 ln -s "$HOME/.ssh" "$HOME/link"
-for path in "$HOME" "$HOME/.ssh" "$HOME/link" "$HOME/.codex" "$HOME/.config" "$HOME/.config/remote-session" "$HOME/missing"; do
+for path in "$HOME" "$HOME/.ssh" "$HOME/link" "$HOME/.codex" "$HOME/.config" "$HOME/.config/remote-session" "$HOME/missing" "$HOME/.codex/worktrees/x" "$HOME/.local/state/remote-session"; do
   rs start bad demo --cli codex --mode auto --add-dir "$path"
   [ "$rc" = 5 ] && grep -q -- '--add-dir' <<<"$out" && ! tmux has-session -t =rs-bad 2>/dev/null \
     && ok "protected/missing extra folder refused before pane" || bad "extra $path: $rc: $out"

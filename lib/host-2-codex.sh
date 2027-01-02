@@ -38,10 +38,10 @@ codex_start_dir() {
 }
 
 codex_check() {
-  local a protected home state config extra=""
+  local a protected rc home extra=""
   codex_start_dir
   bounded 20 bash -lc 'command -v codex' >/dev/null 2>&1 || fail "codex missing from the login shell's PATH; nothing was started"
-  home=$(canon "$HOME"); state=$(canon "$STATE"); config=$(canon "$RCF")
+  home=$(canon "$HOME")
   while IFS= read -r a; do
     [ -n "$a" ] || continue
     [[ $a == /* && $a != *[[:cntrl:]]* ]] || fail "--add-dir takes an absolute folder without control characters"
@@ -49,10 +49,9 @@ codex_check() {
     [ -d "$a" ] || fail "--add-dir is not a folder: $a"
     # Same start_dir_ok boundaries, with the option named in every refusal.
     [ "$a" != "$home" ] && [[ $a == "$RUNS"/* || $a == "$home"/* ]] || fail "--add-dir is outside the allowed start folders: $a"
-    for protected in "$state" "$config" "$(canon "$HOME/.codex")" "$(canon "$HOME/.ssh")"; do
-      [[ $a != "$protected" && $a != "$protected"/* && $protected != "$a"/* ]] || fail "--add-dir overlaps protected folder $protected: $a"
-      ! codex_related "$a" "$protected" || fail "--add-dir overlaps protected folder $protected: $a"
-    done
+    rc=0; protected=$(protected_hit "$a") || rc=$?
+    [ "$rc" != 0 ] || fail "--add-dir overlaps protected folder $protected: $a"
+    [ "$rc" = 1 ] || fail "--add-dir can't be checked against the protected folders: $a"
     extra+="${extra:+$'\n'}$a"
   done <<<"$adirs"
   adirs=$extra
@@ -214,7 +213,7 @@ codex_tools_prepare() {
 # Inspect only descendants of this session. Diagnostics contain a server name or PID, never a process command line.
 codex_tools_process_check() {
   local pids pid args result again
-  pids=$(codex_processes) || { echo 'tool process tree could not be read'; return 1; }
+  pids=$(codex_processes partial) || { echo 'tool process tree could not be read'; return 1; }
   [ -n "$pids" ] || { echo 'tool process tree could not be read'; return 1; }
   while IFS= read -r pid; do
     [[ $pid =~ ^[0-9]+$ ]] || { echo 'tool process tree could not be read'; return 1; }
@@ -342,6 +341,8 @@ codex_snapshot() {
     }' <<<"$snapshot" || return 1
   return "$part"
 }
+# The pids of the session's processes. With a word ($1, any), a pane left out of the list returns 3, after the pids of the rest;
+# any other failure, and a list with no pid, is 1.
 codex_processes() {
   local owner=${CODEX_CREATED:-} row name mark server id created
   if [ -z "$owner" ]; then
@@ -351,10 +352,12 @@ codex_processes() {
     owner=$server/$id/$created
   fi
   codex_valid_owner "$owner" || return 1
-  local snapshot
-  snapshot=$(codex_snapshot "$owner") || return 1
+  local snapshot rc=0
+  snapshot=$(codex_snapshot "$owner" "${1:+3}") || rc=$?
+  [ "$rc" = 0 ] || [ "$rc" = 3 ] || return 1
   [ -n "$snapshot" ] || return 1
   cut -f1 <<<"$snapshot"
+  return "$rc"
 }
 codex_identity() {
   LC_ALL=C TZ=UTC ps -p "$1" -o stat= -o lstart= 2>/dev/null |
@@ -464,15 +467,16 @@ codex_list_state() {
   elif [ "$rc" = 0 ] && codex_unmarked "$row"; then echo 'codex?'
   else state; fi
 }
-# 0: Codex found; 1: a readable process list has no Codex; 2: the probe could not answer.
+# 0: Codex found; 1: a readable process list has no Codex; 2: the probe could not answer. With a word ($1, any), Codex not found
+# while a look left a pane out of the list is 2 too.
 codex_alive() {
-  local pid comm args pids again uncertain=''
-  pids=$(codex_processes) || return 2
+  local want=${1:-} pid comm args pids again uncertain='' part=''
+  pids=$(codex_processes "$want") || { [ "$?" = 3 ] || return 2; part=1; }
   [ -n "$pids" ] || return 2
   while IFS= read -r pid; do
     [[ $pid =~ ^[0-9]+$ ]] || return 2
     if ! comm=$(ps -p "$pid" -o comm= 2>/dev/null) || [ -z "$comm" ]; then
-      again=$(codex_processes) || return 2
+      again=$(codex_processes "$want") || { [ "$?" = 3 ] || return 2; part=1; }
       [ -n "$again" ] || return 2
       # A process can end between the snapshot and its detail read. Only a readable new list proves that.
       if grep -qxF "$pid" <<<"$again"; then uncertain=1; fi
@@ -482,7 +486,7 @@ codex_alive() {
       codex) return 0 ;;
       node)
         if ! args=$(ps -p "$pid" -o args= 2>/dev/null) || [ -z "$args" ]; then
-          again=$(codex_processes) || return 2
+          again=$(codex_processes "$want") || { [ "$?" = 3 ] || return 2; part=1; }
           [ -n "$again" ] || return 2
           if grep -qxF "$pid" <<<"$again"; then uncertain=1; fi
           continue
@@ -490,13 +494,13 @@ codex_alive() {
         [[ $args =~ (^|[/[:space:]])codex([/[:space:].-]|$) ]] && return 0 ;;
     esac
   done <<<"$pids"
-  [ -z "$uncertain" ] || return 2
+  [ -z "$uncertain$part" ] || return 2
   return 1
 }
 
 codex_idle_read() {
   local p alive=0
-  codex_alive || alive=$?
+  codex_alive partial || alive=$?
   case $alive in
     1) echo exited; return 0 ;;
     0) ;;
@@ -575,8 +579,10 @@ codex_screen() {
         if (mode == "--draft" && typed) { print "typed"; exit }
         above=0; hint=0
         for (i=mark-1; i>0; i--) if (lines[i] !~ /^[[:space:]]*$/ && !(i==mark-1 && top)) { above=i; break }
-        # debt: a quote of this row indented 4 spaces reads busy too; the safe way round.
-        queued = above && lines[above] ~ /^    shift\+← edit last queued message[[:space:]]*$/
+        # The key is one or two words: ⇧← on macOS, shift+← elsewhere, or whatever the user bound.
+        # debt: any one or two words at 4 spaces (list markers, plain words) read busy too, the safe way round; a send to an
+        # idle screen showing such a row types, presses no Enter and exits 5 with the text in the box.
+        queued = above && lines[above] ~ /^    [^[:space:]]+( [^[:space:]]+)? edit last queued message[[:space:]]*$/
         for (i=bottom+1; bottom && i<=NR; i++) if (lines[i] ~ /^[[:space:]]*tab to queue message[[:space:]]*$/) hint=1
         if (mode == "--queue") {
           block=0; n=0; row=""
@@ -664,11 +670,17 @@ codex_frame() {
 CODEX_LIKE='import re, sys, unicodedata
 def cells(text):
     return sum(0 if unicodedata.combining(c) or unicodedata.category(c) == "Cf" else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+# A run of spaces and tabs is one space on both sides: a tab is drawn as spaces. The row is measured as drawn; the next word
+# follows one space, unless a tab sits there, which may be drawn up to 8 wide.
 def like(text, first, lead, width):
-    if not text or not first.startswith(text):
+    parts = re.split(r"[ \t]+", text)
+    seen = re.match(r"[ \t]+".join(map(re.escape, parts)), first) if text else None
+    if not seen:
         return False
-    word = re.match(r"\s+(\S+)", first[len(text):])
-    return text == first or cells(lead + text) >= width or bool(word and cells(lead + text + " " + word[1]) > width)
+    rest = first[seen.end():]
+    word = re.match(r"(\s+)(\S+)", rest)
+    gap = word[1].replace("\t", " " * 8) if word and "\t" in word[1] else " "
+    return not rest or cells(lead + text) >= width or bool(word and cells(lead + text + gap + word[2]) > width)
 def firstline(message):
     return next((line.strip() for line in message.splitlines() if line.strip()), "")
 '
@@ -887,54 +899,4 @@ codex_list_line() {
   local word
   word=$(codex_list_state "$1") || return 5
   printf '%s %s%s\n' "$1" "$word" "${2:+ $2}"
-}
-
-# hand_started_kind <session id>: claude or codex when one runs in any pane of the session (as the pane's own program or below its
-# shell), by claude_name and codex_alive. 1: neither. 2: the process list couldn't be read
-hand_started_kind() {
-  local owner snapshot pid stamp comm rc=0
-  if ! { owner=$(tm display-message -p -t "$1" '#{pid}/#{session_id}/#{session_created}' 2>/dev/null) && codex_valid_owner "$owner"; }; then
-    tm has-session -t "$1" 2>/dev/null || return 1; return 2
-  fi
-  snapshot=$(codex_snapshot "$owner") || { tm has-session -t "$1" 2>/dev/null || return 1; return 2; }
-  [ -n "$snapshot" ] || return 1   # a pane whose program ended (remain-on-exit) is in no process list: it runs neither
-  while IFS=$'\t' read -r pid stamp comm; do claude_name "$comm" && { echo claude; return 0; }; done <<<"$snapshot"
-  CODEX_CREATED=$owner codex_alive || rc=$?
-  case $rc in 0) echo codex ;; 1) return 1 ;; *) return 2 ;; esac
-}
-# hand_started_lines <socket note> <rows>: a line `<tmux name> hand-started claude|codex<note>` for each row ("<session id>", a tab,
-# the name) whose session runs one. The name's space, tab, | and control characters print as ?. Read only: it types nothing and
-# writes nothing. A session whose processes can't be read gets a warning on stderr and no line; the exit code stays as it was
-hand_started_lines() {
-  local id name kind rc
-  while IFS=$'\t' read -r id name; do
-    [ -n "$id" ] || continue
-    rc=0; kind=$(hand_started_kind "$id" </dev/null) || rc=$?
-    name=${name//[[:space:][:cntrl:]|]/?}
-    case $rc in
-      0) printf '%s hand-started %s%s\n' "$name" "$kind" "${1:+ $1}" ;;
-      2) echo "remote-session: $name: hand-started session's processes couldn't be read" >&2 ;;
-    esac
-  done <<<"$2"
-  return 0
-}
-# hand_started_local: with no tmux-socket-also, the chosen server's sessions that list shows no other line for
-hand_started_local() {
-  local dflt="" id n rows=""
-  while IFS=$'\t' read -r id n; do
-    case $n in rs-*|"") continue ;; esac
-    plain_ours "$n" || rows+="$id"$'\t'"$n"$'\n'
-  done < <(tm list-sessions -F '#{session_id}'$'\t''#{session_name}' 2>/dev/null)
-  hand_started_lines "" "$rows"
-}
-# hand_started_pass <server> <socket path> <rows>: one server of tmux-socket-also's scan. Those scanned: the
-# chosen one and each one the file names. tmux's default server, which list also looks at (-) for our own older sessions, only
-# when the file names it too (by any name with that socket path)
-hand_started_pass() {
-  local a named=""
-  if [ "$1" = - ]; then
-    for a in ${ALSO:-}; do [ "$(panes_of "$a" | awk -F'\t' 'NR == 1 { print $3 }')" != "$2" ] || named=1; done
-    [ -n "$named" ] || return 0
-  fi
-  ( use_server "$1"; hand_started_lines "(${2##*/} socket)" "$3" ) || :
 }

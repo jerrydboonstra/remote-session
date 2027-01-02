@@ -57,6 +57,8 @@ send_check() {
 }
 control send-ready
 send_check 'idle delivery' hello 0 1 1 1
+control send-ready
+send_check 'a tab in the first line' $'say a\tb' 0 1 1 1
 control send-lost
 send_check 'first Enter lost' 'retry once' 0 1 2 1
 control send-never

@@ -175,19 +175,34 @@ sys.stdout.buffer.write("\n".join(entries).encode("utf-8", "surrogateescape"))
 # session rs-login-<name>, in the account's own home. The credential files are never read, copied or moved here, and the code
 # the owner pastes is typed into the pane and written nowhere: no file, no log, no events file
 rs_login_cmd() {
-  local name=$1 action=$2 prov=${3:-} line=${4:-} rec scr url code i end st
+  local name=$1 action=$2 prov=${3:-} line=${4:-} rec scr url code i end st was="" made="" now="" nowm="" mine=0
   sess "login-$name"; rec=$STATE/$S.provider
+  # the record is the provider on line 1 and, on line 2, the server's pid and the id and start time of the tmux session the sign-in
+  # made. The name alone says nothing: an ordinary session may hold it. mine=1 only when the running session is the one the record
+  # names. was and made keep the two lines as read here: nothing below reads the record to choose what to act on
+  { IFS= read -r was; IFS= read -r made; } 2>/dev/null < "$rec" || :
+  local who='#{pid}/#{session_id}/#{session_created}'
+  # a one-line record is an older version's: it can't say whose session holds the name, so nothing is typed, killed or removed
+  case $was in claude|codex)
+    if [ -z "$made" ] && tm has-session -t "=$S" 2>/dev/null; then
+      fail "an older version of remote-session (before 0.9.0) wrote the record for $S, so this version can't tell whether that session is the sign-in or someone's ordinary work. Look at it first. Only if it is the old sign-in, close it by running this on the host: tmux ${SOCK:+-L $(printf %q "$SOCK") }kill-session -t '=$S' (if it is anything else, use another name instead)."
+    fi ;;
+  esac
+  [ -n "$made" ] && [ "$made" = "$(tm display-message -p -t "=$S:" "$who" 2>/dev/null)" ] && mine=1
   case $action in
     start)
       case $prov in claude|codex) ;; *) fail "login takes claude or codex: '$prov'" ;; esac
-      tm has-session -t "=$S" 2>/dev/null && fail "$S is already running; finish it with 'login $name --check', which closes it"
+      if tm has-session -t "=$S" 2>/dev/null; then
+        [ "$mine" = 1 ] || fail "$S is already running and isn't a sign-in this command can act on; use another name"
+        fail "$S is already running; finish it with 'login $name --check', which closes it"
+      fi
       mkdir -p "$STATE" || fail "couldn't make $STATE"
       local c="claude auth login"; [ "$prov" = codex ] && c="codex login --device-auth"
       # the login shell finds the provider's binary; the shell then waits, so a login that ends fast leaves its last words on the screen
-      tm new-session -d -s "$S" -x 200 -y 50 -c "$HOME" "${scrub}bash -lc $(printf %q "$c"); echo \"login exited: \$?\"; exec sleep 600" </dev/null >/dev/null 2>&1 ||
+      made=$(tm new-session -d -P -F "$who" -s "$S" -x 200 -y 50 -c "$HOME" "${scrub}bash -lc $(printf %q "$c"); echo \"login exited: \$?\"; exec sleep 600" </dev/null 2>/dev/null) ||
         fail "couldn't make the tmux session $S"
       # the session is the lock: the record is written only by the call that made it, so a loser of a race touches nothing of the winner's
-      printf '%s\n' "$prov" > "$rec" || { tm kill-session -t "=$S" >/dev/null 2>&1; fail "couldn't write $rec"; }
+      { [ -n "$made" ] && printf '%s\n%s\n' "$prov" "$made" > "$rec"; } || { tm kill-session -t "=$S" >/dev/null 2>&1; fail "couldn't write $rec"; }
       end=$((SECONDS + ${RS_LOGIN_WAIT:-45})); url="" code=""
       while [ "$SECONDS" -lt "$end" ]; do
         # -J joins a wrapped address into one line
@@ -209,8 +224,8 @@ rs_login_cmd() {
       say "$S is waiting; finish the sign-in in a browser${code:+, entering the code}, then: remote-session login $name $([ "$prov" = claude ] && echo '--paste (the code on stdin), then ')--check" ;;
     paste)
       tm has-session -t "=$S" 2>/dev/null || fail "$S is not running; start it with 'login $name claude'"
-      IFS= read -r st < "$rec" 2>/dev/null || st=""
-      [ "$st" = claude ] || fail "$S signs $st in by device code, which takes no pasted line; finish it in the browser, then --check"
+      [ "$mine" = 1 ] || fail "no sign-in is waiting in $S: it isn't the session a login made; nothing was typed"
+      [ "$was" = claude ] || fail "$S signs $was in by device code, which takes no pasted line; finish it in the browser, then --check"
       [ -n "$line" ] || fail "nothing to paste"
       paste_safe "$line" "the pasted line"
       type_lock paste || busy_typing
@@ -227,7 +242,7 @@ rs_login_cmd() {
       if [ "$st" = ended ]; then say "pasted into $S, and its sign-in has ended; check it with: remote-session login $name --check"
       else say "pasted into $S; its sign-in was still running after ${RS_LOGIN_PASTE_WAIT:-30}s, so the pane was cleared anyway and may redraw; check it with: remote-session login $name --check"; fi ;;
     check)
-      IFS= read -r st < "$rec" 2>/dev/null || st=$prov
+      st=${was:-$prov}
       case $st in claude|codex) ;; *) fail "login --check needs the provider: no login for $name is pending ('login $name claude' or 'codex' starts one)" ;; esac
       # a provider's status text may name the account: only its exit code, or for Claude the signed-in flag and method, is read
       local ok=1 m=""
@@ -236,7 +251,17 @@ rs_login_cmd() {
         m=$(bounded 30 env bash -lc 'claude auth status' 2>/dev/null) && [[ $m == *'"loggedIn": true'* ]] && ok=0
         m=$(sed -n 's/.*"authMethod": *"\([^"]*\)".*/\1/p' <<<"$m")
       fi
-      tm kill-session -t "=$S" >/dev/null 2>&1; rm -f "$rec"
+      # the wait may have outlasted the sign-in, and the name may be another session's now: end only the session the record named,
+      # tested by the server in the same command as the kill
+      if codex_valid_owner "$made"; then
+        i=${made#*/}; i=${i%%/*}
+        tm if-shell -F -t "$i" "#{==:$who,$made}" "kill-session -t $i" '' >/dev/null 2>&1
+      fi
+      if tm has-session -t "=$S" 2>/dev/null; then say "$S isn't this sign-in's session; it was left running"; fi
+      # only the record this check read: a sign-in started during the wait has written its own
+      # debt: compare, then remove; a record written between the two still goes. A lock over start and check would close that
+      { IFS= read -r now; IFS= read -r nowm; } 2>/dev/null < "$rec" || :
+      if [ "$now" = "$was" ] && [ "$nowm" = "$made" ]; then rm -f "$rec"; fi
       if [ "$ok" = 0 ]; then say "$st: signed in${m:+ ($m)}"; return 0; fi
       say "$st: not signed in"; return 1 ;;
   esac
@@ -246,17 +271,45 @@ rs_login_cmd() {
 # (code.claude.com/docs/en/permissions, "Project allow rules and workspace trust"): in a linked worktree the key is the
 # main checkout's, which is the first entry of `git worktree list`. start records that one only for a checkout the host's
 # trusted-repos file lists; otherwise it says so and goes on.
+# protected_dirs: the folders no session is given, one canonical path a line, the state folder first. Every folder check reads
+# this list. Fails, printing nothing, when one can't be worked out: a short list must not pass for the whole one
+protected_dirs() {
+  local d c out=""
+  for d in "$STATE" "$RCF" "$HOME/.ssh" "$HOME/.codex"; do
+    c=$(canon "$d") && [[ $c == /* ]] || return 1
+    out+=$c$'\n'
+  done
+  printf '%s' "$out"
+}
+# protected_hit <dir> [start]: prints the protected folder <dir> is, holds or sits in; 0 for a hit, 1 for none, 2 (or 127 when
+# this file isn't loaded) when the list can't be read, which every caller refuses. With start, a folder strictly below
+# ~/.codex/worktrees, where Codex keeps its own worktrees, passes the ~/.codex entry alone; the path compared is the resolved one
+protected_hit() {
+  local list p c d
+  list=$(protected_dirs) && [ -n "$list" ] || return 2
+  c=$(canon "$HOME/.codex"); d=$(canon "$1")
+  while IFS= read -r p; do
+    if [ "${2:-}" = start ] && [ "$p" = "$c" ] && [[ $d == "$c"/worktrees/?* ]]; then continue; fi
+    if [[ $1 == "$p" || $1 == "$p"/* || $p == "$1"/* ]] || codex_related "$1" "$p"; then echo "$p"; return 0; fi
+  done <<<"$list"
+  return 1
+}
 # start_dir_why <dir>: where start may run: under $RUNS, or in any folder below the account's home (a caller that picks its own
 # workspace, ~/proj/<repo>-worktrees/<name>), never the home folder itself, since trust on a folder counts for every folder
-# under it. trust then accepts that one folder. Anywhere else is refused, and so are $STATE, the folders under it and the
-# folders it is under: a session there, trusted, could rewrite every session's records. Prints why and returns 1 for a
-# refused folder, else nothing. It never calls fail, so main_trust can ask it of a folder the start does not run in
+# under it. trust then accepts that one folder. Anywhere else is refused, and so are the protected folders (protected_dirs),
+# the folders under them and the folders they are under: a session there, trusted, could rewrite what they hold. Prints why
+# and returns 1 for a refused folder, else nothing. It never calls fail, so main_trust can ask it of a folder the start does
+# not run in
 start_dir_why() {
-  local h kept; h=$(canon "$HOME") kept=$(canon "$STATE")
+  local h kept p rc=0; h=$(canon "$HOME") kept=$(canon "$STATE")
   if [ "$1" = "$h" ] || [ "$1" -ef "$h" ]; then
     echo "$1 is the home folder; trust there would cover every folder under it, so start in a folder below it"
   elif [[ $1 == "$kept" || $1 == "$kept"/* || $kept == "$1"/* ]] || codex_related "$1" "$kept"; then
     echo "$1 holds remote-session's own records ($kept); a session there could rewrite them, so start in another folder"
+  elif p=$(protected_hit "$1" start) || { rc=$?; false; }; then
+    echo "$1 is, holds or sits in $p, a protected folder; start in another folder"
+  elif [ "$rc" != 1 ]; then
+    echo "$1 can't be checked: the list of protected folders can't be read; nothing is started there"
   elif [[ $1 == "$RUNS"/* || $1 == "$h"/* ]]; then
     return 0
   else
@@ -334,9 +387,10 @@ main_trust() {
   if [ -n "$allowed" ]; then
     TRUST_ADVICE="To let start trust it, and with it every worktree of that repository, add the line $MAIN to $RCF/trusted-repos on this host; or run claude there once and answer Yes"
   else
-    never="start never records trust there (it is the home folder, outside $HOME and $RUNS, or holds remote-session's records)"
+    never="start never records trust there (it is the home folder, outside $HOME and $RUNS, or holds remote-session's records or a protected folder)"
+    local hit=0; protected_hit "$MAIN" start >/dev/null || hit=$?
     # an answer given in the home folder isn't kept; -ef also knows it in another letter case
-    if [ "$MAIN" = "$(canon "$HOME")" ] || [ "$MAIN" -ef "$HOME" ]; then
+    if [ "$hit" != 1 ] || [ "$MAIN" = "$(canon "$HOME")" ] || [ "$MAIN" -ef "$HOME" ]; then
       TRUST_ADVICE="$never; start from a clone in a folder below $HOME or $RUNS"
     else
       TRUST_ADVICE="$never; run claude there once and answer Yes, or start from a clone in a folder below $HOME or $RUNS"

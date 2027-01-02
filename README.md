@@ -69,7 +69,7 @@ The commands, in the order you use them:
 
 **remote-session is two programs in one plugin.** One runs on your machine and sends the host script to the host on every command, so you install nothing there ahead of time (`start` loads each Claude session's hooks and status mod). The host needs only what [the setup page](docs/setup.md#what-the-host-needs) lists. [lib/README.md](lib/README.md) describes each file.
 
-<a href="https://jerryboonstra.com/readme/remote-session/how-it-works-light-v1.svg#gh-light-mode-only"><img src="https://jerryboonstra.com/readme/remote-session/how-it-works-light-v1.svg" alt="How it works. On your machine, bin/remote-session loads lib/caller-1-helpers.sh and then lib/caller-2-commands.sh, and joins lib/host-0-mod.sh, lib/host-1-helpers.sh, lib/host-2-cloud.sh, lib/host-2-codex.sh, lib/host-2-screen.sh and lib/host-3-commands.sh into one script. It sends the script over ssh (or runs it on local), and bash drives tmux." width="400"></a><a href="https://jerryboonstra.com/readme/remote-session/how-it-works-dark-v1.svg#gh-dark-mode-only"><img src="https://jerryboonstra.com/readme/remote-session/how-it-works-dark-v1.svg" alt="How it works. On your machine, bin/remote-session loads lib/caller-1-helpers.sh and then lib/caller-2-commands.sh, and joins lib/host-0-mod.sh, lib/host-1-helpers.sh, lib/host-2-cloud.sh, lib/host-2-codex.sh, lib/host-2-screen.sh and lib/host-3-commands.sh into one script. It sends the script over ssh (or runs it on local), and bash drives tmux." width="400"></a>
+<a href="https://jerryboonstra.com/readme/remote-session/how-it-works-light-v2.svg#gh-light-mode-only"><img src="https://jerryboonstra.com/readme/remote-session/how-it-works-light-v2.svg" alt="How it works. On your machine, bin/remote-session loads lib/caller-1-helpers.sh and then lib/caller-2-commands.sh, and joins lib/host-0-mod.sh, lib/host-1-helpers.sh, lib/host-2-cloud.sh, lib/host-2-codex.sh, lib/host-2-hand.sh, lib/host-2-screen.sh and lib/host-3-commands.sh into one script. It sends the script over ssh (or runs it on local), and bash drives tmux." width="400"></a><a href="https://jerryboonstra.com/readme/remote-session/how-it-works-dark-v2.svg#gh-dark-mode-only"><img src="https://jerryboonstra.com/readme/remote-session/how-it-works-dark-v2.svg" alt="How it works. On your machine, bin/remote-session loads lib/caller-1-helpers.sh and then lib/caller-2-commands.sh, and joins lib/host-0-mod.sh, lib/host-1-helpers.sh, lib/host-2-cloud.sh, lib/host-2-codex.sh, lib/host-2-hand.sh, lib/host-2-screen.sh and lib/host-3-commands.sh into one script. It sends the script over ssh (or runs it on local), and bash drives tmux." width="400"></a>
 
 `start` loads a small mod into each Claude session to record its state, and `idle` reads it before the events file and screen. Set `REMOTE_SESSION_STATE_SOURCE=screen` on the host to skip it; `idle <name> --why` names which source answered.
 
@@ -112,7 +112,7 @@ Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says ho
 
 remote-session uses the Apache License 2.0 ([LICENSE](LICENSE)). What changed in each release: [CHANGELOG.md](CHANGELOG.md).
 
-neckbeard, by the same author, reports what a plugin adds to a session. [Its report](docs/neckbeard-report.md) covers remote-session version 0.8.0 in full.
+neckbeard, by the same author, reports what a plugin adds to a session. [Its report](docs/neckbeard-report.md) covers remote-session version 0.9.0 in full.
 
 <p>
   <a href="https://github.com/jerrydboonstra/imagegen">

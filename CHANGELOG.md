@@ -1,5 +1,29 @@
 # remote-session changelog
 
+## 0.9.0 (2027-01-02)
+
+### Changes
+
+- **`start` now refuses to run a session in `~/.ssh`, `~/.codex` or remote-session's own config folder,** or in a folder above or below one of them. Folders inside `~/.codex/worktrees` still work.
+- `start` no longer trusts a worktree's main checkout in those folders, except inside `~/.codex/worktrees`, even if the `trusted-repos` file lists it.
+- The host's `runs` file can't name `~/.codex` or any folder inside it, `worktrees` included. `--add-dir` already refused them.
+
+### Fixes
+
+- On tmux 3.8a, a dead pane no longer makes `list` warn about a session you started by hand, or leave it out while Claude or Codex runs in another pane.
+- On tmux 3.8a, when a pane can't be read, `idle` no longer says Codex has ended, and the `--no-tools` check no longer passes. `stop` now says when it couldn't check every pane for processes left behind.
+- `login --paste` now types only into the sign-in session it belongs to, and `login --check` closes only that one. Finish any open sign-in before you update: this version can't tell whether an older one's session is a sign-in.
+- On a Mac, `idle` no longer calls a working Codex session idle while messages are queued in it, and `send` no longer says "not confirmed" for a message Codex has queued.
+- `send` to an idle Codex session no longer says "not confirmed" when the message's first line holds a tab.
+
+### Docs
+
+- The docs now say that Claude may read a message you send while it's busy before its turn ends.
+
+### For contributors
+
+- `run-tests.sh --bash <path or name>` picks the bash that runs each test. A test that exits 0 now passes only if it also prints its results line, and one that bash can't parse fails instead of being skipped.
+
 ## 0.8.2 (2026-12-31)
 
 ### Fixes

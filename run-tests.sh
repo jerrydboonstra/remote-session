@@ -12,8 +12,10 @@
 # one that exits 2 prints "SKIP" and its reason (its last line that isn't blank or a results line), unless bash
 # reported a syntax error in it, which is a FAIL; any other exit prints "FAIL", the test's own FAIL lines, each with the line after it (up to 20 lines) and the last 20 lines of its output. Exits 1 when any
 # test failed, else 0. REMOTE_SESSION_HOST is "local" unless you set it. Each test runs with XDG_CONFIG_HOME cleared. Needs bash, tmux, git and python3.
+# shellcheck disable=SC2016  # single-quoted code is for the bash under test, which expands it
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck disable=SC1007  # shard= and tb= are empty values on purpose
 shard= sk=1 sn=1 tb=
 while :; do
   case ${1:-} in
@@ -40,6 +42,7 @@ dir=${1:-$here/tests}
 # the bash every test runs with: --bash's, else the first on PATH. It must run and say it is bash, or nothing runs
 # it becomes an absolute path before anything links to it; a builtin such as echo has no path and is refused
 tbp=$(command -v -- "${tb:-bash}" 2>/dev/null) || tbp=""
+# shellcheck disable=SC1007  # CDPATH= runs that cd with CDPATH empty
 case $tbp in /*) ;; */*) tbp=$(CDPATH= cd "${tbp%/*}" 2>/dev/null && pwd)/${tbp##*/} || tbp="" ;; *) tbp="" ;; esac
 tv=""; [ -n "$tbp" ] && [ -f "$tbp" ] && [ -x "$tbp" ] && tv=$(unset BASH_ENV; "$tbp" -c 'echo "$BASH_VERSION"' 2>/dev/null </dev/null)
 # a version number and nothing else: any program prints something for -c, as `--bash echo` would

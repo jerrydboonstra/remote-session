@@ -23,6 +23,8 @@ fn() { awk -v n="$1" 'index($0, n "() {") == 1 { print; if (/}[ \t]*$/) exit; p 
 eval "$(fn canon "$root/lib/host-1-helpers.sh")"
 eval "$(fn start_dir_ok "$root/lib/host-1-helpers.sh")"
 eval "$(fn start_dir_why "$root/lib/host-2-cloud.sh")"
+eval "$(fn protected_dirs "$root/lib/host-2-cloud.sh")"
+eval "$(fn protected_hit "$root/lib/host-2-cloud.sh")"
 fail() { echo "remote-session: $*" >&2; exit 5; }
 
 if [ -n "$stand_in" ]; then
@@ -56,6 +58,7 @@ if [ -n "$stand_in" ]; then
 fi
 
 # home <name>: a fresh account with nothing under ~/.local
+# shellcheck disable=SC2034  # RCF is read by the functions loaded above
 home() {
   HOME=$t/$1; RUNS=$HOME/runs; RCF=$HOME/.config/remote-session; STATE=$HOME/.local/state/remote-session
   mkdir -p "$RUNS"

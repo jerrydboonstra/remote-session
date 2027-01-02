@@ -80,7 +80,7 @@
 #               (read where the host script sees it: in practice local mode only), else the file `runs`, read on the host,
 #               else $HOME/runs. The file holds one path, absolute or starting ~/ (a line starting # is a comment). preflight,
 #               start and cloud exit 5 on a bad file: none or several paths, a relative one, no such folder, /, the home folder,
-#               a folder that is, holds or sits in the state folder, ~/.claude, ~/.ssh or this config folder, one this account
+#               a folder that is, holds or sits in the state folder, ~/.claude, ~/.ssh, ~/.codex or this config folder, one this account
 #               doesn't own, or one group or others can write. Those checks are the file's; the variable is not checked.
 #               preflight --home for another account keeps <home>/runs and reads no file
 #   tmux-socket $REMOTE_SESSION_TMUX_SOCKET, else the file `tmux-socket`: the tmux server's socket name (tmux -L) the sessions

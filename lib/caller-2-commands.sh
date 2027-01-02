@@ -279,7 +279,7 @@ print(json.dumps(d))'
     remote cloud "$name" "$dir" "$prompt" "$clone" "$github" "$label" "$never" "$model" "$replies" ;;
   login)
     # login <name> <provider>: start the provider's own sign-in; login <name> --paste: one line from stdin, typed into that pane
-    # (it rides in the body remote() sends, never in an argument); login <name> --check: status, then closes the pane
+    # (it rides in the body remote() sends, never in an argument); login <name> --check: status, then closes the pane if it is that sign-in's own
     [ $# -eq 2 ] || usage; name=$1; namecheck name "$name" 5
     case $2 in
       claude|codex) remote login "$name" start "$2" ;;

@@ -421,4 +421,54 @@ block '    shift+← edit last queued message' '──────────�
 check "$t/queue-above-a-rule" ready
 printf '%s\n' '────────────────────' '›     shift+← edit last queued message' '────────────────────' '  GPT-6-Luna low · ~/demo' > "$t/queue-in-draft"
 check "$t/queue-in-draft" typed
+# The hint names a key that differs by system (⇧← on macOS, shift+← elsewhere) and that a user can rebind.
+mac=$root/tests/fixtures-codex/0.177.4/four-queued-200.screen
+check "$mac" busy
+want=$(printf '%s\n' '0 1 1 0 1 4' "$(printf '─%.0s' {1..200})" 'early fancy giant happy ideal jolly knock lemon maple noble ocean piano quiet river sunny table under vivid water young zebra alpha bravo carol delta')
+for sh in bash /bin/bash; do
+  for loc in C en_US.UTF-8; do
+    # shellcheck disable=SC2016  # $1 and $2 are the child shell's
+    got=$(LC_ALL=$loc "$sh" -c '. "$1"; codex_screen < "$2"; codex_screen --queue < "$2"' _ "$root/lib/host-2-codex.sh" "$mac")
+    if [ "$got" = "busy"$'\n'"$want" ]; then ok "Mac capture under $sh, $loc: busy, one block of four"
+    else bad "Mac capture under $sh, $loc: $got"; fi
+  done
+done
+for f in "$new/"*.screen; do
+  orig=$(cat "$f")
+  [[ $orig == *'shift+← edit last queued message'* ]] || continue
+  for key in '⇧←' 'ctrl+e' 'fn ←'; do
+    keyed=${orig//shift+←/$key}
+    for mode in '' --queue; do
+      got=$(codex_screen $mode <<<"$keyed"); want=$(codex_screen $mode <<<"$orig")
+      if [ "$got" = "$want" ]; then ok "${f##*/} with $key ${mode:-state}: as with shift+←"
+      else bad "${f##*/} with $key ${mode:-state}: $got, not $want"; fi
+    done
+  done
+done
+for key in '⇧←' 'ctrl+e'; do
+  block '• old answer' "    $key edit last queued message" > "$t/queue-cut"
+  check "$t/queue-cut" busy
+  block '• The block ends with:' "  $key edit last queued message" > "$t/queue-quoted"
+  check "$t/queue-quoted" ready
+  block "    $key edit last queued message" '• a later answer' > "$t/queue-old"
+  check "$t/queue-old" ready
+  block "    $key edit last queued message" '────────────────────' > "$t/queue-above-a-rule"
+  check "$t/queue-above-a-rule" ready
+  printf '%s\n' '────────────────────' "›     $key edit last queued message" '────────────────────' '  GPT-6-Luna low · ~/demo' > "$t/queue-in-draft"
+  check "$t/queue-in-draft" typed
+done
+# The pattern's edges: three words, three or five spaces, and text after the phrase are not the hint.
+for row in '    press that to edit last queued message' '   ⇧← edit last queued message' '     ⇧← edit last queued message' \
+  '    ⇧← edit last queued message, then send'; do
+  block '• The block ends with:' "$row" > "$t/queue-edge"
+  check "$t/queue-edge" ready
+done
+# On purpose: two plain words read busy too, as a list marker does below.
+block '• old answer' '    please edit last queued message' > "$t/queue-words"
+check "$t/queue-words" busy
+# On purpose: a list marker in the key's place reads busy too, the safe way round.
+for key in '-' '▸' '•' '2.'; do
+  block '• old answer' "    $key edit last queued message" > "$t/queue-marker"
+  check "$t/queue-marker" busy
+done
 rs_summary

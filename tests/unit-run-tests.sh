@@ -6,6 +6,7 @@
 # when any failed, else 0. --bash picks the bash that runs each test file.
 # The fakes are three tiny scripts and a live.sh that would fail, in a temp folder. Runs offline, starts no tmux, ssh or claude.
 # Usage: tests/unit-run-tests.sh
+# shellcheck disable=SC2015,SC2016  # ok only echoes and counts, so bad never runs after it; the made-up tests' text stays literal
 set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
 runner="$(cd "$(dirname "$0")/.." && pwd)/run-tests.sh"

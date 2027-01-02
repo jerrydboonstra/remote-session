@@ -67,7 +67,7 @@ A few commands answer with `idle`'s words and codes, or have codes of their own:
 `reply <name>` prints the reply to the last message this version of `send` or `start` sent, and only that one. Stdout holds the message alone, control characters removed (a newline and a tab stay), with one newline at the end. Stderr says when the message was sent, to the second: `remote-session: the reply to the message sent 2026-12-18T07:24:11Z (42s ago)`.
 
 - **Exit 0:** the reply was printed.
-- **Exit 8:** there is no reply to that message: the turn was interrupted or failed, the Enter was lost, the message was a slash command, a newer message is still queued, or the session was stopped and started again. It never prints an earlier message's reply.
+- **Exit 8:** there is no reply to that message: the turn was interrupted or failed, the Enter was lost, the message was a slash command, a newer message is still queued, a background command's end was reported in the same turn (the answer is then on the screen), or the session was stopped and started again. It never prints an earlier message's reply.
 - **Not idle:** a running turn, a permission prompt, a waiting question, a draft in the box, a dialog or a missing session prints nothing on stdout, and gives `idle`'s word on stderr and its exit code.
 - **Exit 5:** a Codex session, which has no hook to save a reply, or a cloud session started without `--replies`, which prints the session's page instead.
 - **A `cloud --replies` session:** `reply` fetches the branch `remote-session-replies` of its repo on your machine and prints the file for your latest prompt (the first prompt is 1, and each `send` adds one). It needs `git` and read access to the repo, asks for no password, and makes a temporary folder it removes.
@@ -178,7 +178,7 @@ Check for `cli-codex` in `capabilities` before passing `--cli codex`. Start take
 
 Start every Codex session a caller will order with `start --cli codex`. When the launcher finds Codex and no Claude process in an unmarked window, `idle` and `send` exit 5 with a restart instruction, `list` shows `codex?`, and `screen` reads the pane. A session that runs Claude Code or Codex, and that `list` shows no other line for, shows as `<tmux name> hand-started claude` or `hand-started codex`, then the socket note (a server `tmux-socket-also` names also shows an `rs-` session with no records of ours). A space, `|` or control character in the name shows as `?`. `stop` and `send` ignore it.
 
-**Check for `codex-send` in `capabilities` before sending to Codex.** `remote-session send NAME TEXT` (or `-` for stdin) supports Claude Code and Codex. A busy session queues the message for its next turn. Check for `codex-send-busy` to rely on that for Codex.
+**Check for `codex-send` in `capabilities` before sending to Codex.** `remote-session send NAME TEXT` (or `-` for stdin) supports Claude Code and Codex. A busy session queues the message: Codex for its next turn, while Claude may read it before the current turn ends. Check for `codex-send-busy` to rely on that for Codex.
 
 A message too tall for the box in a narrow window may not go in; widen the window or send it shorter.
 
